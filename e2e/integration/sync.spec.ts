@@ -62,6 +62,38 @@ test('set up sync: the recovery key must be typed back, then notes reach the fol
   expect(text).not.toContain('sync-secret-note');
   expect(readFileSync(join(store, 'neuron-sync.json'), 'utf8')).toMatch(/"workspaceId":"[0-9a-f]{32}"/);
 
+  // Pairing through the screens: a second known folder asks to join, both rows show the same
+  // code, both confirm -- and the second folder is refused, because on one computer a workspace
+  // syncs to one folder only (they would share a device log and local state).
+  const second = join(workspace, '..', 'second-workspace');
+  mkdirSync(second, { recursive: true });
+  await app.evaluate(({ app: electronApp }, dir) => {
+    const fs = process.mainModule!.require('node:fs') as typeof import('node:fs');
+    const file = `${electronApp.getPath('userData')}/neuron-settings.json`;
+    const s = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    s.repositories.recent = [...s.repositories.recent, dir];
+    fs.writeFileSync(file, JSON.stringify(s, null, 2));
+  }, second);
+  await settings.getByRole('button', { name: 'Workspaces', exact: true }).click();
+  await settings.getByRole('button', { name: 'Sync', exact: true }).click();
+  const other = settings.locator(`[data-sync-row="${second.replace(/\\/g, '\\\\')}"]`);
+  await expect(other).toHaveAttribute('data-sync-state', 'off');
+  await answerFolderDialog(app, store);
+  await other.getByRole('button', { name: 'Join…' }).click();
+  await other.getByRole('button', { name: 'Pair with a device that already syncs' }).click();
+  await expect(other.locator('[data-sync-pair-new="waiting"]')).toBeVisible();
+  await row.getByRole('button', { name: 'Add a device…' }).click();
+  await row.locator('[data-sync-add-device]').getByRole('button', { name: 'Pair' }).click();
+  const codeNew = other.getByLabel('Pairing code'), codeOld = row.getByLabel('Pairing code');
+  await expect(codeNew).toBeVisible({ timeout: 15_000 });
+  await expect(codeOld).toBeVisible({ timeout: 15_000 });
+  expect(await codeNew.innerText()).toBe(await codeOld.innerText());
+  await other.getByRole('button', { name: 'The codes match' }).click();
+  await row.getByRole('button', { name: 'The codes match — add it' }).click();
+  await expect(other.getByRole('alert')).toContainText('one folder per computer', { timeout: 15_000 });
+  await other.getByRole('button', { name: 'Cancel' }).click();
+  await expect(other).toHaveAttribute('data-sync-state', 'off');
+
   // A pass that cannot go on says so in the workspace window too, and clears when it recovers.
   // (An ignore file that cannot be read pauses sync rather than syncing what was meant to stay.)
   mkdirSync(join(workspace, '.neuron', 'sync-ignore'), { recursive: true });

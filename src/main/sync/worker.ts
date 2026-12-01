@@ -8,8 +8,10 @@ import { SyncEngine, type SyncReport } from './engine';
 import { FolderStore } from './folder-store';
 import { parseIgnore } from './ignore';
 import { formatRecoveryKey, generateDeviceKeys, generateRecoveryKey, parseRecoveryKey, type DeviceKeys } from './keys';
+import { cancelPairing, existingDeviceAccept, existingDeviceApprove, existingDeviceStep, newDeviceHello, newDeviceStep, pairRequests } from './pairing';
 import { createRemote, joinWithRecoveryKey, type Credentials } from './remote';
 import type { DeviceHex, FromWorker, IoOp, OpenArgs, Port, ToWorker } from './rpc';
+import type { ObjectStore } from './types';
 import { initSodium } from './sodium';
 import { StateStore } from './state-store';
 import { SyncError, type WorkspaceIO } from './types';
@@ -26,6 +28,8 @@ const credentialsOut = (c: Credentials) => ({ workspaceId: c.workspaceId, keys: 
 
 export function serve(port: Port): void {
   let engine: SyncEngine | null = null;
+  let opened: { store: ObjectStore; device: DeviceKeys; credentials: Credentials } | null = null;
+  const need = () => { if (!opened) throw new SyncError('state', 'Sync is not open'); return opened; };
   let nextIo = 1;
   const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   const io = (op: IoOp, ...args: unknown[]): Promise<unknown> => new Promise((resolve, reject) => {
@@ -52,11 +56,34 @@ export function serve(port: Port): void {
       return credentialsOut(await joinWithRecoveryKey(new FolderStore(storePath), deviceFromHex(device), parseRecoveryKey(recoveryKey), label));
     },
     async open(a: OpenArgs) {
-      engine = new SyncEngine({
-        store: new FolderStore(a.storePath), state: new StateStore(a.stateDir), workspace,
-        device: deviceFromHex(a.device), workspaceId: a.workspaceId,
-        keys: new Map(a.keys.map(([e, k]) => [e, fromHex(k, 32)])),
-      });
+      const store = new FolderStore(a.storePath), device = deviceFromHex(a.device);
+      const credentials = { workspaceId: a.workspaceId, keys: new Map(a.keys.map(([e, k]) => [e, fromHex(k, 32)])) };
+      engine = new SyncEngine({ store, state: new StateStore(a.stateDir), workspace, device, ...credentials });
+      opened = { store, device, credentials };
+      return true;
+    },
+    // Pairing, the new device's side: no engine yet, so the store and keys come with each call.
+    async 'pair-hello'({ storePath, device, label, sid, nonce }: { storePath: string; device: DeviceHex; label: string; sid: string; nonce: string }) {
+      await newDeviceHello(new FolderStore(storePath), deviceFromHex(device), label, sid, nonce);
+      return true;
+    },
+    async 'pair-new-step'({ storePath, device, sid, nonce, confirmed }: { storePath: string; device: DeviceHex; sid: string; nonce: string; confirmed: boolean }) {
+      return newDeviceStep(new FolderStore(storePath), deviceFromHex(device), sid, nonce, confirmed === true);
+    },
+    // Pairing, the side that already syncs: its open engine's store and keys.
+    async 'pair-requests'() { return pairRequests(need().store); },
+    async 'pair-accept'({ sid, nonce }: { sid: string; nonce: string }) { const o = need(); await existingDeviceAccept(o.store, o.device, sid, nonce); return true; },
+    async 'pair-add-step'({ sid, nonce }: { sid: string; nonce: string }) {
+      const o = need();
+      const { reveal: _reveal, ...step } = await existingDeviceStep(o.store, o.device, sid, nonce);
+      return step;
+    },
+    async 'pair-approve'({ sid, nonce }: { sid: string; nonce: string }) {
+      const o = need();
+      return existingDeviceApprove(o.store, o.device, o.credentials, sid, nonce, (op) => engine!.publishDeviceOps([op]));
+    },
+    async 'pair-cancel'({ storePath, sid }: { storePath?: string; sid: string }) {
+      await cancelPairing(storePath ? new FolderStore(storePath) : need().store, sid);
       return true;
     },
     async sync({ ignore }: { ignore: string }): Promise<SyncReport> {

@@ -68,6 +68,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     approve: (dir: string, token: string) => ipcRenderer.invoke('sync:approve', dir, token),
     clearAlarm: (dir: string) => ipcRenderer.invoke('sync:clear-alarm', dir),
     disable: (dir: string) => ipcRenderer.invoke('sync:disable', dir),
+    pairNew: (dir: string, action: 'start' | 'poll' | 'confirm' | 'cancel') => ipcRenderer.invoke('sync:pair-new', dir, action),
+    pairAdd: (dir: string, action: 'list' | 'accept' | 'poll' | 'approve' | 'cancel', sid?: string) => ipcRenderer.invoke('sync:pair-add', dir, action, sid),
     onChanged: (callback: () => void) => {
       const listener = () => callback();
       ipcRenderer.on('sync:changed', listener);

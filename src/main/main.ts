@@ -474,6 +474,22 @@ function saveSyncConfig(dir: string, config: SyncConfig | null): boolean {
   return writeSettings(settings);
 }
 
+/**
+ * Refuse a second folder on this computer for the same synced workspace: both
+ * would share one device log and one local state (userData/sync/<workspaceId>).
+ */
+function syncIdConflict(dir: string, workspaceId: string): string | null {
+  const all = readSettings().sync;
+  const workspaces = all && typeof all === 'object' ? (all as { workspaces?: Record<string, SyncConfig> }).workspaces : undefined;
+  if (!workspaces || typeof workspaces !== 'object') return null;
+  for (const [key, config] of Object.entries(workspaces)) {
+    if (key !== folderKey(dir) && config && config.workspaceId === workspaceId) {
+      return 'Another workspace folder on this computer already syncs with that sync folder. A workspace can sync to one folder per computer.';
+    }
+  }
+  return null;
+}
+
 /** The workspace's running host, or a short-lived one for setup; stopped afterwards if short-lived. */
 async function withSyncHost<T>(dir: string, task: (host: SyncHost) => Promise<T>): Promise<T> {
   const running = syncHosts.get(folderKey(dir))?.host;
@@ -600,10 +616,70 @@ ipcMain.handle('sync:join', async (event, dir: unknown, recoveryKey: unknown) =>
   if (!chosen.store) return { success: false, error: chosen.error };
   try {
     const config = await withSyncHost(target.dir, (host) => host.join(chosen.store!, recoveryKey, deviceLabel()));
+    const conflict = syncIdConflict(target.dir, config.workspaceId);
+    if (conflict) return { success: false, error: conflict };
     if (!saveSyncConfig(target.dir, config)) return { success: false, error: 'Settings could not be saved.' };
     reconcileSync();
     notifySyncChanged();
     return { success: true };
+  } catch (error) {
+    return { success: false, error: error instanceof Error ? error.message : String(error) };
+  }
+});
+
+// Pairing, this device joining (design §2.3). Its host lives for the whole
+// exchange: the nonce stays in main between the person's steps.
+const pairingHosts = new Map<string, SyncHost>();
+ipcMain.handle('sync:pair-new', async (event, dir: unknown, action: unknown) => {
+  const target = syncTarget(event, dir);
+  if (!target || typeof action !== 'string') return { success: false, error: 'Not available here.' };
+  const key = folderKey(target.dir);
+  try {
+    if (action === 'start') {
+      if (syncConfigOf(target.dir)) return { success: false, error: 'This workspace already syncs.' };
+      if (!writeJournal) return { success: false, error: 'Sync is not ready yet.' };
+      const chosen = await chooseSyncFolder(target.entry, target.dir, 'join');
+      if (!chosen.store) return { success: false, error: chosen.error };
+      pairingHosts.get(key)?.stop();
+      const host = newSyncHost(target.dir, writeJournal);
+      pairingHosts.set(key, host);
+      await host.pairNewStart(chosen.store, deviceLabel());
+      return { success: true, state: 'waiting' };
+    }
+    const host = pairingHosts.get(key);
+    if (!host) return { success: false, error: 'No pairing is in progress.' };
+    if (action === 'confirm') { host.pairNewConfirm(); return { success: true }; }
+    if (action === 'cancel') { pairingHosts.delete(key); await host.pairNewCancel().finally(() => host.stop()); return { success: true }; }
+    if (action !== 'poll') return { success: false, error: 'Unknown action.' };
+    const step = await host.pairNewPoll();
+    if (step.state === 'added' && step.config) {
+      pairingHosts.delete(key);
+      host.stop();
+      const conflict = syncIdConflict(target.dir, step.config.workspaceId);
+      if (conflict) return { success: false, error: conflict };
+      if (!saveSyncConfig(target.dir, step.config)) return { success: false, error: 'Settings could not be saved.' };
+      reconcileSync();
+      notifySyncChanged();
+    }
+    if (step.state === 'cancelled') { pairingHosts.delete(key); host.stop(); }
+    return { success: true, state: step.state, code: step.code };
+  } catch (error) {
+    return { success: false, error: error instanceof Error ? error.message : String(error) };
+  }
+});
+
+// Pairing, a device that already syncs adding the new one.
+ipcMain.handle('sync:pair-add', async (event, dir: unknown, action: unknown, sid?: unknown) => {
+  const host = runningSync(event, dir);
+  if (!host || typeof action !== 'string') return { success: false, error: 'Open this workspace to sync it.' };
+  if (action !== 'list' && (typeof sid !== 'string' || !/^[0-9a-f]{32}$/.test(sid))) return { success: false, error: 'Invalid request.' };
+  try {
+    if (action === 'list') return { success: true, requests: await host.pairRequests() };
+    if (action === 'accept') { await host.pairAddAccept(sid as string); return { success: true }; }
+    if (action === 'poll') return { success: true, ...(await host.pairAddPoll(sid as string)) };
+    if (action === 'approve') { await host.pairAddApprove(sid as string); notifySyncChanged(); return { success: true }; }
+    if (action === 'cancel') { await host.pairAddCancel(sid as string); return { success: true }; }
+    return { success: false, error: 'Unknown action.' };
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : String(error) };
   }

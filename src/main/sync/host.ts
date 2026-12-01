@@ -4,6 +4,7 @@
 // <userData>/sync/ (never in the workspace, never in settings.json), and decides
 // when a pass runs. No electron import: main passes in the process spawner and
 // the keychain codec.
+import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import { decodeSecret, encodeSecret, noKeychainError, type EncryptedSecret, type SecretCodec } from '../secret-storage';
 import type { SyncReport, SyncStatus } from './status';
@@ -152,6 +153,75 @@ export class SyncHost {
     const joined = await this.call<{ workspaceId: string; keys: Array<[number, string]> }>('join', { storePath: store, device, recoveryKey, label });
     this.saveKeys(joined.workspaceId, joined.keys);
     return { workspaceId: joined.workspaceId, store, label };
+  }
+
+  // --- pairing (design §2.3). Nonces stay here in main between calls, so a
+  // restarted worker cannot lose or leak them; the worker itself is stateless.
+
+  private newPairing: { store: string; label: string; sid: string; nonce: string; confirmed: boolean } | null = null;
+  private readonly addPairings = new Map<string, string>();
+
+  /** This device asks to join a sync folder another device already uses. */
+  async pairNewStart(store: string, label: string): Promise<void> {
+    const device = await this.device();
+    const sid = randomBytes(16).toString('hex'), nonce = randomBytes(32).toString('hex');
+    await this.call('pair-hello', { storePath: store, device, label, sid, nonce });
+    this.newPairing = { store, label, sid, nonce, confirmed: false };
+  }
+
+  /** Where the join stands; once added, the keys are saved and the config comes back. */
+  async pairNewPoll(): Promise<{ state: 'waiting' | 'cancelled' | 'compare' | 'added'; code?: string; config?: SyncConfig }> {
+    const p = this.newPairing;
+    if (!p) return { state: 'cancelled' };
+    const step = await this.call<{ state: 'waiting' | 'cancelled' | 'compare' | 'added'; code?: string; workspaceId?: string; keys?: Array<[number, string]> }>(
+      'pair-new-step', { storePath: p.store, device: await this.device(), sid: p.sid, nonce: p.nonce, confirmed: p.confirmed });
+    if (step.state === 'cancelled') this.newPairing = null;
+    if (step.state !== 'added') return { state: step.state, code: step.code };
+    this.saveKeys(step.workspaceId!, step.keys!);
+    this.newPairing = null;
+    return { state: 'added', config: { workspaceId: step.workspaceId!, store: p.store, label: p.label } };
+  }
+
+  /** The person saw the same code on both screens. */
+  pairNewConfirm(): void { if (this.newPairing) this.newPairing.confirmed = true; }
+
+  async pairNewCancel(): Promise<void> {
+    const p = this.newPairing;
+    this.newPairing = null;
+    if (p) await this.call('pair-cancel', { storePath: p.store, sid: p.sid });
+  }
+
+  /** Devices asking to join through this workspace's sync folder. */
+  async pairRequests(): Promise<Array<{ sid: string; label: string }>> { await this.ensureOpen(); return this.call('pair-requests'); }
+
+  async pairAddAccept(sid: string): Promise<void> {
+    await this.ensureOpen();
+    const nonce = this.addPairings.get(sid) ?? randomBytes(32).toString('hex');
+    await this.call('pair-accept', { sid, nonce });
+    this.addPairings.set(sid, nonce);
+  }
+
+  async pairAddPoll(sid: string): Promise<{ state: 'waiting' | 'compare'; code?: string; label?: string }> {
+    const nonce = this.addPairings.get(sid);
+    if (!nonce) throw new SyncError('state', 'Start pairing with that device first');
+    await this.ensureOpen();
+    return this.call('pair-add-step', { sid, nonce });
+  }
+
+  /** The person saw the same code on both screens: add the device, then sync. */
+  async pairAddApprove(sid: string): Promise<void> {
+    const nonce = this.addPairings.get(sid);
+    if (!nonce) throw new SyncError('state', 'Start pairing with that device first');
+    await this.ensureOpen();
+    await this.call('pair-approve', { sid, nonce });
+    this.addPairings.delete(sid);
+    void this.pass();
+  }
+
+  async pairAddCancel(sid: string): Promise<void> {
+    this.addPairings.delete(sid);
+    await this.ensureOpen();
+    await this.call('pair-cancel', { sid });
   }
 
   /** Open the engine for a configured workspace and run the first pass. */
