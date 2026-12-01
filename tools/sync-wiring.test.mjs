@@ -324,6 +324,24 @@ try {
     r.host.stop(); p.host.stop();
   });
 
+  await test('a removal that fails leaves no key in use: when another device rotates later, this one follows', async () => {
+    const tId = (await tablet.host.device()).deviceId;
+    const victim = (await a.host.devices()).devices.find((d) => d.active && !d.self && d.deviceId !== tId);
+    assert.ok(victim, 'a device to remove');
+    const target = (await a.host.devices()).epoch + 1;
+    await assert.rejects(a.host.removeDevice(victim.deviceId, 'not a recovery key'));
+    const exited = new Promise((resolve) => a.workers.at(-1).onExit(resolve));
+    a.workers.at(-1).kill(); await exited; // the next worker is opened from keys.json
+    await tablet.host.removeDevice(victim.deviceId, recoveryKey); // the same target epoch, from another device
+    assert.equal((await tablet.host.devices()).epoch, target);
+    tablet.write('notes/after-second-rotation.md', 'from the tablet, under the new key'); await tablet.pass();
+    await a.pass();
+    assert.equal(a.read('notes/after-second-rotation.md'), 'from the tablet, under the new key');
+    const file = JSON.parse(fs.readFileSync(join(a.userData, 'sync', a.config.workspaceId, 'keys.json'), 'utf8'));
+    assert.deepEqual(file.keys.map(([e]) => e), [1, 2, target]);
+    assert.equal(file.pending, undefined, 'the unused key is gone once that epoch is held');
+  });
+
   await test('an unreadable ignore file pauses the pass instead of syncing what was meant to stay', async () => {
     const c = device('c', store);
     c.host.deps.readIgnore = async () => { throw new Error('EACCES'); };

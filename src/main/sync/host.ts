@@ -124,19 +124,37 @@ export class SyncHost {
     return fresh;
   }
 
-  private saveKeys(workspaceId: string, keys: Array<[number, string]>): void {
+  /**
+   * keys.json: the epoch keys in use, and at most one `pending` key -- made for a
+   * removal that has not been published yet. The pending key is never given to
+   * the worker as a key in use: a removal that failed must not leave this device
+   * holding a key for an epoch another device may later rotate to.
+   */
+  private saveKeys(workspaceId: string, keys: Array<[number, string]>, pending: [number, string] | null = this.loadKeyFile(workspaceId)?.pending ?? null): void {
     if (!isHex(workspaceId, 32)) throw new SyncError('state', 'Invalid workspace id');
-    writePrivate(path.join(this.dir, workspaceId, 'keys.json'), { v: 1, workspaceId, keys: keys.map(([e, k]) => [e, encodeSecret(k, this.deps.codec)]) });
+    const newest = Math.max(0, ...keys.map(([e]) => e));
+    const keep = pending && pending[0] > newest ? pending : null; // a pending key whose epoch is now held is spent
+    writePrivate(path.join(this.dir, workspaceId, 'keys.json'), {
+      v: 1, workspaceId, keys: keys.map(([e, k]) => [e, encodeSecret(k, this.deps.codec)]),
+      ...(keep ? { pending: [keep[0], encodeSecret(keep[1], this.deps.codec)] } : {}),
+    });
   }
-  private loadKeys(workspaceId: string): Array<[number, string]> {
-    const saved = readPrivate(path.join(this.dir, workspaceId, 'keys.json')) as { v?: number; workspaceId?: string; keys?: Array<[number, unknown]> } | null;
-    if (!saved || saved.v !== 1 || saved.workspaceId !== workspaceId || !Array.isArray(saved.keys) || !saved.keys.length) throw new SyncError('state', 'This workspace\'s sync keys are missing on this computer');
-    return saved.keys.map(([e, k]) => {
+  private loadKeyFile(workspaceId: string): { keys: Array<[number, string]>; pending: [number, string] | null } | null {
+    const saved = readPrivate(path.join(this.dir, workspaceId, 'keys.json')) as { v?: number; workspaceId?: string; keys?: Array<[number, unknown]>; pending?: [number, unknown] } | null;
+    if (!saved) return null;
+    if (saved.v !== 1 || saved.workspaceId !== workspaceId || !Array.isArray(saved.keys)) throw new SyncError('state', 'Sync key file is damaged');
+    const entry = ([e, k]: [number, unknown]): [number, string] => {
       if (!Number.isInteger(e) || e < 1) throw new SyncError('state', 'Sync key file is damaged');
       const hex = open(k, this.deps.codec);
       if (!isHex(hex, 64)) throw new SyncError('state', 'Sync key file is damaged');
-      return [e, hex] as [number, string];
-    });
+      return [e, hex];
+    };
+    return { keys: saved.keys.map(entry), pending: Array.isArray(saved.pending) ? entry(saved.pending) : null };
+  }
+  private loadKeys(workspaceId: string): Array<[number, string]> {
+    const file = this.loadKeyFile(workspaceId);
+    if (!file || !file.keys.length) throw new SyncError('state', 'This workspace\'s sync keys are missing on this computer');
+    return file.keys;
   }
 
   /** Start syncing this workspace to an empty folder. The recovery key is returned once, for the caller to show. */
@@ -253,12 +271,16 @@ export class SyncHost {
       const args = this.openArgs!;
       const { epoch } = await this.call<{ epoch: number }>('devices');
       const target = epoch + 1;
-      let key = args.keys.find(([e]) => e === target)?.[1];
+      // Reuse a pending key only for the same target epoch (a retry after a crash); the
+      // engine also checks our own envelope for that epoch opens to it.
+      const pending = this.loadKeyFile(args.workspaceId)?.pending;
+      let key = pending && pending[0] === target ? pending[1] : undefined;
       if (!key) {
         key = await this.call<string>('new-key');
-        this.keepKeys([[target, key]]);
+        this.saveKeys(args.workspaceId, args.keys, [target, key]); // saved before any envelope exists
       }
       await this.call('remove-device', { deviceId, recoveryKey, epoch: target, key });
+      this.keepKeys([[target, key]]); // published: now a key in use
     });
     void this.pass();
   }

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { chunkBoundaries } from './chunker';
 import { bytesEqual, fromHex, SyncFormatError, toHex, utf8 } from './codec';
-import { blobId, blobKeyFor, BLOB_MAX_BYTES, commitHash, CommitChange, decodeCommit, encodeBlob, encodeCheckpoint, encodeCommit, encodeDeviceEnvelope, encodeRecoveryEnvelope, LIMITS, openDeviceEnvelope, openRecoveryEnvelope, treeVersionSchema, type DeviceOp } from './format';
+import { blobId, blobKeyFor, BLOB_MAX_BYTES, commitHash, CommitChange, decodeCommit, encodeBlob, encodeCheckpoint, encodeCommit, encodeDeviceEnvelope, encodeRecoveryEnvelope, epochCheck, LIMITS, openDeviceEnvelope, openRecoveryEnvelope, treeVersionSchema, type DeviceOp } from './format';
 import { DeviceKeys, deriveSubkey } from './keys';
 import { conflictName, excluded, NotSynced, planSync, projectTree, splitChanges, unsafePath } from './planner';
 import { blobName, Credentials, logName, pickUpEpochKeys, readContent, readManifest, REMOVED, RemoteView, replay, snapshot, VerifiedLog, verifyCheckpoints, verifyRemote } from './remote';
@@ -150,8 +150,8 @@ export class SyncEngine {
         const there = await o.store.get(`keys/${epoch}/recovery.env`, LIMITS.envelopeMax);
         if (!there || !bytesEqual(openRecoveryEnvelope(there, next, recoveryKey), key)) throw new SyncError('alarm', 'The new recovery envelope holds a different key');
       }
-      o.keys.set(epoch, key);
-      await this.publishOps(state, view, [{ op: 'remove', deviceId }, { op: 'rotate', epoch }]);
+      await this.publishOps(state, view, [{ op: 'remove', deviceId }, { op: 'rotate', epoch, check: epochCheck(key) }]);
+      o.keys.set(epoch, key); // only once published: a failed removal must leave no key in use
     });
   }
 
