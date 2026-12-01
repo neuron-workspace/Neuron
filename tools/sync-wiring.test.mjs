@@ -53,10 +53,12 @@ function device(name, store, options = {}) {
   for (const d of [ws, userData, trash]) fs.mkdirSync(d, { recursive: true });
   const journal = new m.WriteJournal(userData);
   let trashed = 0;
-  const io = m.createWorkspaceIO({
+  const control = { slow: 0 }; // ms each workspace listing takes, so a test can hold a pass inside the engine
+  const real = m.createWorkspaceIO({
     root: ws, journal, queue: m.createSaveQueue(),
     trash: async (file) => { fs.renameSync(file, join(trash, `${trashed++}`)); },
   });
+  const io = { ...real, list: async () => { if (control.slow) await new Promise((r) => setTimeout(r, control.slow)); return real.list(); } };
   const statuses = [];
   const workers = [];
   const host = new m.SyncHost({
@@ -68,7 +70,7 @@ function device(name, store, options = {}) {
   });
   const file = (p) => join(ws, ...p.split('/'));
   return {
-    ws, userData, trash, journal, host, statuses, store, workers,
+    ws, userData, trash, journal, host, statuses, store, workers, control,
     write(p, text) { fs.mkdirSync(join(file(p), '..'), { recursive: true }); fs.writeFileSync(file(p), text); },
     read(p) { try { return fs.readFileSync(file(p), 'utf8'); } catch { return null; } },
     async pass() { const status = await host.pass(); assert.ok(['idle'].includes(status.state), `${name}: ${status.state} ${status.reason ?? ''}`); return status; },
@@ -184,6 +186,90 @@ try {
     await b.host.start(config);
     a.write('notes/after-rejoin.md', 'still syncing'); await a.pass(); await b.pass();
     assert.equal(b.read('notes/after-rejoin.md'), 'still syncing');
+  });
+
+  await test('pairing: both screens show the same code; once both confirm, the new device is added and syncs', async () => {
+    const e = device('e', store);
+    await e.host.pairNewStart(store, 'Tablet');
+    const [request] = (await a.host.pairRequests()).filter((r) => r.label === 'Tablet');
+    assert.ok(request, 'the old device sees the request');
+    assert.equal((await e.host.pairNewPoll()).state, 'waiting', 'nothing to compare before the old device answers');
+    await a.host.pairAddAccept(request.sid);
+    const onNew = await e.host.pairNewPoll(), onOld = await a.host.pairAddPoll(request.sid);
+    assert.equal(onNew.state, 'compare'); assert.equal(onOld.state, 'compare');
+    assert.match(onNew.code, /^\d{6}$/);
+    assert.equal(onNew.code, onOld.code, 'the same six digits on both screens');
+    e.host.pairNewConfirm();
+    assert.equal((await e.host.pairNewPoll()).state, 'compare', 'not added until the old device approves');
+    await a.host.pairAddApprove(request.sid);
+    const added = await e.host.pairNewPoll();
+    assert.equal(added.state, 'added');
+    assert.equal(added.config.workspaceId, a.config.workspaceId);
+    assert.equal((await a.host.pairRequests()).some((r) => r.sid === request.sid), false, 'request gone');
+    assert.equal(fs.readdirSync(join(store, 'mailbox')).length, 0, 'the mailbox is emptied');
+    await e.host.start(added.config); await e.pass();
+    assert.equal(e.read('notes/hello.md'), a.read('notes/hello.md'), 'the paired device has the workspace');
+    e.write('notes/from-tablet.md', 'paired'); await e.pass(); await a.pass();
+    assert.equal(a.read('notes/from-tablet.md'), 'paired', 'and its commits are accepted');
+    e.host.stop();
+  });
+
+  await test('pairing refuses a duplicated message, a reveal that does not open its commitment, and a swapped nonce', async () => {
+    const mailbox = (msg) => { fs.mkdirSync(join(store, 'mailbox'), { recursive: true }); fs.writeFileSync(join(store, 'mailbox', `${'f'.repeat(31)}${Math.floor(Math.random() * 9)}.m`), JSON.stringify(msg)); };
+    // A second hello in one session.
+    const f = device('f', store);
+    await f.host.pairNewStart(store, 'Phone');
+    const [req] = (await a.host.pairRequests()).filter((r) => r.label === 'Phone');
+    mailbox({ v: 1, sid: req.sid, step: 'hello', commit: 'ab'.repeat(32), label: 'Phone' });
+    await assert.rejects(a.host.pairAddAccept(req.sid), /tampered/);
+    await f.host.pairNewCancel();
+    for (const n of fs.readdirSync(join(store, 'mailbox'))) fs.rmSync(join(store, 'mailbox', n));
+    // A reveal for keys other than the committed ones.
+    const g = device('g', store);
+    await g.host.pairNewStart(store, 'Laptop 2');
+    const [req2] = (await a.host.pairRequests()).filter((r) => r.label === 'Laptop 2');
+    await a.host.pairAddAccept(req2.sid);
+    mailbox({ v: 1, sid: req2.sid, step: 'reveal', boxPub: 'cd'.repeat(32), signPub: 'ef'.repeat(32), nonce: '12'.repeat(32) });
+    await assert.rejects(a.host.pairAddPoll(req2.sid), /tampered/);
+    await assert.rejects(a.host.pairAddApprove(req2.sid), /tampered/);
+    await g.host.pairNewCancel();
+    for (const n of fs.readdirSync(join(store, 'mailbox'))) fs.rmSync(join(store, 'mailbox', n));
+    // The folder swaps the old device's nonce for its own: the old device notices.
+    const k = device('k', store);
+    await k.host.pairNewStart(store, 'Kiosk');
+    const [req3] = (await a.host.pairRequests()).filter((r) => r.label === 'Kiosk');
+    await a.host.pairAddAccept(req3.sid);
+    for (const n of fs.readdirSync(join(store, 'mailbox'))) {
+      if (JSON.parse(fs.readFileSync(join(store, 'mailbox', n), 'utf8')).step === 'nonce') fs.rmSync(join(store, 'mailbox', n));
+    }
+    mailbox({ v: 1, sid: req3.sid, step: 'nonce', nonce: '34'.repeat(32), deviceId: (await a.host.device()).deviceId });
+    await assert.rejects(a.host.pairAddPoll(req3.sid), /tampered/);
+    await k.host.pairNewCancel();
+    for (const h of [f, g, k]) h.host.stop();
+    assert.equal((await a.host.pairRequests()).length, 0);
+  });
+
+  await test('a join request nobody answers is withdrawn after ten minutes', async () => {
+    let clock = 1_000_000;
+    const t = device('t', store, { now: () => clock });
+    await t.host.pairNewStart(store, 'Forgotten');
+    assert.ok((await a.host.pairRequests()).some((r) => r.label === 'Forgotten'));
+    clock += 9 * 60_000;
+    assert.equal((await t.host.pairNewPoll()).state, 'waiting');
+    clock += 2 * 60_000;
+    assert.equal((await t.host.pairNewPoll()).state, 'cancelled');
+    assert.equal((await a.host.pairRequests()).some((r) => r.label === 'Forgotten'), false, 'and it leaves the mailbox');
+    t.host.stop();
+  });
+
+  await test('an action while a pass is running waits its turn instead of failing', async () => {
+    a.control.slow = 600;
+    const passing = a.host.pass();
+    await new Promise((r) => setTimeout(r, 300)); // the pass is now inside the engine, waiting on the listing
+    await a.host.clearAlarm(); // the engine refuses to overlap; the host queues it after the pass
+    a.control.slow = 0;
+    assert.equal((await passing).state, 'idle');
+    assert.equal((await a.host.pass()).state, 'idle');
   });
 
   await test('an unreadable ignore file pauses the pass instead of syncing what was meant to stay', async () => {

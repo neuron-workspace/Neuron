@@ -62,6 +62,42 @@ test('set up sync: the recovery key must be typed back, then notes reach the fol
   expect(text).not.toContain('sync-secret-note');
   expect(readFileSync(join(store, 'neuron-sync.json'), 'utf8')).toMatch(/"workspaceId":"[0-9a-f]{32}"/);
 
+  // Pairing through the screens: a second known folder asks to join, both rows show the same
+  // code, both confirm -- and the second folder is refused, because on one computer a workspace
+  // syncs to one folder only (they would share a device log and local state).
+  const second = join(workspace, '..', 'second-workspace');
+  mkdirSync(second, { recursive: true });
+  await app.evaluate(({ app: electronApp }, dir) => {
+    const fs = process.mainModule!.require('node:fs') as typeof import('node:fs');
+    const file = `${electronApp.getPath('userData')}/neuron-settings.json`;
+    const s = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    s.repositories.recent = [...s.repositories.recent, dir];
+    fs.writeFileSync(file, JSON.stringify(s, null, 2));
+  }, second);
+  await settings.getByRole('button', { name: 'Workspaces', exact: true }).click();
+  await settings.getByRole('button', { name: 'Sync', exact: true }).click();
+  const other = settings.locator(`[data-sync-row="${second.replace(/\\/g, '\\\\')}"]`);
+  await expect(other).toHaveAttribute('data-sync-state', 'off');
+  await answerFolderDialog(app, store);
+  await other.getByRole('button', { name: 'Join…' }).click();
+  await other.getByRole('button', { name: 'Pair with a device that already syncs' }).click();
+  await expect(other.locator('[data-sync-pair-new="waiting"]')).toBeVisible();
+  await row.getByRole('button', { name: 'Add a device…' }).click();
+  await row.locator('[data-sync-add-device]').getByRole('button', { name: 'Pair' }).click();
+  // Both rows are this computer, one device identity: the joining side refuses as soon as the
+  // other answers. (The real add between two devices is in tools/sync-wiring.test.mjs.)
+  await expect(other.getByRole('alert')).toContainText('comes from this computer', { timeout: 15_000 });
+  await other.getByRole('button', { name: 'Cancel' }).click();
+  await row.locator('[data-sync-add-device]').getByRole('button', { name: 'Close' }).click();
+  // Joining it with the recovery key is refused too: a workspace syncs to one folder per computer.
+  await answerFolderDialog(app, store);
+  await other.getByRole('button', { name: 'Join…' }).click();
+  await other.getByLabel('Recovery key to join with').fill(groups.join('-'));
+  await other.getByRole('button', { name: 'Choose the sync folder and join' }).click();
+  await expect(other.getByRole('alert')).toContainText('one folder per computer', { timeout: 15_000 });
+  await other.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(other).toHaveAttribute('data-sync-state', 'off');
+
   // A pass that cannot go on says so in the workspace window too, and clears when it recovers.
   // (An ignore file that cannot be read pauses sync rather than syncing what was meant to stay.)
   mkdirSync(join(workspace, '.neuron', 'sync-ignore'), { recursive: true });

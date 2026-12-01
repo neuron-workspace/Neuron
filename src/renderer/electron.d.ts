@@ -164,6 +164,10 @@ export interface ElectronAPI {
     approve: (dir: string, token: string) => Promise<SyncResult>;
     clearAlarm: (dir: string) => Promise<SyncResult>;
     disable: (dir: string) => Promise<SyncResult>;
+    /** This device joins by comparing a code with a device that already syncs. */
+    pairNew: (dir: string, action: 'start' | 'poll' | 'confirm' | 'cancel') => Promise<SyncResult & { state?: 'waiting' | 'cancelled' | 'compare' | 'added'; code?: string }>;
+    /** A device that already syncs adds a new one. */
+    pairAdd: (dir: string, action: 'list' | 'accept' | 'poll' | 'approve' | 'cancel', sid?: string) => Promise<SyncResult & { requests?: Array<{ sid: string; label: string }>; state?: 'waiting' | 'compare'; code?: string; label?: string }>;
     onChanged: (callback: () => void) => () => void;
   };
 

@@ -49,8 +49,100 @@ function RecoveryKey({ row, run }: { row: SyncWorkspace; run: (task: () => Promi
   );
 }
 
+/** Ask `poll` every 1.5 s while mounted and `active`; the answer goes to `onResult`. */
+function usePoll<T>(active: boolean, poll: () => Promise<T>, onResult: (value: T) => void) {
+  useEffect(() => {
+    if (!active) return;
+    let stopped = false;
+    const tick = () => { void poll().then((value) => { if (!stopped) onResult(value); }); };
+    tick();
+    const timer = setInterval(tick, 1500);
+    return () => { stopped = true; clearInterval(timer); };
+  }, [active]); // ponytail: poll/onResult are fresh closures each render; only the active flag restarts the timer
+
+}
+
+const Code = ({ code }: { code: string }) => (
+  <div aria-label="Pairing code" className="my-2 font-mono text-[22px] font-semibold tracking-[0.3em]">{code.slice(0, 3)} {code.slice(3)}</div>
+);
+
+/** This device joins by comparing a code with a device that already syncs. Started by Join's button, never on mount. */
+function PairNew({ row, onDone }: { row: SyncWorkspace; onDone: () => void }) {
+  const [step, setStep] = useState<{ state?: string; code?: string; error?: string }>({ state: 'waiting' });
+  const [confirmed, setConfirmed] = useState(false);
+  usePoll(step.state === 'waiting' || step.state === 'compare', () => api().pairNew(row.path, 'poll'), (r) => {
+    if (!r.success) setStep({ error: r.error });
+    else if (r.state === 'added' || r.state === 'cancelled') onDone();
+    else setStep({ state: r.state, code: r.code });
+  });
+  const cancel = () => { void api().pairNew(row.path, 'cancel').finally(onDone); };
+  return (
+    <div className="mt-3 rounded-md border border-[var(--divider)] p-3 text-xs text-[var(--ink-secondary)]" data-sync-pair-new={step.state ?? 'error'}>
+      {step.error && <p role="alert" className="text-[var(--danger)]">{step.error}</p>}
+      {step.state === 'waiting' && <p>On a device that already syncs this workspace, open Settings → Sync and choose <b>Add a device…</b>. Waiting for it…</p>}
+      {step.state === 'compare' && step.code && (confirmed
+        ? <p>Code confirmed here. Confirm it on your other device too; this one joins as soon as it does.</p>
+        : <>
+            <p>Check that your other device shows the same code:</p>
+            <Code code={step.code} />
+            <div className="flex gap-2">
+              <Button size="sm" onClick={() => { setConfirmed(true); void api().pairNew(row.path, 'confirm'); }}>The codes match</Button>
+              <Button size="sm" variant="outline" onClick={cancel}>They don't — cancel</Button>
+            </div>
+          </>)}
+      {(step.state !== 'compare' || confirmed) && <Button className="mt-2" size="sm" variant="outline" onClick={cancel}>Cancel</Button>}
+    </div>
+  );
+}
+
+/** A device that already syncs adds a new one, after comparing codes. */
+function AddDevice({ row, onClose }: { row: SyncWorkspace; onClose: () => void }) {
+  const [requests, setRequests] = useState<Array<{ sid: string; label: string }>>([]);
+  const [pairing, setPairing] = useState<{ sid: string; label: string; code?: string } | null>(null);
+  const [error, setError] = useState('');
+  usePoll(!pairing, () => api().pairAdd(row.path, 'list'), (r) => { if (r.success) setRequests(r.requests ?? []); else setError(r.error ?? ''); });
+  usePoll(!!pairing && !pairing.code, () => api().pairAdd(row.path, 'poll', pairing!.sid), (r) => {
+    if (!r.success) { setError(r.error ?? ''); setPairing(null); }
+    else if (r.state === 'compare' && r.code) setPairing((p) => p && { ...p, code: r.code });
+  });
+  const accept = (req: { sid: string; label: string }) => {
+    setError('');
+    void api().pairAdd(row.path, 'accept', req.sid).then((r) => r.success ? setPairing(req) : setError(r.error ?? ''));
+  };
+  const finish = (approve: boolean) => {
+    const sid = pairing!.sid;
+    void api().pairAdd(row.path, approve ? 'approve' : 'cancel', sid).then((r) => { if (!r.success) setError(r.error ?? ''); setPairing(null); if (r.success && approve) onClose(); });
+  };
+  return (
+    <div className="mt-3 rounded-md border border-[var(--divider)] p-3 text-xs text-[var(--ink-secondary)]" data-sync-add-device>
+      {!pairing && (requests.length
+        ? <ul className="space-y-1">{requests.map((req) => (
+            <li key={req.sid} className="flex items-center justify-between gap-2"><span>{req.label} wants to join</span>
+              <span className="flex gap-1">
+                <Button size="sm" variant="outline" onClick={() => accept(req)}>Pair</Button>
+                <Button size="sm" variant="ghost" onClick={() => void api().pairAdd(row.path, 'cancel', req.sid)}>Dismiss</Button>
+              </span></li>))}</ul>
+        : <p>On the new device, open Settings → Sync, choose <b>Join…</b>, then <b>Pair with a device that already syncs</b> and pick this sync folder. It appears here.</p>)}
+      {pairing && !pairing.code && <p>Waiting for {pairing.label}…</p>}
+      {pairing?.code && <>
+        <p>Does {pairing.label} show the same code?</p>
+        <Code code={pairing.code} />
+        <div className="flex gap-2">
+          <Button size="sm" onClick={() => finish(true)}>The codes match — add it</Button>
+          <Button size="sm" variant="outline" onClick={() => finish(false)}>They don't — cancel</Button>
+        </div>
+      </>}
+      {error && <p role="alert" className="mt-2 text-[var(--danger)]">{error}</p>}
+      {!pairing?.code && <Button className="mt-2" size="sm" variant="outline" onClick={() => { if (pairing) void api().pairAdd(row.path, 'cancel', pairing.sid); onClose(); }}>Close</Button>}
+    </div>
+  );
+}
+
 function Join({ row, run, onClose }: { row: SyncWorkspace; run: (task: () => Promise<SyncResult>) => void; onClose: () => void }) {
   const [key, setKey] = useState('');
+  const [pair, setPair] = useState(false);
+  const [pairError, setPairError] = useState('');
+  if (pair) return <PairNew row={row} onDone={() => { setPair(false); onClose(); }} />;
   return (
     <div className="mt-3 rounded-md border border-[var(--divider)] p-3">
       <label className="block text-xs text-[var(--ink-secondary)]">
@@ -58,10 +150,16 @@ function Join({ row, run, onClose }: { row: SyncWorkspace; run: (task: () => Pro
         <input aria-label="Recovery key to join with" value={key} onChange={(e) => setKey(e.target.value)} spellCheck={false} autoComplete="off"
           className="mt-1 block w-full rounded-md border border-[var(--divider)] bg-transparent px-2 py-1 font-mono text-[13px]" />
       </label>
-      <div className="mt-2 flex gap-2">
+      <div className="mt-2 flex flex-wrap gap-2">
         <Button size="sm" onClick={() => run(() => api().join(row.path, key))}>Choose the sync folder and join</Button>
+        <Button size="sm" variant="outline" onClick={() => {
+          // Started here, once per click (never on mount): main asks for the folder and posts the request.
+          setPairError('');
+          void api().pairNew(row.path, 'start').then((r) => { if (r.success) setPair(true); else if (r.error) setPairError(r.error); });
+        }}>Pair with a device that already syncs</Button>
         <Button size="sm" variant="outline" onClick={onClose}>Cancel</Button>
       </div>
+      {pairError && <p role="alert" className="mt-2 text-xs text-[var(--danger)]">{pairError}</p>}
     </div>
   );
 }
@@ -104,6 +202,7 @@ export default function SyncPage() {
   const [rows, setRows] = useState<SyncWorkspace[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [joining, setJoining] = useState<string | null>(null);
+  const [adding, setAdding] = useState<string | null>(null);
   const reload = useCallback(() => { void api().list().then(setRows); }, []);
   useEffect(() => { reload(); return api().onChanged(reload); }, [reload]);
 
@@ -142,6 +241,7 @@ export default function SyncPage() {
                   {row.store ? (
                     <>
                       {row.open && <Button size="sm" variant="outline" onClick={() => run(() => api().now(row.path))}>Sync now</Button>}
+                      {row.open && <Button size="sm" variant="outline" onClick={() => setAdding(row.path)}>Add a device…</Button>}
                       <Button size="sm" variant="outline" onClick={() => run(() => api().disable(row.path))}>Turn off</Button>
                     </>
                   ) : !row.pending && !row.missing && (
@@ -155,6 +255,7 @@ export default function SyncPage() {
               {row.status?.warning && <p className="mt-1 flex items-center gap-1 text-xs text-[var(--ink-secondary)]"><AlertTriangle className="h-3 w-3 shrink-0" />{row.status.warning}</p>}
               {row.pending && <RecoveryKey row={row} run={run} />}
               {joining === row.path && !row.store && <Join row={row} run={run} onClose={() => setJoining(null)} />}
+              {adding === row.path && row.store && row.open && <AddDevice row={row} onClose={() => setAdding(null)} />}
               {row.store && <Details row={row} run={run} />}
               {errors[row.path] && <p role="alert" className="mt-2 text-xs text-[var(--danger)]">{errors[row.path]}</p>}
             </li>

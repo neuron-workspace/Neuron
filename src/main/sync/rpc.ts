@@ -2,7 +2,8 @@
 // Uint8Array (structured clone). The worker never touches the workspace: every
 // workspace operation is an `io` request that main answers.
 
-export type WorkerMethod = 'new-device' | 'create' | 'join' | 'open' | 'sync' | 'approve' | 'clear-alarm';
+export type WorkerMethod = 'new-device' | 'create' | 'join' | 'open' | 'sync' | 'approve' | 'clear-alarm'
+  | 'pair-hello' | 'pair-new-step' | 'pair-requests' | 'pair-accept' | 'pair-add-step' | 'pair-approve' | 'pair-cancel';
 export type IoOp = 'list' | 'read' | 'write' | 'remove';
 
 export type ToWorker =

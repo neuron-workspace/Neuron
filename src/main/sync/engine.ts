@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { chunkBoundaries } from './chunker';
 import { bytesEqual, fromHex, SyncFormatError, toHex, utf8 } from './codec';
-import { blobId, blobKeyFor, BLOB_MAX_BYTES, commitHash, CommitChange, decodeCommit, encodeBlob, encodeCheckpoint, encodeCommit, LIMITS, treeVersionSchema } from './format';
+import { blobId, blobKeyFor, BLOB_MAX_BYTES, commitHash, CommitChange, decodeCommit, encodeBlob, encodeCheckpoint, encodeCommit, LIMITS, treeVersionSchema, type DeviceOp } from './format';
 import { DeviceKeys, deriveSubkey } from './keys';
 import { conflictName, excluded, NotSynced, planSync, projectTree, splitChanges, unsafePath } from './planner';
 import { blobName, Credentials, logName, readContent, readManifest, RemoteView, replay, snapshot, VerifiedLog, verifyCheckpoints, verifyRemote } from './remote';
@@ -94,6 +94,40 @@ export class SyncEngine {
     const state = await this.load();
     state.alarm = null;
     await this.save(state);
+  }
+
+  /**
+   * A commit with device operations only (pairing adds a device; removal and
+   * rotation come later), on top of the verified heads. Not during a pass, an
+   * alarm or an unfinished apply. Our own log is written only here and in finish().
+   */
+  async publishDeviceOps(deviceOps: DeviceOp[]): Promise<{ hash: string; epoch: number }> {
+    if (this.busy) throw new SyncError('busy', 'A sync pass is running');
+    this.busy = true;
+    try {
+      const o = this.options;
+      const state = await this.load();
+      if (state.alarm) throw new SyncError('alarm', state.alarm);
+      if (state.pending) throw new SyncError('busy', 'Finish the sync in progress first');
+      await readManifest(o.store, o.workspaceId);
+      const view = await verifyRemote(o.store, o, state.known);
+      if (!view.registry.get(o.device.deviceId)?.active) throw new SyncError('alarm', 'This device is not authorised');
+      const key = o.keys.get(view.epoch);
+      if (!key) throw new SyncError('alarm', 'Current epoch key is unavailable');
+      const seq = (view.hwm[o.device.deviceId] ?? 0) + 1;
+      const bytes = encodeCommit({ workspaceId: o.workspaceId, epoch: view.epoch, seq, body: {
+        epoch: view.epoch, parents: view.heads, seenVector: { ...view.hwm }, time: (o.now ?? Date.now)(), changes: [], deviceOps,
+      } }, key, o.device);
+      const log = this.decodeOurs(toHex(bytes));
+      // A refused set of operations (an unknown signer, a re-add) must fail here, not on every device later.
+      replay([...view.logs, log]);
+      if (await o.store.putOnce(log.name, bytes) !== 'created') throw new SyncError('alarm', 'Our next log position is already occupied');
+      const back = await o.store.get(log.name, LIMITS.commitMax);
+      if (!back || !bytesEqual(back, bytes)) throw new SyncError('alarm', 'Commit read-back differs');
+      this.observe(state, replay([...view.logs, log]));
+      await this.save(state);
+      return { hash: log.commit.hash, epoch: view.epoch };
+    } finally { this.busy = false; }
   }
 
   async syncOnce(): Promise<SyncReport> {
