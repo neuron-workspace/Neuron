@@ -118,7 +118,10 @@ function AddDevice({ row, onClose }: { row: SyncWorkspace; onClose: () => void }
       {!pairing && (requests.length
         ? <ul className="space-y-1">{requests.map((req) => (
             <li key={req.sid} className="flex items-center justify-between gap-2"><span>{req.label} wants to join</span>
-              <Button size="sm" variant="outline" onClick={() => accept(req)}>Pair</Button></li>))}</ul>
+              <span className="flex gap-1">
+                <Button size="sm" variant="outline" onClick={() => accept(req)}>Pair</Button>
+                <Button size="sm" variant="ghost" onClick={() => void api().pairAdd(row.path, 'cancel', req.sid)}>Dismiss</Button>
+              </span></li>))}</ul>
         : <p>On the new device, open Settings → Sync, choose <b>Join…</b>, then <b>Pair with a device that already syncs</b> and pick this sync folder. It appears here.</p>)}
       {pairing && !pairing.code && <p>Waiting for {pairing.label}…</p>}
       {pairing?.code && <>

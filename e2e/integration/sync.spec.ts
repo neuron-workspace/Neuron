@@ -84,14 +84,18 @@ test('set up sync: the recovery key must be typed back, then notes reach the fol
   await expect(other.locator('[data-sync-pair-new="waiting"]')).toBeVisible();
   await row.getByRole('button', { name: 'Add a device…' }).click();
   await row.locator('[data-sync-add-device]').getByRole('button', { name: 'Pair' }).click();
-  const codeNew = other.getByLabel('Pairing code'), codeOld = row.getByLabel('Pairing code');
-  await expect(codeNew).toBeVisible({ timeout: 15_000 });
-  await expect(codeOld).toBeVisible({ timeout: 15_000 });
-  expect(await codeNew.innerText()).toBe(await codeOld.innerText());
-  await other.getByRole('button', { name: 'The codes match' }).click();
-  await row.getByRole('button', { name: 'The codes match — add it' }).click();
-  await expect(other.getByRole('alert')).toContainText('one folder per computer', { timeout: 15_000 });
+  // Both rows are this computer, one device identity: the joining side refuses as soon as the
+  // other answers. (The real add between two devices is in tools/sync-wiring.test.mjs.)
+  await expect(other.getByRole('alert')).toContainText('comes from this computer', { timeout: 15_000 });
   await other.getByRole('button', { name: 'Cancel' }).click();
+  await row.locator('[data-sync-add-device]').getByRole('button', { name: 'Close' }).click();
+  // Joining it with the recovery key is refused too: a workspace syncs to one folder per computer.
+  await answerFolderDialog(app, store);
+  await other.getByRole('button', { name: 'Join…' }).click();
+  await other.getByLabel('Recovery key to join with').fill(groups.join('-'));
+  await other.getByRole('button', { name: 'Choose the sync folder and join' }).click();
+  await expect(other.getByRole('alert')).toContainText('one folder per computer', { timeout: 15_000 });
+  await other.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(other).toHaveAttribute('data-sync-state', 'off');
 
   // A pass that cannot go on says so in the workspace window too, and clears when it recovers.

@@ -158,7 +158,9 @@ export class SyncHost {
   // --- pairing (design §2.3). Nonces stay here in main between calls, so a
   // restarted worker cannot lose or leak them; the worker itself is stateless.
 
-  private newPairing: { store: string; label: string; sid: string; nonce: string; confirmed: boolean } | null = null;
+  private newPairing: { store: string; label: string; sid: string; nonce: string; confirmed: boolean; started: number } | null = null;
+  /** A join request that nobody answers is withdrawn after this long. */
+  static readonly PAIRING_TIMEOUT_MS = 10 * 60_000;
   private readonly addPairings = new Map<string, string>();
 
   /** This device asks to join a sync folder another device already uses. */
@@ -166,13 +168,14 @@ export class SyncHost {
     const device = await this.device();
     const sid = randomBytes(16).toString('hex'), nonce = randomBytes(32).toString('hex');
     await this.call('pair-hello', { storePath: store, device, label, sid, nonce });
-    this.newPairing = { store, label, sid, nonce, confirmed: false };
+    this.newPairing = { store, label, sid, nonce, confirmed: false, started: this.now() };
   }
 
   /** Where the join stands; once added, the keys are saved and the config comes back. */
   async pairNewPoll(): Promise<{ state: 'waiting' | 'cancelled' | 'compare' | 'added'; code?: string; config?: SyncConfig }> {
     const p = this.newPairing;
     if (!p) return { state: 'cancelled' };
+    if (this.now() - p.started > SyncHost.PAIRING_TIMEOUT_MS) { await this.pairNewCancel(); return { state: 'cancelled' }; }
     const step = await this.call<{ state: 'waiting' | 'cancelled' | 'compare' | 'added'; code?: string; workspaceId?: string; keys?: Array<[number, string]> }>(
       'pair-new-step', { storePath: p.store, device: await this.device(), sid: p.sid, nonce: p.nonce, confirmed: p.confirmed });
     if (step.state === 'cancelled') this.newPairing = null;
@@ -213,7 +216,7 @@ export class SyncHost {
     const nonce = this.addPairings.get(sid);
     if (!nonce) throw new SyncError('state', 'Start pairing with that device first');
     await this.ensureOpen();
-    await this.call('pair-approve', { sid, nonce });
+    await this.exclusive(() => this.call('pair-approve', { sid, nonce }));
     this.addPairings.delete(sid);
     void this.pass();
   }
@@ -250,7 +253,7 @@ export class SyncHost {
   pass(): Promise<SyncStatus> {
     if (this.stopped) return Promise.resolve(this.status);
     if (this.inFlight) return this.queued ??= this.inFlight.then(() => { this.queued = null; return this.pass(); });
-    this.inFlight = this.run().finally(() => { this.inFlight = null; });
+    this.inFlight = this.exclusive(() => this.run()).finally(() => { this.inFlight = null; });
     return this.inFlight;
   }
 
@@ -272,8 +275,19 @@ export class SyncHost {
     return this.status;
   }
 
-  async approve(token: string): Promise<void> { await this.ensureOpen(); await this.call('approve', { token }); void this.pass(); }
-  async clearAlarm(): Promise<void> { await this.ensureOpen(); await this.call('clear-alarm'); void this.pass(); }
+  async approve(token: string): Promise<void> { await this.exclusive(async () => { await this.ensureOpen(); await this.call('approve', { token }); }); void this.pass(); }
+  async clearAlarm(): Promise<void> { await this.exclusive(async () => { await this.ensureOpen(); await this.call('clear-alarm'); }); void this.pass(); }
+
+  /**
+   * One engine operation at a time: a pass, an approval, an alarm reset or a device add.
+   * The engine refuses to overlap them, and passes start on timers, so a click must wait its turn.
+   */
+  private chain: Promise<unknown> = Promise.resolve();
+  private exclusive<T>(task: () => Promise<T>): Promise<T> {
+    const next = this.chain.then(task, task);
+    this.chain = next.catch(() => undefined);
+    return next;
+  }
 
   /** The engine is open in the current worker: a worker started after a crash is opened again first. */
   private async ensureOpen(): Promise<void> {

@@ -640,7 +640,9 @@ ipcMain.handle('sync:pair-new', async (event, dir: unknown, action: unknown) => 
       if (!writeJournal) return { success: false, error: 'Sync is not ready yet.' };
       const chosen = await chooseSyncFolder(target.entry, target.dir, 'join');
       if (!chosen.store) return { success: false, error: chosen.error };
-      pairingHosts.get(key)?.stop();
+      // A new start replaces an old one: its request leaves the mailbox first.
+      const previous = pairingHosts.get(key);
+      if (previous) { pairingHosts.delete(key); await previous.pairNewCancel().catch(() => undefined); previous.stop(); }
       const host = newSyncHost(target.dir, writeJournal);
       pairingHosts.set(key, host);
       await host.pairNewStart(chosen.store, deviceLabel());

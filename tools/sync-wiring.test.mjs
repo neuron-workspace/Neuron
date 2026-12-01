@@ -53,10 +53,12 @@ function device(name, store, options = {}) {
   for (const d of [ws, userData, trash]) fs.mkdirSync(d, { recursive: true });
   const journal = new m.WriteJournal(userData);
   let trashed = 0;
-  const io = m.createWorkspaceIO({
+  const control = { slow: 0 }; // ms each workspace listing takes, so a test can hold a pass inside the engine
+  const real = m.createWorkspaceIO({
     root: ws, journal, queue: m.createSaveQueue(),
     trash: async (file) => { fs.renameSync(file, join(trash, `${trashed++}`)); },
   });
+  const io = { ...real, list: async () => { if (control.slow) await new Promise((r) => setTimeout(r, control.slow)); return real.list(); } };
   const statuses = [];
   const workers = [];
   const host = new m.SyncHost({
@@ -68,7 +70,7 @@ function device(name, store, options = {}) {
   });
   const file = (p) => join(ws, ...p.split('/'));
   return {
-    ws, userData, trash, journal, host, statuses, store, workers,
+    ws, userData, trash, journal, host, statuses, store, workers, control,
     write(p, text) { fs.mkdirSync(join(file(p), '..'), { recursive: true }); fs.writeFileSync(file(p), text); },
     read(p) { try { return fs.readFileSync(file(p), 'utf8'); } catch { return null; } },
     async pass() { const status = await host.pass(); assert.ok(['idle'].includes(status.state), `${name}: ${status.state} ${status.reason ?? ''}`); return status; },
@@ -245,6 +247,29 @@ try {
     await k.host.pairNewCancel();
     for (const h of [f, g, k]) h.host.stop();
     assert.equal((await a.host.pairRequests()).length, 0);
+  });
+
+  await test('a join request nobody answers is withdrawn after ten minutes', async () => {
+    let clock = 1_000_000;
+    const t = device('t', store, { now: () => clock });
+    await t.host.pairNewStart(store, 'Forgotten');
+    assert.ok((await a.host.pairRequests()).some((r) => r.label === 'Forgotten'));
+    clock += 9 * 60_000;
+    assert.equal((await t.host.pairNewPoll()).state, 'waiting');
+    clock += 2 * 60_000;
+    assert.equal((await t.host.pairNewPoll()).state, 'cancelled');
+    assert.equal((await a.host.pairRequests()).some((r) => r.label === 'Forgotten'), false, 'and it leaves the mailbox');
+    t.host.stop();
+  });
+
+  await test('an action while a pass is running waits its turn instead of failing', async () => {
+    a.control.slow = 600;
+    const passing = a.host.pass();
+    await new Promise((r) => setTimeout(r, 300)); // the pass is now inside the engine, waiting on the listing
+    await a.host.clearAlarm(); // the engine refuses to overlap; the host queues it after the pass
+    a.control.slow = 0;
+    assert.equal((await passing).state, 'idle');
+    assert.equal((await a.host.pass()).state, 'idle');
   });
 
   await test('an unreadable ignore file pauses the pass instead of syncing what was meant to stay', async () => {

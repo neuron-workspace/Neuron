@@ -34,6 +34,8 @@ type Message = z.infer<typeof messageSchema>;
 type Step<S extends Message['step']> = Extract<Message, { step: S }>;
 interface Session { names: string[]; hello?: Step<'hello'>; nonce?: Step<'nonce'>; reveal?: Step<'reveal'>; done?: Step<'done'> }
 
+/** Both sides on one computer share one device identity: nothing to add. */
+const SELF_PAIRING = 'That request comes from this computer. Pair from another device.';
 const tampered = (): never => { throw new SyncError('alarm', 'The pairing messages were tampered with. Cancel and start again.'); };
 const h = (...parts: Uint8Array[]) => sodium().crypto_generichash(32, concatBytes(...parts), null);
 
@@ -113,6 +115,7 @@ export async function newDeviceStep(store: ObjectStore, device: DeviceKeys, sid:
   if (!s.hello) return { state: 'cancelled' };
   if (s.hello.commit !== pairCommitment(sid, boxPub, signPub, nonce)) tampered();
   if (!s.nonce) return { state: 'waiting' };
+  if (s.nonce.deviceId === device.deviceId) throw new SyncError('workspace', SELF_PAIRING);
   const oldSignPub = await signPubOf(store, s.nonce.deviceId);
   if (!oldSignPub) return { state: 'waiting' };
   if (!s.reveal) {
@@ -177,6 +180,7 @@ export async function existingDeviceStep(store: ObjectStore, device: DeviceKeys,
   if (!s.reveal) return { state: 'waiting' };
   // The reveal must open the commitment made before our nonce existed.
   if (pairCommitment(sid, s.reveal.boxPub, s.reveal.signPub, s.reveal.nonce) !== s.hello.commit) tampered();
+  if (s.reveal.signPub === toHex(device.signPublicKey)) throw new SyncError('workspace', SELF_PAIRING);
   return {
     state: 'compare', label: s.hello.label, deviceId: deriveDeviceId(fromHex(s.reveal.signPub, 32)), reveal: s.reveal,
     code: pairCode(sid, s.reveal.boxPub, s.reveal.signPub, toHex(device.signPublicKey), s.reveal.nonce, nonce),
