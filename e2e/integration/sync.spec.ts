@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ElectronApplication } from '@playwright/test';
 import { test, expect, keychain, openSettings } from '../fixtures';
@@ -62,6 +62,25 @@ test('set up sync: the recovery key must be typed back, then notes reach the fol
   expect(text).not.toContain('sync-secret-note');
   expect(readFileSync(join(store, 'neuron-sync.json'), 'utf8')).toMatch(/"workspaceId":"[0-9a-f]{32}"/);
 
+  // A pass that cannot go on says so in the workspace window too, and clears when it recovers.
+  // (An ignore file that cannot be read pauses sync rather than syncing what was meant to stay.)
+  mkdirSync(join(workspace, '.neuron', 'sync-ignore'), { recursive: true });
+  await row.getByRole('button', { name: 'Sync now' }).click();
+  await expect(page.locator('[data-sync-notice="paused"]')).toBeVisible({ timeout: 30_000 });
+  await expect(row.locator('[data-sync-status]')).toContainText('Sync paused');
+  rmSync(join(workspace, '.neuron', 'sync-ignore'), { recursive: true });
+  await row.getByRole('button', { name: 'Sync now' }).click();
+  await expect(row.locator('[data-sync-status]')).toContainText('Up to date', { timeout: 30_000 });
+  await expect(page.locator('[data-sync-notice]')).toHaveCount(0);
+
+  // Turned off, the same folder can be joined again with the same key: this device resumes its log.
+  await row.getByRole('button', { name: 'Turn off' }).click();
+  await expect(row).toHaveAttribute('data-sync-state', 'off');
+  await answerFolderDialog(app, store);
+  await row.getByRole('button', { name: 'Join…' }).click();
+  await row.getByLabel('Recovery key to join with').fill(groups.join('-'));
+  await row.getByRole('button', { name: 'Choose the sync folder and join' }).click();
+  await expect(row.locator('[data-sync-status]')).toContainText('Up to date', { timeout: 30_000 });
   await row.getByRole('button', { name: 'Turn off' }).click();
   await expect(row).toHaveAttribute('data-sync-state', 'off');
 });

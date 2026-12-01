@@ -226,13 +226,13 @@ function addSelf(device: DeviceKeys, label: string) {
 }
 
 export async function createRemote(store: ObjectStore, device: DeviceKeys, recoveryKey: Uint8Array, label = 'Device'): Promise<Credentials> {
-  if (await store.get('neuron-sync.json', 512)) throw new SyncError('workspace', 'Remote already exists');
-  if ((await store.list('')).length) throw new SyncError('workspace', 'Setup requires an empty sync store');
+  if (await store.get('neuron-sync.json', 512)) throw new SyncError('workspace', 'This folder already holds a sync copy. Use Join with its recovery key instead.');
+  if ((await store.list('')).length) throw new SyncError('workspace', 'Choose an empty folder for a new sync copy.');
   const workspaceId = toHex(sodium().randombytes_buf(16)), key = generateWorkspaceKey();
   const context = { workspaceId, epoch: 1 };
   const commit = encodeCommit({ ...context, seq: 1, body: { epoch: 1, time: Date.now(), parents: [], seenVector: {}, changes: [], deviceOps: [addSelf(device, label)] } }, key, device);
   // The manifest reserves the store; an interrupted setup is never mistaken for a new store.
-  if (await store.putOnce('neuron-sync.json', utf8(JSON.stringify({ format: 'neuron-sync', version: 1, workspaceId }))) !== 'created') throw new SyncError('workspace', 'Remote already exists');
+  if (await store.putOnce('neuron-sync.json', utf8(JSON.stringify({ format: 'neuron-sync', version: 1, workspaceId }))) !== 'created') throw new SyncError('workspace', 'This folder already holds a sync copy. Use Join with its recovery key instead.');
   await store.putOnce(`devices/${device.deviceId}.json`, utf8(serialisePublicIdentity(device)));
   await store.putOnce(`keys/1/${device.deviceId}.env`, encodeDeviceEnvelope(key, context, device));
   await store.putOnce('keys/1/recovery.env', encodeRecoveryEnvelope(key, context, recoveryKey));
@@ -255,7 +255,11 @@ export async function joinWithRecoveryKey(store: ObjectStore, device: DeviceKeys
   const view = await verifyRemote(store, credentials);
   await verifyCheckpoints(store, credentials, view, []);
   if (view.epoch !== epochs[0] || !keys.has(1)) return alarm('Recovery epochs do not match the verified registry');
-  if (view.registry.has(device.deviceId)) throw new SyncError('workspace', 'Device already has a log; resume it instead of joining again');
+  // This device joined before (sync was turned off, or the app reinstalled with its keys kept):
+  // resume its log, writing nothing. A removed device stays removed.
+  const known = view.registry.get(device.deviceId);
+  if (known && !known.active) throw new SyncError('workspace', 'This device was removed from sync. It cannot rejoin under the same identity.');
+  if (known) return credentials;
   const context = { workspaceId, epoch: view.epoch };
   const key = keys.get(view.epoch)!;
   const bytes = encodeCommit({ ...context, seq: 1, body: { epoch: view.epoch, time: Date.now(), parents: view.heads, seenVector: view.hwm, changes: [], deviceOps: [addSelf(device, label)] } }, key, device);

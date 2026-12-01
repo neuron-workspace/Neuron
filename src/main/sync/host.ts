@@ -44,7 +44,7 @@ const open = (secret: unknown, codec: SecretCodec): string => {
 export class SyncHost {
   private worker: WorkerProcess | null = null;
   private nextId = 1;
-  private readonly calls = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
+  private readonly calls = new Map<number, { worker: WorkerProcess; resolve: (v: any) => void; reject: (e: Error) => void }>();
   private status: SyncStatus = { state: 'starting' };
   private inFlight: Promise<SyncStatus> | null = null;
   private queued: Promise<SyncStatus> | null = null;
@@ -52,6 +52,9 @@ export class SyncHost {
   private rescan: ReturnType<typeof setTimeout> | null = null;
   private firstTouch: number | null = null;
   private stopped = false;
+  /** What open needs; re-sent to a worker that was started after a crash. */
+  private openArgs: OpenArgs | null = null;
+  private opened: WorkerProcess | null = null;
 
   constructor(private readonly deps: HostDeps) {
     if (deps.warning) this.status.warning = deps.warning;
@@ -68,8 +71,8 @@ export class SyncHost {
     worker.port.onMessage((raw) => void this.receive(raw as FromWorker));
     worker.onExit(() => {
       if (this.worker === worker) this.worker = null;
-      for (const call of this.calls.values()) call.reject(new SyncError('wait', 'The sync process stopped'));
-      this.calls.clear();
+      // Only the calls sent to this worker: a stop and restart can overlap its exit.
+      for (const [id, call] of this.calls) if (call.worker === worker) { this.calls.delete(id); call.reject(new SyncError('wait', 'The sync process stopped')); }
     });
     return worker;
   }
@@ -100,7 +103,7 @@ export class SyncHost {
     const worker = this.spawn();
     const id = this.nextId++;
     return new Promise<T>((resolve, reject) => {
-      this.calls.set(id, { resolve, reject });
+      this.calls.set(id, { worker, resolve, reject });
       worker.port.postMessage({ kind: 'call', id, method, args } satisfies ToWorker);
     });
   }
@@ -157,7 +160,8 @@ export class SyncHost {
       storePath: config.store, stateDir: path.join(this.dir, config.workspaceId), workspaceId: config.workspaceId,
       device: await this.device(), keys: this.loadKeys(config.workspaceId), label: config.label,
     };
-    await this.call('open', args);
+    this.openArgs = args;
+    await this.ensureOpen();
     this.stopped = false;
     void this.pass();
   }
@@ -184,6 +188,7 @@ export class SyncHost {
     this.firstTouch = null;
     this.setStatus({ state: 'syncing' });
     try {
+      await this.ensureOpen();
       const report = await this.call<SyncReport>('sync', { ignore: await this.deps.readIgnore() });
       this.setStatus({ state: report.status === 'synced' ? 'idle' : report.status, reason: report.reason, report, lastPass: this.now() });
     } catch (error) {
@@ -197,8 +202,17 @@ export class SyncHost {
     return this.status;
   }
 
-  async approve(token: string): Promise<void> { await this.call('approve', { token }); void this.pass(); }
-  async clearAlarm(): Promise<void> { await this.call('clear-alarm'); void this.pass(); }
+  async approve(token: string): Promise<void> { await this.ensureOpen(); await this.call('approve', { token }); void this.pass(); }
+  async clearAlarm(): Promise<void> { await this.ensureOpen(); await this.call('clear-alarm'); void this.pass(); }
+
+  /** The engine is open in the current worker: a worker started after a crash is opened again first. */
+  private async ensureOpen(): Promise<void> {
+    if (!this.openArgs) throw new SyncError('state', 'Sync is not open');
+    const worker = this.spawn();
+    if (this.opened === worker) return;
+    await this.call('open', this.openArgs);
+    this.opened = worker;
+  }
   current(): SyncStatus { return this.status; }
 
   stop(): void {
@@ -209,6 +223,7 @@ export class SyncHost {
     this.quiet = this.rescan = null;
     this.worker?.kill();
     this.worker = null;
+    this.opened = null;
   }
 
   private setStatus(next: SyncStatus): void {

@@ -57,6 +57,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // Sync (Settings window only; main refuses every other sender)
   sync: {
+    available: () => ipcRenderer.invoke('sync:available'),
+    status: () => ipcRenderer.invoke('sync:status'),
     list: () => ipcRenderer.invoke('sync:list'),
     setup: (dir: string) => ipcRenderer.invoke('sync:setup', dir),
     confirm: (dir: string, typed: string) => ipcRenderer.invoke('sync:confirm', dir, typed),

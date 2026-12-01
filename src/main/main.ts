@@ -404,6 +404,15 @@ function setupWatcher(entry: AppWindow) {
 let writeJournal: WriteJournal | null = null;
 const syncHosts = new Map<string, { dir: string; host: SyncHost }>();
 
+/**
+ * D39: no sync phase ships before its security gates pass (T-080d). Until then
+ * sync runs in development builds only, or in a packaged build started with
+ * NEURON_EXPERIMENTAL_SYNC=1 by someone who means to try it.
+ */
+function syncEnabled(): boolean {
+  return !app.isPackaged || process.env.NEURON_EXPERIMENTAL_SYNC === '1';
+}
+
 /** A workspace folder's saved sync settings (the main-only `sync` key), or null. */
 function syncConfigOf(dir: string): SyncConfig | null {
   const all = readSettings().sync;
@@ -491,7 +500,7 @@ const deviceLabel = () => (os.hostname().replace(/[\p{Cc}]/gu, '').trim().slice(
  */
 function syncTarget(event: Sender, dir: unknown): { entry: AppWindow; dir: string } | null {
   const entry = entryOf(event);
-  if (!entry || entry.kind !== 'settings' || typeof dir !== 'string') return null;
+  if (!entry || entry.kind !== 'settings' || typeof dir !== 'string' || !syncEnabled()) return null;
   const known = readSettings().repositories.recent.find((p) => typeof p === 'string' && folderKey(p) === folderKey(dir));
   return known && usableRepo(known) ? { entry, dir: known } : null;
 }
@@ -518,9 +527,20 @@ async function chooseSyncFolder(entry: AppWindow, dir: string, purpose: 'create'
   }
 }
 
+// A workspace window's own sync state, for its status bar: state and reason only.
+ipcMain.handle('sync:status', (event) => {
+  const entry = entryOf(event);
+  if (!entry || entry.kind !== 'workspace' || !entry.repo) return null;
+  const status = syncHosts.get(folderKey(entry.repo))?.host.current();
+  return status ? { state: status.state, reason: status.reason ?? null } : null;
+});
+
+// Whether this build offers sync at all: Settings hides the section when not.
+ipcMain.handle('sync:available', (event) => entryOf(event)?.kind === 'settings' && syncEnabled());
+
 ipcMain.handle('sync:list', (event) => {
   const entry = entryOf(event);
-  if (!entry || entry.kind !== 'settings') return [];
+  if (!entry || entry.kind !== 'settings' || !syncEnabled()) return [];
   const shown = new Set([...appWindows.values()].filter((e) => e.kind === 'workspace' && e.repo).map((e) => folderKey(e.repo!)));
   const recent = readSettings().repositories.recent.filter((p) => typeof p === 'string' && !isInstallWorkspace(p));
   return listedWorkspaces(recent, null, null).map(({ dir }) => {
@@ -621,7 +641,7 @@ ipcMain.handle('sync:disable', (event, dir: unknown) => {
 /** Start sync for configured workspaces a window shows; stop it for the rest. */
 function reconcileSync(): void {
   const journal = writeJournal;
-  if (!journal) return;
+  if (!journal || !syncEnabled()) return;
   const shown = new Map<string, string>();
   for (const entry of appWindows.values()) if (entry.kind === 'workspace' && entry.repo) shown.set(folderKey(entry.repo), entry.repo);
   for (const [key, { dir, host }] of syncHosts) {

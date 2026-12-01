@@ -66,6 +66,10 @@ interface SettingsWindowProps {
 export default function SettingsWindow(props: SettingsWindowProps) {
   const [section, setSection] = useState<SettingsSection>(initialSection);
   const scroller = useRef<HTMLDivElement>(null);
+  // Sync is not in packaged builds until its security gates pass (D39).
+  const [syncAvailable, setSyncAvailable] = useState(false);
+  useEffect(() => { void window.electronAPI?.sync.available().then(setSyncAvailable); }, []);
+  const sections = APP_SECTIONS.filter((row) => row.id !== 'sync' || syncAvailable);
 
   const { onReloadRepos: reload } = props;
 
@@ -94,7 +98,7 @@ export default function SettingsWindow(props: SettingsWindowProps) {
     case 'editor': content = <EditorSettings properties={props.properties} onPropertiesChange={props.onPropertiesChange} />; break;
     case 'connectors': content = <ConnectorsPage />; break;
     case 'workspaces': content = <RepositoriesPage recents={props.recents} onSwitch={props.onSwitchRepo} onReload={reload} />; break;
-    case 'sync': content = <SyncPage />; break;
+    case 'sync': content = syncAvailable ? <SyncPage /> : null; break;
     case 'about': content = <AboutSettings />; break;
   }
 
@@ -106,7 +110,7 @@ export default function SettingsWindow(props: SettingsWindowProps) {
       <div className="flex min-h-0 flex-1 gap-2 px-2 pb-2">
         <nav aria-label="Settings sections" className="flex w-[200px] shrink-0 flex-col gap-0.5 overflow-y-auto p-1">
           <p className="px-2 pb-1 text-xs text-[var(--ink-muted)]">Neuron</p>
-          {APP_SECTIONS.map((row) => (
+          {sections.map((row) => (
             <SectionRow key={row.id} label={row.label} icon={row.icon} selected={section === row.id} onSelect={() => setSection(row.id)} />
           ))}
         </nav>

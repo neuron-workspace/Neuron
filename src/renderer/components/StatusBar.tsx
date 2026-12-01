@@ -3,6 +3,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
 import { formatChord } from '../lib/keybindings';
 import type { WorkbenchLayout } from '../lib/layout';
 import { useTerminalToggle } from '../lib/useTerminalToggle';
+import SyncNotice from './SyncNotice';
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
@@ -37,6 +38,7 @@ export default function StatusBar({ activeNote, saveState, layout, onLayoutChang
             {saveText[saveState]}
           </span>
         )}
+        <SyncNotice />
       </div>
       <div className="flex items-center gap-3">
         <Tooltip>

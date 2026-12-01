@@ -27,7 +27,7 @@ export const areas = [
   [/^(components\/(FloatingGraph|GraphCanvas|SigmaGraph)\.tsx|lib\/(graph-layout|graph-fit|knowledge-graph)\.ts|plugins\/builtin\/graph\.tsx)$/, ['graph']],
   [/^(components\/(TitleBar|NeuronMark)\.tsx|lib\/(platform|theme)\.ts)$/, ['window-chrome']],
   [/^lib\/theme\.ts$/, ['workspace']],
-  [/^views\/SyncPage\.tsx$/, ['sync']],
+  [/^(views\/SyncPage|components\/SyncNotice)\.tsx$/, ['sync']],
 ];
 
 // Paths are relative to src/main. Main-process modules used by one area only;

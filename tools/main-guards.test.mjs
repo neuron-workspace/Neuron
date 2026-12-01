@@ -76,7 +76,7 @@ let captures = 0;
 const keychain = { codec: { available: true } };
 const ai = { generateText: effect('generateText') };
 const context = vm.createContext({
-  appWindows, ptyOwner: new Map([[7, 1]]),
+  appWindows, ptyOwner: new Map([[7, 1]]), syncHosts: new Map(),
   ipcMain: { handle: (name, fn) => handlers.set(name, fn), on: (name, fn) => handlers.set(name, fn) },
   path, process, randomBytes, Object, Date: { now: () => 123 },
   Buffer,
@@ -175,7 +175,7 @@ const contracts = {
   'htmx-views:open': ['view.html', 'dark'], 'htmx-views:approve': ['view.html', 'a'.repeat(64)],
   'htmx-views:close': ['session-id'], 'htmx-views:reset-approval': ['view.html'], 'htmx-views:list-trusted': [],
   // Sync: the Settings window only (it loads no plugins).
-  'sync:list': [], 'sync:setup': ['/recent'], 'sync:confirm': ['/recent', 'ABCD-EFGH-JK'], 'sync:cancel': ['/recent'],
+  'sync:available': [], 'sync:status': [], 'sync:list': [], 'sync:setup': ['/recent'], 'sync:confirm': ['/recent', 'ABCD-EFGH-JK'], 'sync:cancel': ['/recent'],
   'sync:join': ['/recent', 'recovery key'], 'sync:now': ['/recent'], 'sync:approve': ['/recent', 'a'.repeat(64)],
   'sync:clear-alarm': ['/recent'], 'sync:disable': ['/recent'],
 };
@@ -245,6 +245,8 @@ const assertFailure = (name, result) => {
   else if (name === 'templates:create') assert.equal(typeof result.error, 'string', name);
   else if (name === 'htmx-views:open') assert.equal(result.status, 'error', name);
   else if (name === 'sync:list') assert.equal(result.length, 0, name);
+  else if (name === 'sync:available') assert.equal(result, false, name);
+  else if (name === 'sync:status') assert.equal(result, null, name);
   else assert.equal(result?.success, false, name);
 };
 let badTypes = 0;

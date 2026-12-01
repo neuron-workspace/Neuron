@@ -18,7 +18,7 @@ check('a detailed spec change selects its feature\'s integration spec, not itsel
 });
 check('a fixture change runs all integration specs', () => assert.equal(select('e2e/fixtures.ts'), 'all'));
 check('sync code and its Settings page select the sync spec', () => {
-  for (const p of ['src/main/sync/engine.ts', 'src/main/sync/worker.ts', 'src/renderer/views/SyncPage.tsx']) assert.deepEqual(select(p), expected('sync'), p);
+  for (const p of ['src/main/sync/engine.ts', 'src/main/sync/worker.ts', 'src/renderer/views/SyncPage.tsx', 'src/renderer/components/SyncNotice.tsx']) assert.deepEqual(select(p), expected('sync'), p);
 });
 check('the demo workspace every spec copies runs all integration specs', () => assert.equal(select('examples/demo-repo/Planner.db'), 'all'));
 check('unmapped main and preload changes run all integration specs', () => {
