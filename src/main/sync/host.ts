@@ -6,7 +6,7 @@
 // the keychain codec.
 import * as path from 'node:path';
 import { decodeSecret, encodeSecret, noKeychainError, type EncryptedSecret, type SecretCodec } from '../secret-storage';
-import type { SyncReport } from './engine';
+import type { SyncReport, SyncStatus } from './status';
 import type { DeviceHex, FromWorker, IoOp, OpenArgs, Port, ToWorker, WorkerMethod } from './rpc';
 import { readPrivate, writePrivate } from './state-store';
 import { SyncError, type WorkspaceIO } from './types';
@@ -16,8 +16,7 @@ export interface WorkerProcess { port: Port; kill(): void; onExit(listener: () =
 /** Saved in the main-only `sync` settings key, per workspace folder. Nothing secret. */
 export interface SyncConfig { workspaceId: string; store: string; label: string }
 
-export type SyncState = 'starting' | 'idle' | 'syncing' | 'waiting' | 'approval-required' | 'alarm' | 'paused';
-export interface SyncStatus { state: SyncState; reason?: string; report?: SyncReport; lastPass?: number; warning?: string }
+export type { SyncStatus };
 
 export interface HostDeps {
   spawn: () => WorkerProcess;

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { FolderGit2, Info, Keyboard, Palette, PencilLine, Plug, Settings } from 'lucide-react';
+import { FolderGit2, FolderSync, Info, Keyboard, Palette, PencilLine, Plug, Settings } from 'lucide-react';
 import type { RecentWorkspace } from '../electron.d';
 import { settingsSectionOf, type SettingsSection } from '../../main/workspace-windows';
 import type { Appearance } from '../lib/theme';
@@ -8,9 +8,11 @@ import { cn } from '../lib/utils';
 import { AboutSettings, AppearanceSettings, EditorSettings, KeyboardSettings, type PropertiesSettings } from './SettingsPage';
 import ConnectorsPage from './ConnectorsPage';
 import RepositoriesPage from './RepositoriesPage';
+import SyncPage from './SyncPage';
 
 const APP_SECTIONS: { id: SettingsSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'workspaces', label: 'Workspaces', icon: FolderGit2 },
+  { id: 'sync', label: 'Sync', icon: FolderSync },
   { id: 'appearance', label: 'Appearance', icon: Palette },
   { id: 'keyboard', label: 'Keyboard', icon: Keyboard },
   { id: 'editor', label: 'Editor', icon: PencilLine },
@@ -24,6 +26,7 @@ const HEADINGS: Record<SettingsSection, { title: string; description?: string }>
   editor: { title: 'Editor' },
   connectors: { title: 'Connectors', description: 'Services you set up once and use in every workspace.' },
   workspaces: { title: 'Workspaces', description: 'A workspace is just a folder of notes — local or in a synced folder like OneDrive or Google Drive.' },
+  sync: { title: 'Sync' },
   about: { title: 'About' },
 };
 
@@ -91,6 +94,7 @@ export default function SettingsWindow(props: SettingsWindowProps) {
     case 'editor': content = <EditorSettings properties={props.properties} onPropertiesChange={props.onPropertiesChange} />; break;
     case 'connectors': content = <ConnectorsPage />; break;
     case 'workspaces': content = <RepositoriesPage recents={props.recents} onSwitch={props.onSwitchRepo} onReload={reload} />; break;
+    case 'sync': content = <SyncPage />; break;
     case 'about': content = <AboutSettings />; break;
   }
 

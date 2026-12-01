@@ -55,6 +55,24 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('notes:changed', listener);
   },
 
+  // Sync (Settings window only; main refuses every other sender)
+  sync: {
+    list: () => ipcRenderer.invoke('sync:list'),
+    setup: (dir: string) => ipcRenderer.invoke('sync:setup', dir),
+    confirm: (dir: string, typed: string) => ipcRenderer.invoke('sync:confirm', dir, typed),
+    cancel: (dir: string) => ipcRenderer.invoke('sync:cancel', dir),
+    join: (dir: string, recoveryKey: string) => ipcRenderer.invoke('sync:join', dir, recoveryKey),
+    now: (dir: string) => ipcRenderer.invoke('sync:now', dir),
+    approve: (dir: string, token: string) => ipcRenderer.invoke('sync:approve', dir, token),
+    clearAlarm: (dir: string) => ipcRenderer.invoke('sync:clear-alarm', dir),
+    disable: (dir: string) => ipcRenderer.invoke('sync:disable', dir),
+    onChanged: (callback: () => void) => {
+      const listener = () => callback();
+      ipcRenderer.on('sync:changed', listener);
+      return () => ipcRenderer.removeListener('sync:changed', listener);
+    },
+  },
+
   // Repository
   repository: {
     getCurrent: () => ipcRenderer.invoke('repository:get-current'),

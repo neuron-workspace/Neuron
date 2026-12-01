@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { chunkBoundaries } from './chunker';
 import { bytesEqual, fromHex, SyncFormatError, toHex, utf8 } from './codec';
-import { blobId, blobKeyFor, BLOB_MAX_BYTES, commitHash, CommitChange, decodeCommit, encodeBlob, encodeCheckpoint, encodeCommit, LIMITS, treeVersionSchema, TreeVersion } from './format';
+import { blobId, blobKeyFor, BLOB_MAX_BYTES, commitHash, CommitChange, decodeCommit, encodeBlob, encodeCheckpoint, encodeCommit, LIMITS, treeVersionSchema } from './format';
 import { DeviceKeys, deriveSubkey } from './keys';
 import { conflictName, excluded, NotSynced, planSync, projectTree, splitChanges, unsafePath } from './planner';
 import { blobName, Credentials, logName, readContent, readManifest, RemoteView, replay, snapshot, VerifiedLog, verifyCheckpoints, verifyRemote } from './remote';
@@ -42,11 +42,8 @@ export const engineStateSchema = z.strictObject({
 });
 type EngineState = z.infer<typeof engineStateSchema>;
 
-export interface SyncReport {
-  status: 'synced' | 'waiting' | 'approval-required' | 'alarm' | 'paused';
-  reason?: string; uploaded: number; applied: string[]; conflicts: string[];
-  notSynced: NotSynced[]; massChange?: { token: string; paths: string[] };
-}
+import type { SyncReport } from './status';
+export type { SyncReport };
 export interface EngineOptions extends Credentials {
   store: ObjectStore; workspace: WorkspaceIO; state: StateIO; device: DeviceKeys;
   now?: () => number;
