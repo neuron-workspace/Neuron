@@ -285,7 +285,7 @@ const sampleBody = (epoch = 1) => ({
   deviceOps: [
     { op: 'add', deviceId: deviceB.deviceId, boxPub: hex(deviceB.boxPublicKey), signPub: hex(deviceB.signPublicKey), label: 'Laptop — 2' },
     { op: 'remove', deviceId: hashOf('gone').slice(0, 32) },
-    { op: 'rotate', epoch: epoch + 1 },
+    { op: 'rotate', epoch: epoch + 1, check: hashOf('check') },
   ],
 });
 const commitInput = (over = {}) => ({ workspaceId, epoch: 1, seq: 7, body: sampleBody(over.epoch ?? 1), ...over });
@@ -406,9 +406,10 @@ const commit = formatTestSeams.encodeCommitWith(seqRng('commit-nonce-seam'), com
     'add with a bidi override in the label': { ...sampleBody(), deviceOps: [{ ...sampleBody().deviceOps[0], label: 'a‮b' }] },
     'add with a 65-byte label': { ...sampleBody(), deviceOps: [{ ...sampleBody().deviceOps[0], label: 'x'.repeat(65) }] },
     'add with an empty label': { ...sampleBody(), deviceOps: [{ ...sampleBody().deviceOps[0], label: '' }] },
-    'rotate to the same epoch': { ...sampleBody(), deviceOps: [{ op: 'rotate', epoch: 1 }] },
-    'rotate past 2^31': { ...sampleBody(), deviceOps: [{ op: 'rotate', epoch: 2 ** 31 + 1 }] },
-    'two rotates': { ...sampleBody(), deviceOps: [{ op: 'rotate', epoch: 2 }, { op: 'rotate', epoch: 3 }] },
+    'rotate to the same epoch': { ...sampleBody(), deviceOps: [{ op: 'rotate', epoch: 1, check: hashOf('c') }] },
+    'rotate past 2^31': { ...sampleBody(), deviceOps: [{ op: 'rotate', epoch: 2 ** 31 + 1, check: hashOf('c') }] },
+  'rotate without a key check': { ...sampleBody(), deviceOps: [{ op: 'rotate', epoch: 2 }] },
+    'two rotates': { ...sampleBody(), deviceOps: [{ op: 'rotate', epoch: 2, check: hashOf('c') }, { op: 'rotate', epoch: 3, check: hashOf('d') }] },
   };
   for (const [name, body] of Object.entries(badBodies)) {
     rejects(() => sync.decodeCommit(assembleCommit({ body }), expectA()), 'shape', `commit body: ${name}`);

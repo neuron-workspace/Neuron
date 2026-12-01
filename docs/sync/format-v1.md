@@ -554,11 +554,21 @@ X at epoch e with new key WK_{e+1}:
    key stops here); then `keys/e+1/<id>.env` for every other active device, sealed to the
    `boxPub` in the verified registry.
 4. `keys/e+1/recovery.env` under the same recovery key, last among the envelopes.
-5. One commit under epoch e: `deviceOps: [{op:"remove", X}, {op:"rotate", epoch:e+1}]`.
-   Later commits use e+1.
+5. One commit under epoch e: `deviceOps: [{op:"remove", X}, {op:"rotate", epoch:e+1, check}]`,
+   where `check` = BLAKE2b-256(message "neuron-epoch-check-v1", key WK_{e+1}), hex. Later
+   commits use e+1.
 
-Other devices pick up WK_{e+1} from their own envelope before verifying the log; main keeps
-it with the other keys. A device that finds an epoch with a recovery envelope but no
+**Why the check (format change, 2026-12-02, while Draft):** an envelope is a sealed box, which
+anyone who knows a device's public box key can make, so the folder could swap a device's
+`keys/e+1/<id>.env` for a key it chose. Right after a rotation no commit under e+1 exists yet
+to fail authentication. Every device therefore checks the key it holds for each rotated
+epoch against the signed `check` before using it, and stops with an alarm on a mismatch.
+A rotate op without `check` is a shape error.
+
+Other devices pick up WK_{e+1} from their own envelope before verifying the log, and check it
+against the rotation's `check`; main keeps it with the other keys. Main keeps a key made for a
+removal that has not been published as `pending`, apart from the keys in use: a failed removal
+leaves no key in use for an epoch another device may rotate to. A device that finds an epoch with a recovery envelope but no
 envelope for itself was removed, and says so. Its later commits are refused by every other
 device. It keeps what it already had: removal protects only what is synced afterwards.
 Blob IDs and keys follow the epoch, so content stored again after a rotation does not

@@ -310,7 +310,7 @@ try {
       } else if (kind === 'self-add') {
         await sign(f, 0, [], [{ op: 'add', deviceId: a.device.deviceId, signPub: s.toHex(a.device.signPublicKey), boxPub: s.toHex(a.device.boxPublicKey), label: 'Again' }]);
       } else {
-        const ops = kind === 'revoked' ? [{ op: 'remove', deviceId: b.device.deviceId }] : [{ op: 'rotate', epoch: 2 }];
+        const ops = kind === 'revoked' ? [{ op: 'remove', deviceId: b.device.deviceId }] : [{ op: 'rotate', epoch: 2, check: 'ab'.repeat(32) }];
         await sign(f, 0, [], ops);
         await sign(f, 1, [], [], { epoch: 1 });
       }
@@ -451,6 +451,21 @@ try {
     process.stdout.write(`  rotation crash matrix: ${operations} injected boundaries\n`);
   });
 
+  await test('a new-epoch envelope swapped by the folder is caught by the signed key check, before anything is written', async () => {
+    const f = await fixture(3, true), [a, b, c] = f.devices;
+    await quiet(f, 2);
+    await a.engine.removeDevice(c.device.deviceId, f.recoveryKey, 2, s.generateWorkspaceKey());
+    // Anyone can seal to b's public box key: the folder puts its own key there before b picks it up.
+    const forged = s.encodeDeviceEnvelope(s.generateWorkspaceKey(), { workspaceId: b.options.workspaceId, epoch: 2 }, b.device);
+    f.store.objects.set(`keys/2/${b.device.deviceId}.env`, forged);
+    b.workspace.edit('from-b.md', 'must not be encrypted under a key the folder chose');
+    const before = [...f.store.objects.keys()].length;
+    const result = await b.engine.syncOnce();
+    assert.equal(result.status, 'alarm');
+    assert.match(result.reason, /does not match its signed rotation/);
+    assert.equal([...f.store.objects.keys()].length, before, 'no blob, no commit');
+  });
+
   await test('a removed device that writes a commit anyway is refused by the others', async () => {
     const f = await fixture(3, true), [a, b, c] = f.devices;
     await quiet(f, 2);
@@ -537,7 +552,7 @@ try {
     assert.equal(before.registry.get(a.device.deviceId).boxPub, s.toHex(a.device.boxPublicKey));
     const nextKey = s.generateWorkspaceKey(); a.options.keys.set(2, nextKey); b.options.keys.set(2, nextKey);
     await f.store.putOnce('keys/2/recovery.env', s.encodeRecoveryEnvelope(nextKey, { workspaceId: a.options.workspaceId, epoch: 2 }, f.recoveryKey));
-    await sign(f, 0, [], [{ op: 'rotate', epoch: 2 }]);
+    await sign(f, 0, [], [{ op: 'rotate', epoch: 2, check: s.epochCheck(nextKey) }]);
     const device = s.generateDeviceKeys();
     const creds = await s.joinWithRecoveryKey(f.store, device, f.recoveryKey, 'latest');
     assert.ok(s.bytesEqual(creds.keys.get(2), nextKey));

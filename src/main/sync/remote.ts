@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { bytesEqual, decodeUtf8, fromHex, toHex, utf8 } from './codec';
-import { BLOB_MAX_BYTES, blobId, CheckpointBody, checkpointBodySchema, commitHash, decodeBlob, decodeCheckpoint, decodeCommit, DecodedCommit, encodeCommit, encodeDeviceEnvelope, encodeRecoveryEnvelope, LIMITS, openDeviceEnvelope, openRecoveryEnvelope, RegistryEntry, TreeVersion } from './format';
+import { BLOB_MAX_BYTES, blobId, CheckpointBody, checkpointBodySchema, commitHash, decodeBlob, decodeCheckpoint, decodeCommit, DecodedCommit, encodeCommit, encodeDeviceEnvelope, encodeRecoveryEnvelope, epochCheck, LIMITS, openDeviceEnvelope, openRecoveryEnvelope, RegistryEntry, TreeVersion } from './format';
 import { DeviceKeys, deriveSubkey, generateWorkspaceKey, parsePublicIdentity, serialisePublicIdentity } from './keys';
 import { foldChange, Tree } from './planner';
 import { ObjectStore, SyncError, validObjectName } from './types';
@@ -166,6 +166,12 @@ export async function verifyRemote(store: ObjectStore, credentials: Credentials,
     if (commit.header.epoch < prior.epoch || prior.registry.get(commit.header.deviceId)?.active === false) return alarm('New commit violates an already observed rotation or revocation');
   }
   const view = replay(logs);
+  // Envelopes can be sealed by anyone who knows a box key: the key held for each rotated
+  // epoch must be the one its signed rotation names, before anything uses it.
+  for (const log of view.logs) for (const op of log.commit.body.deviceOps) {
+    const key = op.op === 'rotate' ? credentials.keys.get(op.epoch) : undefined;
+    if (op.op === 'rotate' && key && epochCheck(key) !== op.check) return alarm(`The key for epoch ${op.epoch} does not match its signed rotation`);
+  }
   for (const [d, entry] of view.registry) {
     const identity = identities.get(d);
     if (identity && toHex(identity.signPublicKey) !== entry.signPub) return alarm('Discovery signPub differs from verified add');
