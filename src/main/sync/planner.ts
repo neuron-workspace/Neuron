@@ -5,7 +5,8 @@ import { commitHash, CommitChange, LIMITS, TreeVersion } from './format';
 import { utf8 } from './codec';
 import { WorkspaceFile } from './types';
 
-export interface NotSynced { path: string; reason: string }
+import type { NotSynced } from './status';
+export type { NotSynced };
 export type Tree = Map<string, TreeVersion[]>;
 
 export function excluded(file: WorkspaceFile): string | null {

@@ -1,0 +1,166 @@
+import { useCallback, useEffect, useState } from 'react';
+import { AlertTriangle, FolderSync, KeyRound } from 'lucide-react';
+import type { SyncResult, SyncWorkspace } from '../electron.d';
+import { Button } from '../components/ui/button';
+import { cn } from '../lib/utils';
+
+// The Sync section of the Settings window. Only this window may set sync up:
+// it loads no plugins, so the recovery key it shows once is never visible to
+// plugin code. Main checks the typed-back part of the key, not this page.
+
+const api = () => window.electronAPI.sync;
+
+function statusLine(row: SyncWorkspace): { text: string; tone: 'ok' | 'muted' | 'warn' } {
+  if (!row.open) return { text: 'Open this workspace to sync it.', tone: 'muted' };
+  const s = row.status;
+  if (!s || s.state === 'starting') return { text: 'Starting…', tone: 'muted' };
+  const when = s.lastPass ? ` · ${new Date(s.lastPass).toLocaleTimeString()}` : '';
+  switch (s.state) {
+    case 'idle': return { text: `Up to date${when}`, tone: 'ok' };
+    case 'syncing': return { text: 'Syncing…', tone: 'muted' };
+    case 'waiting': return { text: `Waiting: ${s.reason ?? 'the sync folder is not complete yet'}${when}`, tone: 'muted' };
+    case 'approval-required': return { text: 'Needs your approval before it changes many files', tone: 'warn' };
+    case 'alarm': return { text: `Stopped: ${s.reason ?? 'the sync folder failed a safety check'}`, tone: 'warn' };
+    case 'paused': return { text: `Sync paused: ${s.reason ?? 'unknown reason'}${when}`, tone: 'warn' };
+  }
+}
+
+function RecoveryKey({ row, run }: { row: SyncWorkspace; run: (task: () => Promise<SyncResult>) => void }) {
+  const [typed, setTyped] = useState('');
+  const groups = row.pending!.split('-');
+  return (
+    <div className="mt-3 rounded-md border border-[var(--divider)] p-3" data-sync-recovery>
+      <div className="flex items-center gap-2 text-[13px] font-medium"><KeyRound className="h-4 w-4" />Your recovery key</div>
+      <p className="mt-1 text-xs leading-5 text-[var(--ink-secondary)]">
+        Write it down or save it in a password manager. If you lose every device and this key, the synced notes cannot be recovered — not by anyone.
+        Neuron keeps it nowhere.
+      </p>
+      <code aria-label="Recovery key" className="mt-2 block select-all break-words rounded bg-[var(--surface-hover)] px-2 py-1.5 font-mono text-[13px] tracking-wide">{row.pending}</code>
+      <label className="mt-3 block text-xs text-[var(--ink-secondary)]">
+        To confirm you saved it, type its last three groups ({groups.length - 2}–{groups.length})
+        <input aria-label="Last three groups of the recovery key" value={typed} onChange={(e) => setTyped(e.target.value)} spellCheck={false} autoComplete="off"
+          className="mt-1 block w-full rounded-md border border-[var(--divider)] bg-transparent px-2 py-1 font-mono text-[13px]" />
+      </label>
+      <div className="mt-2 flex gap-2">
+        <Button size="sm" onClick={() => run(() => api().confirm(row.path, typed))}>Confirm and start syncing</Button>
+        <Button size="sm" variant="outline" onClick={() => run(() => api().cancel(row.path))}>Cancel</Button>
+      </div>
+    </div>
+  );
+}
+
+function Join({ row, run, onClose }: { row: SyncWorkspace; run: (task: () => Promise<SyncResult>) => void; onClose: () => void }) {
+  const [key, setKey] = useState('');
+  return (
+    <div className="mt-3 rounded-md border border-[var(--divider)] p-3">
+      <label className="block text-xs text-[var(--ink-secondary)]">
+        The recovery key from the device that set sync up
+        <input aria-label="Recovery key to join with" value={key} onChange={(e) => setKey(e.target.value)} spellCheck={false} autoComplete="off"
+          className="mt-1 block w-full rounded-md border border-[var(--divider)] bg-transparent px-2 py-1 font-mono text-[13px]" />
+      </label>
+      <div className="mt-2 flex gap-2">
+        <Button size="sm" onClick={() => run(() => api().join(row.path, key))}>Choose the sync folder and join</Button>
+        <Button size="sm" variant="outline" onClick={onClose}>Cancel</Button>
+      </div>
+    </div>
+  );
+}
+
+function Details({ row, run }: { row: SyncWorkspace; run: (task: () => Promise<SyncResult>) => void }) {
+  const report = row.status?.report;
+  const mass = report?.massChange;
+  return (
+    <>
+      {mass && row.status?.state === 'approval-required' && (
+        <div className="mt-2 rounded-md border border-[var(--divider)] p-2 text-xs" data-sync-approval>
+          <p>This pass would change or remove {mass.paths.length} files:</p>
+          <ul className="mt-1 max-h-32 overflow-y-auto font-mono text-[var(--ink-secondary)]">{mass.paths.slice(0, 200).map((p) => <li key={p}>{p}</li>)}</ul>
+          <Button className="mt-2" size="sm" onClick={() => run(() => api().approve(row.path, mass.token))}>Apply these changes</Button>
+        </div>
+      )}
+      {row.status?.state === 'alarm' && (
+        <p className="mt-2 text-xs text-[var(--ink-secondary)]">
+          Neuron stopped syncing in both directions because the sync folder looked tampered with or rolled back.
+          Check the folder (and its other devices) first.{' '}
+          <button type="button" className="interactive underline" onClick={() => run(() => api().clearAlarm(row.path))}>I've checked; resume</button>
+        </p>
+      )}
+      {!!report?.conflicts.length && (
+        <details className="mt-2 text-xs"><summary>{report.conflicts.length} conflict {report.conflicts.length === 1 ? 'copy' : 'copies'}: both versions were kept</summary>
+          <ul className="mt-1 font-mono text-[var(--ink-secondary)]">{report.conflicts.map((p) => <li key={p}>{p}</li>)}</ul>
+        </details>
+      )}
+      {!!report?.notSynced.length && (
+        <details className="mt-2 text-xs"><summary>{report.notSynced.length} not synced</summary>
+          <ul className="mt-1 text-[var(--ink-secondary)]">{report.notSynced.slice(0, 500).map((n) => <li key={n.path}><span className="font-mono">{n.path}</span> — {n.reason}</li>)}</ul>
+        </details>
+      )}
+    </>
+  );
+}
+
+/** The Sync section of the Settings window. */
+export default function SyncPage() {
+  const [rows, setRows] = useState<SyncWorkspace[]>([]);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [joining, setJoining] = useState<string | null>(null);
+  const reload = useCallback(() => { void api().list().then(setRows); }, []);
+  useEffect(() => { reload(); return api().onChanged(reload); }, [reload]);
+
+  const runFor = (dir: string) => (task: () => Promise<SyncResult>) => {
+    setErrors((e) => ({ ...e, [dir]: '' }));
+    void task().then((result) => {
+      if (!result.success && result.error) setErrors((e) => ({ ...e, [dir]: result.error! }));
+      if (result.success) setJoining(null);
+      reload();
+    });
+  };
+
+  if (!rows.length) return <p className="text-sm text-[var(--ink-secondary)]">Add a workspace first; then it can sync here.</p>;
+  return (
+    <div>
+      <p className="mb-4 text-[13px] leading-5 text-[var(--ink-secondary)]">
+        Sync a workspace through a folder you choose — a USB or network drive, or a Dropbox or OneDrive folder. Everything there is end-to-end encrypted:
+        it holds no file names and no readable content.
+      </p>
+      <ul aria-label="Sync" className="divide-y divide-[var(--divider)] overflow-hidden rounded-md border border-[var(--divider)]">
+        {rows.map((row) => {
+          const run = runFor(row.path);
+          const line = statusLine(row);
+          return (
+            <li key={row.path} data-sync-row={row.path} data-sync-state={row.store ? row.status?.state ?? 'closed' : row.pending ? 'pending' : 'off'} className="px-3 py-2.5">
+              <div className="flex min-h-[36px] items-center gap-3">
+                <FolderSync className="h-4 w-4 shrink-0 text-[var(--ink-muted)]" />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[13px] font-medium">{row.name}</div>
+                  {row.store
+                    ? <div className={cn('text-xs', line.tone === 'warn' ? 'text-[var(--danger)]' : line.tone === 'ok' ? 'text-[var(--ink-secondary)]' : 'text-[var(--ink-muted)]')} data-sync-status>{line.text}</div>
+                    : <div className="text-xs text-[var(--ink-muted)]">Not synced</div>}
+                  {row.store && <div className="truncate font-mono text-xs text-[var(--ink-muted)]" title={row.store}>{row.store}</div>}
+                </div>
+                <div className="flex shrink-0 gap-1">
+                  {row.store ? (
+                    <>
+                      {row.open && <Button size="sm" variant="outline" onClick={() => run(() => api().now(row.path))}>Sync now</Button>}
+                      <Button size="sm" variant="outline" onClick={() => run(() => api().disable(row.path))}>Turn off</Button>
+                    </>
+                  ) : !row.pending && !row.missing && (
+                    <>
+                      <Button size="sm" variant="outline" onClick={() => run(() => api().setup(row.path))}>Set up sync…</Button>
+                      <Button size="sm" variant="outline" onClick={() => setJoining(row.path)}>Join…</Button>
+                    </>
+                  )}
+                </div>
+              </div>
+              {row.status?.warning && <p className="mt-1 flex items-center gap-1 text-xs text-[var(--ink-secondary)]"><AlertTriangle className="h-3 w-3 shrink-0" />{row.status.warning}</p>}
+              {row.pending && <RecoveryKey row={row} run={run} />}
+              {joining === row.path && !row.store && <Join row={row} run={run} onClose={() => setJoining(null)} />}
+              {row.store && <Details row={row} run={run} />}
+              {errors[row.path] && <p role="alert" className="mt-2 text-xs text-[var(--danger)]">{errors[row.path]}</p>}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}

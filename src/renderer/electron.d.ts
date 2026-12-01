@@ -17,6 +17,19 @@ export interface RecentWorkspace extends RepositoryInfo {
   isOpener: boolean;
 }
 
+/** A known workspace as the Settings window's Sync section shows it. */
+export interface SyncWorkspace extends RepositoryInfo {
+  missing: boolean;
+  /** A window shows it now: sync runs only then. */
+  open: boolean;
+  /** The sync folder, once set up. */
+  store: string | null;
+  /** Setup made a recovery key that has not been confirmed yet. */
+  pending: string | null;
+  status: import('../main/sync/status').SyncStatus | null;
+}
+export type SyncResult = { success: boolean; error?: string };
+
 /**
  * A workspace template: a folder that gets copied into wherever the user picks.
  * Adding one means dropping a directory into `examples/` — there is no registry
@@ -134,6 +147,25 @@ export interface ElectronAPI {
   }) => Promise<{ success: boolean; error?: string }>;
   /** A note or Neuron document changed on disk, or a text file (JSON, YAML, ...), which is not a note; or anything went away. */
   onNotesChanged: (callback: (event: 'add' | 'change' | 'unlink', path: string) => void) => () => void;
+
+  /** Settings window only: main refuses every other sender. */
+  sync: {
+    /** False in a packaged build until sync's security gates pass (D39). */
+    available: () => Promise<boolean>;
+    /** A workspace window's own sync state (state and reason only), or null when it does not sync. */
+    status: () => Promise<{ state: import('../main/sync/status').SyncState; reason: string | null } | null>;
+    list: () => Promise<SyncWorkspace[]>;
+    /** Main asks for the folder; the recovery key comes back once, to be typed back. */
+    setup: (dir: string) => Promise<SyncResult & { recoveryKey?: string }>;
+    confirm: (dir: string, typed: string) => Promise<SyncResult>;
+    cancel: (dir: string) => Promise<SyncResult>;
+    join: (dir: string, recoveryKey: string) => Promise<SyncResult>;
+    now: (dir: string) => Promise<SyncResult>;
+    approve: (dir: string, token: string) => Promise<SyncResult>;
+    clearAlarm: (dir: string) => Promise<SyncResult>;
+    disable: (dir: string) => Promise<SyncResult>;
+    onChanged: (callback: () => void) => () => void;
+  };
 
   // Repository
   repository: {

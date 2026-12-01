@@ -404,6 +404,15 @@ function setupWatcher(entry: AppWindow) {
 let writeJournal: WriteJournal | null = null;
 const syncHosts = new Map<string, { dir: string; host: SyncHost }>();
 
+/**
+ * D39: no sync phase ships before its security gates pass (T-080d). Until then
+ * sync runs in development builds only, or in a packaged build started with
+ * NEURON_EXPERIMENTAL_SYNC=1 by someone who means to try it.
+ */
+function syncEnabled(): boolean {
+  return !app.isPackaged || process.env.NEURON_EXPERIMENTAL_SYNC === '1';
+}
+
 /** A workspace folder's saved sync settings (the main-only `sync` key), or null. */
 function syncConfigOf(dir: string): SyncConfig | null {
   const all = readSettings().sync;
@@ -448,15 +457,191 @@ function newSyncHost(dir: string, journal: WriteJournal): SyncHost {
       ? 'This workspace is inside a folder another service already syncs (such as OneDrive or Dropbox). Two services changing the same files can conflict; choose one.'
       : undefined,
     onStatus: (status) => {
+      notifySyncChanged();
+      // No paths or content in the log (design §8.1 V16): the state and reason only.
       if (status.state === 'alarm' || status.state === 'paused') void diagnostics.write({ level: 'warn', category: 'sync.status', message: `${status.state}: ${status.reason ?? ''}` });
     },
   });
 }
 
+/** Save or clear one workspace's sync settings in the main-only `sync` key. */
+function saveSyncConfig(dir: string, config: SyncConfig | null): boolean {
+  const settings = readSettings();
+  const all = settings.sync && typeof settings.sync === 'object' ? settings.sync as { workspaces?: Record<string, SyncConfig> } : {};
+  const workspaces: Record<string, SyncConfig> = { ...(all.workspaces && typeof all.workspaces === 'object' ? all.workspaces : {}) };
+  if (config) workspaces[folderKey(dir)] = config; else delete workspaces[folderKey(dir)];
+  settings.sync = { ...all, workspaces };
+  return writeSettings(settings);
+}
+
+/** The workspace's running host, or a short-lived one for setup; stopped afterwards if short-lived. */
+async function withSyncHost<T>(dir: string, task: (host: SyncHost) => Promise<T>): Promise<T> {
+  const running = syncHosts.get(folderKey(dir))?.host;
+  if (running) return task(running);
+  if (!writeJournal) throw new Error('Sync is not ready yet.');
+  const host = newSyncHost(dir, writeJournal);
+  try { return await task(host); } finally { host.stop(); }
+}
+
+/** Broadcast that some workspace's sync state changed; windows ask again. */
+function notifySyncChanged(): void {
+  for (const entry of appWindows.values()) if (!entry.window.isDestroyed()) entry.window.webContents.send('sync:changed');
+}
+
+/** Recovery keys made by setup, until the user types part of one back. Only main holds them. */
+const pendingSyncSetup = new Map<string, { config: SyncConfig; recoveryKey: string }>();
+const recoveryTail = (key: string) => key.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(-10);
+const deviceLabel = () => (os.hostname().replace(/[\p{Cc}]/gu, '').trim().slice(0, 48) || 'This computer');
+
+/**
+ * The Settings window's main frame, and a workspace Neuron already knows. Sync
+ * setup is only there: that window loads no plugins (P0-8), and a renderer
+ * plugin in a workspace window must never be able to point sync anywhere.
+ */
+function syncTarget(event: Sender, dir: unknown): { entry: AppWindow; dir: string } | null {
+  const entry = entryOf(event);
+  if (!entry || entry.kind !== 'settings' || typeof dir !== 'string' || !syncEnabled()) return null;
+  const known = readSettings().repositories.recent.find((p) => typeof p === 'string' && folderKey(p) === folderKey(dir));
+  return known && usableRepo(known) ? { entry, dir: known } : null;
+}
+
+/** A folder main asks the user for: empty for a new store, and never inside the workspace (or around it). */
+async function chooseSyncFolder(entry: AppWindow, dir: string, purpose: 'create' | 'join'): Promise<{ store?: string; error?: string }> {
+  const result = await dialog.showOpenDialog(entry.window, {
+    title: purpose === 'create' ? 'Choose an empty folder to keep the encrypted sync copy in' : 'Choose the sync folder your other device set up',
+    buttonLabel: purpose === 'create' ? 'Use this folder' : 'Join',
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  const store = result.canceled ? undefined : result.filePaths[0];
+  if (!store) return {};
+  const inside = (child: string, parent: string) => {
+    const rel = path.relative(parent, child);
+    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  };
+  try {
+    const realStore = fs.realpathSync(store), realDir = fs.realpathSync(dir);
+    if (inside(realStore, realDir) || inside(realDir, realStore)) return { error: 'The sync folder must be outside the workspace, and the workspace outside it.' };
+    return { store: realStore };
+  } catch {
+    return { error: 'That folder cannot be used.' };
+  }
+}
+
+// A workspace window's own sync state, for its status bar: state and reason only.
+ipcMain.handle('sync:status', (event) => {
+  const entry = entryOf(event);
+  if (!entry || entry.kind !== 'workspace' || !entry.repo) return null;
+  const status = syncHosts.get(folderKey(entry.repo))?.host.current();
+  return status ? { state: status.state, reason: status.reason ?? null } : null;
+});
+
+// Whether this build offers sync at all: Settings hides the section when not.
+ipcMain.handle('sync:available', (event) => entryOf(event)?.kind === 'settings' && syncEnabled());
+
+ipcMain.handle('sync:list', (event) => {
+  const entry = entryOf(event);
+  if (!entry || entry.kind !== 'settings' || !syncEnabled()) return [];
+  const shown = new Set([...appWindows.values()].filter((e) => e.kind === 'workspace' && e.repo).map((e) => folderKey(e.repo!)));
+  const recent = readSettings().repositories.recent.filter((p) => typeof p === 'string' && !isInstallWorkspace(p));
+  return listedWorkspaces(recent, null, null).map(({ dir }) => {
+    const key = folderKey(dir);
+    const config = syncConfigOf(dir);
+    return {
+      ...repoInfo(dir), missing: !isFolder(dir), open: shown.has(key),
+      store: config?.store ?? null, pending: pendingSyncSetup.get(key)?.recoveryKey ?? null,
+      status: syncHosts.get(key)?.host.current() ?? null,
+    };
+  });
+});
+
+ipcMain.handle('sync:setup', async (event, dir: unknown) => {
+  const target = syncTarget(event, dir);
+  if (!target) return { success: false, error: 'Sync can only be set up from Settings, for a workspace Neuron knows.' };
+  if (syncConfigOf(target.dir)) return { success: false, error: 'This workspace already syncs.' };
+  const chosen = await chooseSyncFolder(target.entry, target.dir, 'create');
+  if (!chosen.store) return { success: false, error: chosen.error };
+  try {
+    const made = await withSyncHost(target.dir, (host) => host.create(chosen.store!, deviceLabel()));
+    pendingSyncSetup.set(folderKey(target.dir), made);
+    notifySyncChanged();
+    // Shown once, here only. Main checks the typed-back part before anything is saved.
+    return { success: true, recoveryKey: made.recoveryKey };
+  } catch (error) {
+    return { success: false, error: error instanceof Error ? error.message : String(error) };
+  }
+});
+
+ipcMain.handle('sync:confirm', (event, dir: unknown, typed: unknown) => {
+  const target = syncTarget(event, dir);
+  const pending = target && pendingSyncSetup.get(folderKey(target.dir));
+  if (!target || !pending) return { success: false, error: 'Nothing is waiting to be confirmed.' };
+  if (typeof typed !== 'string' || recoveryTail(typed) !== recoveryTail(pending.recoveryKey)) return { success: false, error: 'That does not match the end of the recovery key.' };
+  if (!saveSyncConfig(target.dir, pending.config)) return { success: false, error: 'Settings could not be saved.' };
+  pendingSyncSetup.delete(folderKey(target.dir));
+  reconcileSync();
+  notifySyncChanged();
+  return { success: true };
+});
+
+ipcMain.handle('sync:cancel', (event, dir: unknown) => {
+  const target = syncTarget(event, dir);
+  if (!target) return { success: false };
+  pendingSyncSetup.delete(folderKey(target.dir));
+  notifySyncChanged();
+  return { success: true };
+});
+
+ipcMain.handle('sync:join', async (event, dir: unknown, recoveryKey: unknown) => {
+  const target = syncTarget(event, dir);
+  if (!target) return { success: false, error: 'Sync can only be set up from Settings, for a workspace Neuron knows.' };
+  if (typeof recoveryKey !== 'string' || recoveryKey.length > 200) return { success: false, error: 'Enter the recovery key.' };
+  if (syncConfigOf(target.dir)) return { success: false, error: 'This workspace already syncs.' };
+  const chosen = await chooseSyncFolder(target.entry, target.dir, 'join');
+  if (!chosen.store) return { success: false, error: chosen.error };
+  try {
+    const config = await withSyncHost(target.dir, (host) => host.join(chosen.store!, recoveryKey, deviceLabel()));
+    if (!saveSyncConfig(target.dir, config)) return { success: false, error: 'Settings could not be saved.' };
+    reconcileSync();
+    notifySyncChanged();
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: error instanceof Error ? error.message : String(error) };
+  }
+});
+
+/** Actions on a running sync: the workspace must be configured and open in a window. */
+function runningSync(event: Sender, dir: unknown): SyncHost | null {
+  const target = syncTarget(event, dir);
+  return target ? syncHosts.get(folderKey(target.dir))?.host ?? null : null;
+}
+const syncAction = (run: (host: SyncHost, arg: unknown) => Promise<unknown>) => async (event: IpcMainInvokeEvent, dir: unknown, arg?: unknown) => {
+  const host = runningSync(event, dir);
+  if (!host) return { success: false, error: 'Open this workspace to sync it.' };
+  try { await run(host, arg); return { success: true }; }
+  catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) }; }
+  finally { notifySyncChanged(); }
+};
+ipcMain.handle('sync:now', syncAction((host) => host.pass()));
+ipcMain.handle('sync:approve', syncAction((host, token) => {
+  if (typeof token !== 'string' || !/^[0-9a-f]{64}$/.test(token)) throw new Error('Invalid approval.');
+  return host.approve(token);
+}));
+ipcMain.handle('sync:clear-alarm', syncAction((host) => host.clearAlarm()));
+
+ipcMain.handle('sync:disable', (event, dir: unknown) => {
+  const target = syncTarget(event, dir);
+  if (!target) return { success: false, error: 'Not available here.' };
+  pendingSyncSetup.delete(folderKey(target.dir));
+  const ok = saveSyncConfig(target.dir, null);
+  reconcileSync();
+  notifySyncChanged();
+  return { success: ok };
+});
+
 /** Start sync for configured workspaces a window shows; stop it for the rest. */
 function reconcileSync(): void {
   const journal = writeJournal;
-  if (!journal) return;
+  if (!journal || !syncEnabled()) return;
   const shown = new Map<string, string>();
   for (const entry of appWindows.values()) if (entry.kind === 'workspace' && entry.repo) shown.set(folderKey(entry.repo), entry.repo);
   for (const [key, { dir, host }] of syncHosts) {

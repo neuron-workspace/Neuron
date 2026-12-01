@@ -58,8 +58,9 @@ function device(name, store, options = {}) {
     trash: async (file) => { fs.renameSync(file, join(trash, `${trashed++}`)); },
   });
   const statuses = [];
+  const workers = [];
   const host = new m.SyncHost({
-    spawn: spawnWorker, io, userData, codec: codec(options.keychain ?? true),
+    spawn: () => { const w = spawnWorker(); workers.push(w); return w; }, io, userData, codec: codec(options.keychain ?? true),
     readIgnore: async () => { try { return fs.readFileSync(join(ws, '.neuron', 'sync-ignore'), 'utf8'); } catch { return ''; } },
     onStatus: (s) => statuses.push(s),
     timers: options.timers,
@@ -67,7 +68,7 @@ function device(name, store, options = {}) {
   });
   const file = (p) => join(ws, ...p.split('/'));
   return {
-    ws, userData, trash, journal, host, statuses, store,
+    ws, userData, trash, journal, host, statuses, store, workers,
     write(p, text) { fs.mkdirSync(join(file(p), '..'), { recursive: true }); fs.writeFileSync(file(p), text); },
     read(p) { try { return fs.readFileSync(file(p), 'utf8'); } catch { return null; } },
     async pass() { const status = await host.pass(); assert.ok(['idle'].includes(status.state), `${name}: ${status.state} ${status.reason ?? ''}`); return status; },
@@ -163,6 +164,28 @@ try {
     assert.ok(report.notSynced.some((n) => n.path === 'private/b.md' && /sync-ignore/.test(n.reason)), 'listed as not synced');
   });
 
+  await test('a worker that crashes is started again and reopened; the next pass completes', async () => {
+    const before = a.workers.length;
+    const exited = new Promise((resolve) => a.workers.at(-1).onExit(resolve));
+    a.workers.at(-1).kill();
+    await exited;
+    a.write('notes/after-crash.md', 'written after the worker died');
+    await a.pass(); await b.pass();
+    assert.equal(a.workers.length, before + 1, 'one new worker');
+    assert.equal(b.read('notes/after-crash.md'), 'written after the worker died');
+  });
+
+  await test('turning sync off and joining the same folder again resumes this device, writing nothing', async () => {
+    const files = () => (fs.readdirSync(store, { recursive: true })).filter((p) => fs.statSync(join(store, p)).isFile()).sort();
+    b.host.stop();
+    const before = files();
+    const config = await b.host.join(store, recoveryKey, 'Desktop');
+    assert.deepEqual(files(), before, 'rejoining writes nothing to the store');
+    await b.host.start(config);
+    a.write('notes/after-rejoin.md', 'still syncing'); await a.pass(); await b.pass();
+    assert.equal(b.read('notes/after-rejoin.md'), 'still syncing');
+  });
+
   await test('an unreadable ignore file pauses the pass instead of syncing what was meant to stay', async () => {
     const c = device('c', store);
     c.host.deps.readIgnore = async () => { throw new Error('EACCES'); };
@@ -179,6 +202,17 @@ try {
     await assert.rejects(d.host.join(store, recoveryKey, 'No keychain'), /keychain/i);
     assert.equal(fs.existsSync(join(d.userData, 'sync', 'device.json')), false);
     d.host.stop();
+  });
+
+  await test('D39: packaged builds do not offer sync until its gates pass (opt-in only)', () => {
+    const main = fs.readFileSync(join(root, 'src/main/main.ts'), 'utf8');
+    assert.match(main, /function syncEnabled\(\): boolean \{\s*return !app\.isPackaged \|\| process\.env\.NEURON_EXPERIMENTAL_SYNC === '1';\s*\}/);
+    for (const [where, pattern] of [
+      ['setup, join and actions', /entry\.kind !== 'settings' \|\| typeof dir !== 'string' \|\| !syncEnabled\(\)\) return null;/],
+      ['the list', /entry\.kind !== 'settings' \|\| !syncEnabled\(\)\) return \[\];/],
+      ['starting sync', /if \(!journal \|\| !syncEnabled\(\)\) return;/],
+      ['the Settings section', /'sync:available', \(event\) => entryOf\(event\)\?\.kind === 'settings' && syncEnabled\(\)/],
+    ]) assert.match(main, pattern, where);
   });
 
   await test('the worker reaches the workspace only through main', () => {
