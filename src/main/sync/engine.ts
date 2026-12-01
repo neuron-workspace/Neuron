@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import { chunkBoundaries } from './chunker';
 import { bytesEqual, fromHex, SyncFormatError, toHex, utf8 } from './codec';
-import { blobId, blobKeyFor, BLOB_MAX_BYTES, commitHash, CommitChange, decodeCommit, encodeBlob, encodeCheckpoint, encodeCommit, LIMITS, treeVersionSchema, type DeviceOp } from './format';
+import { blobId, blobKeyFor, BLOB_MAX_BYTES, commitHash, CommitChange, decodeCommit, encodeBlob, encodeCheckpoint, encodeCommit, encodeDeviceEnvelope, encodeRecoveryEnvelope, LIMITS, openDeviceEnvelope, openRecoveryEnvelope, treeVersionSchema, type DeviceOp } from './format';
 import { DeviceKeys, deriveSubkey } from './keys';
 import { conflictName, excluded, NotSynced, planSync, projectTree, splitChanges, unsafePath } from './planner';
-import { blobName, Credentials, logName, readContent, readManifest, RemoteView, replay, snapshot, VerifiedLog, verifyCheckpoints, verifyRemote } from './remote';
+import { blobName, Credentials, logName, pickUpEpochKeys, readContent, readManifest, REMOVED, RemoteView, replay, snapshot, VerifiedLog, verifyCheckpoints, verifyRemote } from './remote';
 import { StateIO } from './state-store';
 import { ObjectStore, SyncError, WorkspaceIO } from './types';
 
@@ -76,6 +76,10 @@ export class SyncEngine {
   private save(state: EngineState): Promise<void> { return this.options.state.write(state, engineStateSchema); }
   private localHash(bytes: Uint8Array | null): string | null { return bytes === null ? null : blobId(bytes, this.idKey); }
 
+  /** Epoch keys picked up from this device's envelopes since main last asked; main keeps them. */
+  private newKeys: Array<[number, Uint8Array]> = [];
+  takeNewKeys(): Array<[number, Uint8Array]> { const keys = this.newKeys; this.newKeys = []; return keys; }
+
   /** This device's .neuron/sync-ignore rules; main reads the file before each pass. */
   setIgnore(ignore: EngineOptions['ignore']): void { this.options.ignore = ignore; }
 
@@ -102,6 +106,57 @@ export class SyncEngine {
    * alarm or an unfinished apply. Our own log is written only here and in finish().
    */
   async publishDeviceOps(deviceOps: DeviceOp[]): Promise<{ hash: string; epoch: number }> {
+    return this.withVerifiedView(async (state, view) => this.publishOps(state, view, deviceOps));
+  }
+
+  /** The verified devices and epoch, for the Devices list. */
+  async devices(): Promise<{ epoch: number; devices: Array<{ deviceId: string; label: string; active: boolean; self: boolean }> }> {
+    return this.withVerifiedView(async (_state, view) => ({
+      epoch: view.epoch,
+      devices: [...view.registry.values()].map((d) => ({ deviceId: d.deviceId, label: d.label, active: d.active, self: d.deviceId === this.options.device.deviceId })),
+    }));
+  }
+
+  /**
+   * Remove a device and move every other one to epoch + 1 (design §2.4; owner
+   * question 3, option (a): the person types the recovery key, checked first so
+   * a typo cannot write an envelope nobody opens). `key` is the new epoch key,
+   * saved by main before this call: envelopes are write-once, so a retry after
+   * a crash must write the same key. Order: the remaining devices' envelopes,
+   * then the recovery envelope (its presence tells a left-out device it was
+   * removed), then the remove-and-rotate commit, still under the old epoch.
+   */
+  async removeDevice(deviceId: string, recoveryKey: Uint8Array, epoch: number, key: Uint8Array): Promise<void> {
+    await this.withVerifiedView(async (state, view) => {
+      const o = this.options;
+      if (deviceId === o.device.deviceId) throw new SyncError('state', 'This device cannot remove itself. Remove it from another device.');
+      if (!view.registry.get(deviceId)?.active) throw new SyncError('state', 'That device is not in sync.');
+      if (epoch !== view.epoch + 1) throw new SyncError('state', 'Another device changed the keys meanwhile. Try again.');
+      const now = { workspaceId: o.workspaceId, epoch: view.epoch }, next = { workspaceId: o.workspaceId, epoch };
+      const current = await o.store.get(`keys/${view.epoch}/recovery.env`, LIMITS.envelopeMax);
+      if (!current) throw new SyncError('alarm', 'This epoch has no recovery envelope');
+      let opened: Uint8Array;
+      try { opened = openRecoveryEnvelope(current, now, recoveryKey); } catch { throw new SyncError('workspace', 'That recovery key does not open this workspace.'); }
+      if (!bytesEqual(opened, o.keys.get(view.epoch)!)) throw new SyncError('alarm', 'The recovery envelope holds another key');
+      // Our own envelope first: if an earlier attempt wrote one, it shows which key that attempt used.
+      await o.store.putOnce(`keys/${epoch}/${o.device.deviceId}.env`, encodeDeviceEnvelope(key, next, o.device));
+      const mine = await o.store.get(`keys/${epoch}/${o.device.deviceId}.env`, LIMITS.envelopeMax);
+      if (!mine || !bytesEqual(openDeviceEnvelope(mine, next, o.device), key)) throw new SyncError('alarm', 'An envelope for the new key epoch holds a different key');
+      for (const d of view.registry.values()) if (d.active && d.deviceId !== deviceId && d.deviceId !== o.device.deviceId) {
+        // Keys from the verified registry only, never from a discovery object.
+        await o.store.putOnce(`keys/${epoch}/${d.deviceId}.env`, encodeDeviceEnvelope(key, next, { deviceId: d.deviceId, boxPublicKey: fromHex(d.boxPub, 32) }));
+      }
+      if (await o.store.putOnce(`keys/${epoch}/recovery.env`, encodeRecoveryEnvelope(key, next, recoveryKey)) === 'exists') {
+        const there = await o.store.get(`keys/${epoch}/recovery.env`, LIMITS.envelopeMax);
+        if (!there || !bytesEqual(openRecoveryEnvelope(there, next, recoveryKey), key)) throw new SyncError('alarm', 'The new recovery envelope holds a different key');
+      }
+      o.keys.set(epoch, key);
+      await this.publishOps(state, view, [{ op: 'remove', deviceId }, { op: 'rotate', epoch }]);
+    });
+  }
+
+  /** Load, refuse during an alarm or unfinished apply, pick up keys, verify: then `task`, with the engine marked busy. */
+  private async withVerifiedView<T>(task: (state: EngineState, view: RemoteView) => Promise<T>): Promise<T> {
     if (this.busy) throw new SyncError('busy', 'A sync pass is running');
     this.busy = true;
     try {
@@ -110,24 +165,31 @@ export class SyncEngine {
       if (state.alarm) throw new SyncError('alarm', state.alarm);
       if (state.pending) throw new SyncError('busy', 'Finish the sync in progress first');
       await readManifest(o.store, o.workspaceId);
+      this.newKeys.push(...await pickUpEpochKeys(o.store, o, o.device));
       const view = await verifyRemote(o.store, o, state.known);
-      if (!view.registry.get(o.device.deviceId)?.active) throw new SyncError('alarm', 'This device is not authorised');
-      const key = o.keys.get(view.epoch);
-      if (!key) throw new SyncError('alarm', 'Current epoch key is unavailable');
-      const seq = (view.hwm[o.device.deviceId] ?? 0) + 1;
-      const bytes = encodeCommit({ workspaceId: o.workspaceId, epoch: view.epoch, seq, body: {
-        epoch: view.epoch, parents: view.heads, seenVector: { ...view.hwm }, time: (o.now ?? Date.now)(), changes: [], deviceOps,
-      } }, key, o.device);
-      const log = this.decodeOurs(toHex(bytes));
-      // A refused set of operations (an unknown signer, a re-add) must fail here, not on every device later.
-      replay([...view.logs, log]);
-      if (await o.store.putOnce(log.name, bytes) !== 'created') throw new SyncError('alarm', 'Our next log position is already occupied');
-      const back = await o.store.get(log.name, LIMITS.commitMax);
-      if (!back || !bytesEqual(back, bytes)) throw new SyncError('alarm', 'Commit read-back differs');
-      this.observe(state, replay([...view.logs, log]));
-      await this.save(state);
-      return { hash: log.commit.hash, epoch: view.epoch };
+      if (!view.registry.get(o.device.deviceId)?.active) throw new SyncError('alarm', view.registry.has(o.device.deviceId) ? REMOVED : 'This device is not authorised');
+      return await task(state, view);
     } finally { this.busy = false; }
+  }
+
+  /** A device-ops-only commit on the verified heads. Our own log is written only here and in finish(). */
+  private async publishOps(state: EngineState, view: RemoteView, deviceOps: DeviceOp[]): Promise<{ hash: string; epoch: number }> {
+    const o = this.options;
+    const key = o.keys.get(view.epoch);
+    if (!key) throw new SyncError('alarm', 'Current epoch key is unavailable');
+    const seq = (view.hwm[o.device.deviceId] ?? 0) + 1;
+    const bytes = encodeCommit({ workspaceId: o.workspaceId, epoch: view.epoch, seq, body: {
+      epoch: view.epoch, parents: view.heads, seenVector: { ...view.hwm }, time: (o.now ?? Date.now)(), changes: [], deviceOps,
+    } }, key, o.device);
+    const log = this.decodeOurs(toHex(bytes));
+    // A refused set of operations (an unknown signer, a re-add) must fail here, not on every device later.
+    replay([...view.logs, log]);
+    if (await o.store.putOnce(log.name, bytes) !== 'created') throw new SyncError('alarm', 'Our next log position is already occupied');
+    const back = await o.store.get(log.name, LIMITS.commitMax);
+    if (!back || !bytesEqual(back, bytes)) throw new SyncError('alarm', 'Commit read-back differs');
+    this.observe(state, replay([...view.logs, log]));
+    await this.save(state);
+    return { hash: log.commit.hash, epoch: view.epoch };
   }
 
   async syncOnce(): Promise<SyncReport> {
@@ -141,9 +203,10 @@ export class SyncEngine {
       const o = this.options;
       // A workspace mismatch must not write even local state.
       await readManifest(o.store, o.workspaceId);
+      this.newKeys.push(...await pickUpEpochKeys(o.store, o, o.device));
       let view = await verifyRemote(o.store, o, state.known);
       const checkpoints = await verifyCheckpoints(o.store, o, view, state.checkpoints);
-      if (!view.registry.get(o.device.deviceId)?.active) throw new SyncError('alarm', 'This device is not authorised');
+      if (!view.registry.get(o.device.deviceId)?.active) throw new SyncError('alarm', view.registry.has(o.device.deviceId) ? REMOVED : 'This device is not authorised');
       if (state.pending) {
         // Complete the durable transaction before observing fresh local edits.
         for (const encoded of state.pending.commits) {

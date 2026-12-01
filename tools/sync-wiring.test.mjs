@@ -106,6 +106,7 @@ try {
   fs.mkdirSync(store);
   const a = device('a', store), b = device('b', store);
   let recoveryKey;
+  let tablet; // the device paired below; kept running for the removal tests
 
   await test('create: device and workspace keys are wrapped by the keychain, the recovery key comes back once', async () => {
     const made = await a.host.create(store, 'Laptop');
@@ -211,7 +212,7 @@ try {
     assert.equal(e.read('notes/hello.md'), a.read('notes/hello.md'), 'the paired device has the workspace');
     e.write('notes/from-tablet.md', 'paired'); await e.pass(); await a.pass();
     assert.equal(a.read('notes/from-tablet.md'), 'paired', 'and its commits are accepted');
-    e.host.stop();
+    tablet = e;
   });
 
   await test('pairing refuses a duplicated message, a reveal that does not open its commitment, and a swapped nonce', async () => {
@@ -272,6 +273,57 @@ try {
     assert.equal((await a.host.pass()).state, 'idle');
   });
 
+  await test('removing a device: the recovery key is checked first, then every other device moves to a new key', async () => {
+    const bId = (await b.host.device()).deviceId, aId = (await a.host.device()).deviceId, tId = (await tablet.host.device()).deviceId;
+    const before = (await a.host.devices()).epoch;
+    await assert.rejects(a.host.removeDevice(bId, 'not a recovery key'));
+    assert.equal(fs.existsSync(join(store, 'keys', String(before + 1))), false, 'a wrong key writes nothing');
+    await a.host.removeDevice(bId, recoveryKey);
+    const next = before + 1;
+    for (const id of [aId, tId, 'recovery']) assert.ok(fs.existsSync(join(store, 'keys', String(next), `${id}.env`)), `envelope for ${id}`);
+    assert.equal(fs.existsSync(join(store, 'keys', String(next), `${bId}.env`)), false, 'none for the removed device');
+    assert.equal((await a.host.devices()).epoch, next);
+
+    const removed = await b.host.pass();
+    assert.equal(removed.state, 'alarm');
+    assert.match(removed.reason, /removed from sync/);
+
+    a.write('notes/after-removal.md', 'only for the devices that stay'); await a.pass();
+    await tablet.pass();
+    assert.equal(tablet.read('notes/after-removal.md'), 'only for the devices that stay', 'a remaining device picks up the new key');
+    const tabletKeys = JSON.parse(fs.readFileSync(join(tablet.userData, 'sync', a.config.workspaceId, 'keys.json'), 'utf8')).keys;
+    assert.deepEqual(tabletKeys.map(([e]) => e), [1, next], 'and keeps it, wrapped');
+    assert.equal(b.read('notes/after-removal.md'), null);
+  });
+
+  await test('after a removal: the removed device cannot be paired back; a recovery-key join and a new pairing both work', async () => {
+    // The removed device asks to pair again under the same identity.
+    await b.host.pairNewStart(store, 'Desktop again');
+    const [again] = (await a.host.pairRequests()).filter((r) => r.label === 'Desktop again');
+    await a.host.pairAddAccept(again.sid);
+    await b.host.pairNewPoll();
+    await assert.rejects(a.host.pairAddApprove(again.sid), /removed from sync and cannot be added again/);
+    await a.host.pairAddCancel(again.sid); await b.host.pairNewCancel();
+    // A new device joins with the recovery key: it opens every epoch.
+    const r = device('r', store);
+    const config = await r.host.join(store, recoveryKey, 'Rescue');
+    await r.host.start(config); await r.pass();
+    assert.equal(r.read('notes/after-removal.md'), 'only for the devices that stay');
+    // And a new device pairs: the old device writes it an envelope for every epoch.
+    const p = device('p', store);
+    await p.host.pairNewStart(store, 'Phone 2');
+    const [req] = (await a.host.pairRequests()).filter((x) => x.label === 'Phone 2');
+    await a.host.pairAddAccept(req.sid);
+    await p.host.pairNewPoll(); await a.host.pairAddPoll(req.sid);
+    p.host.pairNewConfirm();
+    await a.host.pairAddApprove(req.sid);
+    const added = await p.host.pairNewPoll();
+    assert.equal(added.state, 'added');
+    await p.host.start(added.config); await p.pass();
+    assert.equal(p.read('notes/after-removal.md'), 'only for the devices that stay');
+    r.host.stop(); p.host.stop();
+  });
+
   await test('an unreadable ignore file pauses the pass instead of syncing what was meant to stay', async () => {
     const c = device('c', store);
     c.host.deps.readIgnore = async () => { throw new Error('EACCES'); };
@@ -328,7 +380,7 @@ try {
     assert.equal(passes, after, 'stopped: no more passes');
   });
 
-  a.host.stop(); b.host.stop();
+  a.host.stop(); b.host.stop(); tablet?.host.stop();
   console.log(`sync-wiring: ${passed} checks passed`);
 } finally {
   for (const child of children) child.kill();

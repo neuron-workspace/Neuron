@@ -166,6 +166,10 @@ export interface ElectronAPI {
     disable: (dir: string) => Promise<SyncResult>;
     /** This device joins by comparing a code with a device that already syncs. */
     pairNew: (dir: string, action: 'start' | 'poll' | 'confirm' | 'cancel') => Promise<SyncResult & { state?: 'waiting' | 'cancelled' | 'compare' | 'added'; code?: string }>;
+    /** The workspace's devices, from the verified registry. */
+    devices: (dir: string) => Promise<SyncResult & { epoch?: number; devices?: Array<{ deviceId: string; label: string; active: boolean; self: boolean }> }>;
+    /** Remove a device; every other device moves to a new key. The recovery key is checked first. */
+    removeDevice: (dir: string, deviceId: string, recoveryKey: string) => Promise<SyncResult>;
     /** A device that already syncs adds a new one. */
     pairAdd: (dir: string, action: 'list' | 'accept' | 'poll' | 'approve' | 'cancel', sid?: string) => Promise<SyncResult & { requests?: Array<{ sid: string; label: string }>; state?: 'waiting' | 'compare'; code?: string; label?: string }>;
     onChanged: (callback: () => void) => () => void;

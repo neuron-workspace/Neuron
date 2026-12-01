@@ -227,6 +227,42 @@ export class SyncHost {
     await this.call('pair-cancel', { sid });
   }
 
+  /** Epoch keys learnt after a rotation: into keys.json, and into what a restarted worker is opened with. */
+  private keepKeys(found: Array<[number, string]>): void {
+    const args = this.openArgs;
+    if (!args) return;
+    const merged = new Map(args.keys);
+    for (const [epoch, key] of found) merged.set(epoch, key);
+    args.keys = [...merged].sort((x, y) => x[0] - y[0]);
+    this.saveKeys(args.workspaceId, args.keys);
+  }
+
+  /** The workspace's devices, from the verified registry. */
+  async devices(): Promise<{ epoch: number; devices: Array<{ deviceId: string; label: string; active: boolean; self: boolean }> }> {
+    return this.exclusive(async () => { await this.ensureOpen(); return this.call('devices'); });
+  }
+
+  /**
+   * Remove a device and rotate the key (owner option (a): the recovery key is typed).
+   * The new key is saved here before the worker writes any envelope, and reused if a
+   * crash interrupted an earlier attempt: envelopes are write-once.
+   */
+  async removeDevice(deviceId: string, recoveryKey: string): Promise<void> {
+    await this.exclusive(async () => {
+      await this.ensureOpen();
+      const args = this.openArgs!;
+      const { epoch } = await this.call<{ epoch: number }>('devices');
+      const target = epoch + 1;
+      let key = args.keys.find(([e]) => e === target)?.[1];
+      if (!key) {
+        key = await this.call<string>('new-key');
+        this.keepKeys([[target, key]]);
+      }
+      await this.call('remove-device', { deviceId, recoveryKey, epoch: target, key });
+    });
+    void this.pass();
+  }
+
   /** Open the engine for a configured workspace and run the first pass. */
   async start(config: SyncConfig): Promise<void> {
     const args: OpenArgs = {
@@ -262,7 +298,8 @@ export class SyncHost {
     this.setStatus({ state: 'syncing' });
     try {
       await this.ensureOpen();
-      const report = await this.call<SyncReport>('sync', { ignore: await this.deps.readIgnore() });
+      const { report, newKeys } = await this.call<{ report: SyncReport; newKeys: Array<[number, string]> }>('sync', { ignore: await this.deps.readIgnore() });
+      if (newKeys.length) this.keepKeys(newKeys);
       this.setStatus({ state: report.status === 'synced' ? 'idle' : report.status, reason: report.reason, report, lastPass: this.now() });
     } catch (error) {
       this.setStatus({ state: 'paused', reason: error instanceof Error ? error.message : String(error), lastPass: this.now() });

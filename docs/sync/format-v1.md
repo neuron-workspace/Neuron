@@ -419,7 +419,8 @@ An already authorised device may add another device. Self-add at seq 2 or later 
 An existing identity cannot be substituted or re-added after revocation. Remove de-authorises
 the named active device. Rotate must advance exactly to e+1. Commits under obsolete or
 unannounced epochs are refused. Newly received commits cannot bypass a rotation/removal
-already observed locally by claiming older parents. This batch emits only add operations.
+already observed locally by claiming older parents. Devices emit `add` (pairing, §16) and
+`remove` + `rotate` together (§17). A removed device is never added again.
 
 Recovery join opens the highest numbered recovery envelope first, then older recovery
 envelopes needed to verify history and retain WK_1 for CDC. The highest available epoch
@@ -513,3 +514,52 @@ Completed conflict copies are ordinary shared files. Exclusions never produce re
 The injected B2 walk must report exclusions it removes itself if those are to appear in the
 combined UI report; files absent from its listing cannot be diagnosed by this library.
 `.neuron/sync-ignore`, watchers, IPC, keychain wrapping and app wiring belong to B2/S1c.
+
+## 16. Pairing (adding a device by a short code)
+
+Messages are write-once plaintext JSON under `mailbox/<32 hex>.m` (random names, at most
+2 KiB each, strict schemas). One session id `sid` (16 bytes) per request:
+
+| Step | Writer | Fields |
+| --- | --- | --- |
+| `hello` | new device | `sid`, `label`, `commit` = BLAKE2b-256("neuron-pair-commit-v1" ‖ sid ‖ boxPub ‖ signPub ‖ nNew) |
+| `nonce` | old device | `sid`, `nonce` (nOld, 32 bytes), `deviceId` (its own) |
+| `reveal` | new device, only after it saw the nonce | `sid`, `boxPub`, `signPub`, `nonce` (nNew) |
+| `done` | old device | `sid` |
+
+Code = the first 4 bytes of BLAKE2b-256("neuron-pair-code-v1" ‖ sid ‖ newBoxPub ‖ newSignPub
+‖ oldSignPub ‖ nNew ‖ nOld), big-endian, mod 1 000 000, as 6 digits. The old device's
+`signPub` comes from its discovery object, which must derive its id.
+
+Refused as tampering: a reveal that does not open the hello's commitment; two messages of
+one step in one session; a nonce that is not the old device's own; either side being this
+computer (one identity). After the person confirms the code on the old device, it checks the
+verified registry (a removed device gets no key), writes `keys/<e>/<newId>.env` for **every**
+epoch it holds, then a signed `add` whose keys come from the verified reveal only. The new
+device, after its own confirmation, opens its envelopes, verifies the log, and requires that
+the `add` naming it was signed by the device in the code; then it removes the session's
+messages. A join request is withdrawn after 10 minutes unanswered. The nonces never leave
+the two devices' main processes before they are posted.
+
+## 17. Removing a device and rotating the workspace key
+
+Owner question 3, option (a): the person types the recovery key. Steps, for removing device
+X at epoch e with new key WK_{e+1}:
+
+1. The typed recovery key must open `keys/e/recovery.env` and yield WK_e; otherwise nothing
+   is written.
+2. WK_{e+1} is generated and saved by main (wrapped by the OS keychain) **before** any
+   envelope is written, and reused on a retry: envelopes are write-once.
+3. `keys/e+1/<self>.env` first, then checked to open to WK_{e+1} (a retry that holds another
+   key stops here); then `keys/e+1/<id>.env` for every other active device, sealed to the
+   `boxPub` in the verified registry.
+4. `keys/e+1/recovery.env` under the same recovery key, last among the envelopes.
+5. One commit under epoch e: `deviceOps: [{op:"remove", X}, {op:"rotate", epoch:e+1}]`.
+   Later commits use e+1.
+
+Other devices pick up WK_{e+1} from their own envelope before verifying the log; main keeps
+it with the other keys. A device that finds an epoch with a recovery envelope but no
+envelope for itself was removed, and says so. Its later commits are refused by every other
+device. It keeps what it already had: removal protects only what is synced afterwards.
+Blob IDs and keys follow the epoch, so content stored again after a rotation does not
+deduplicate with content from before it.

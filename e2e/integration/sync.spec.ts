@@ -62,6 +62,13 @@ test('set up sync: the recovery key must be typed back, then notes reach the fol
   expect(text).not.toContain('sync-secret-note');
   expect(readFileSync(join(store, 'neuron-sync.json'), 'utf8')).toMatch(/"workspaceId":"[0-9a-f]{32}"/);
 
+  // The device list: this device, which cannot remove itself here.
+  await row.getByRole('button', { name: 'Devices…' }).click();
+  const devices = row.locator('[data-sync-devices]');
+  await expect(devices).toContainText('(this device)');
+  await expect(devices.getByRole('button', { name: 'Remove…' })).toHaveCount(0);
+  await devices.getByRole('button', { name: 'Close' }).click();
+
   // Pairing through the screens: a second known folder asks to join, both rows show the same
   // code, both confirm -- and the second folder is refused, because on one computer a workspace
   // syncs to one folder only (they would share a device log and local state).
@@ -82,13 +89,15 @@ test('set up sync: the recovery key must be typed back, then notes reach the fol
   await other.getByRole('button', { name: 'Join…' }).click();
   await other.getByRole('button', { name: 'Pair with a device that already syncs' }).click();
   await expect(other.locator('[data-sync-pair-new="waiting"]')).toBeVisible();
-  await row.getByRole('button', { name: 'Add a device…' }).click();
+  await row.getByRole('button', { name: 'Devices…' }).click();
+  await row.locator('[data-sync-devices]').getByRole('button', { name: 'Add a device…' }).click();
   await row.locator('[data-sync-add-device]').getByRole('button', { name: 'Pair' }).click();
   // Both rows are this computer, one device identity: the joining side refuses as soon as the
   // other answers. (The real add between two devices is in tools/sync-wiring.test.mjs.)
   await expect(other.getByRole('alert')).toContainText('comes from this computer', { timeout: 15_000 });
   await other.getByRole('button', { name: 'Cancel' }).click();
   await row.locator('[data-sync-add-device]').getByRole('button', { name: 'Close' }).click();
+  await row.locator('[data-sync-devices]').getByRole('button', { name: 'Close' }).click();
   // Joining it with the recovery key is refused too: a workspace syncs to one folder per computer.
   await answerFolderDialog(app, store);
   await other.getByRole('button', { name: 'Join…' }).click();

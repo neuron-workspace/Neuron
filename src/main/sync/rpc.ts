@@ -3,7 +3,8 @@
 // workspace operation is an `io` request that main answers.
 
 export type WorkerMethod = 'new-device' | 'create' | 'join' | 'open' | 'sync' | 'approve' | 'clear-alarm'
-  | 'pair-hello' | 'pair-new-step' | 'pair-requests' | 'pair-accept' | 'pair-add-step' | 'pair-approve' | 'pair-cancel';
+  | 'pair-hello' | 'pair-new-step' | 'pair-requests' | 'pair-accept' | 'pair-add-step' | 'pair-approve' | 'pair-cancel'
+  | 'devices' | 'new-key' | 'remove-device';
 export type IoOp = 'list' | 'read' | 'write' | 'remove';
 
 export type ToWorker =

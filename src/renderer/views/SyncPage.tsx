@@ -138,6 +138,63 @@ function AddDevice({ row, onClose }: { row: SyncWorkspace; onClose: () => void }
   );
 }
 
+type DeviceRow = { deviceId: string; label: string; active: boolean; self: boolean };
+
+/** The workspace's devices; removing one moves every other device to a new key. */
+function Devices({ row, onClose }: { row: SyncWorkspace; onClose: () => void }) {
+  const [devices, setDevices] = useState<DeviceRow[] | null>(null);
+  const [removing, setRemoving] = useState<DeviceRow | null>(null);
+  const [key, setKey] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const load = useCallback(() => {
+    void api().devices(row.path).then((r) => { if (r.success) setDevices(r.devices ?? []); else setError(r.error ?? ''); });
+  }, [row.path]);
+  useEffect(load, [load]);
+  const remove = () => {
+    if (!removing) return;
+    setBusy(true); setError('');
+    void api().removeDevice(row.path, removing.deviceId, key).then((r) => {
+      setBusy(false);
+      if (!r.success) { setError(r.error ?? 'The device was not removed.'); return; }
+      setRemoving(null); setKey(''); load();
+    });
+  };
+  return (
+    <div className="mt-3 rounded-md border border-[var(--divider)] p-3 text-xs text-[var(--ink-secondary)]" data-sync-devices>
+      {devices === null ? <p>Loading devices…</p> : (
+        <ul className="space-y-1">{devices.map((d) => (
+          <li key={d.deviceId} className="flex items-center justify-between gap-2" data-sync-device={d.label}>
+            <span className={cn(!d.active && 'line-through text-[var(--ink-muted)]')}>{d.label}{d.self && ' (this device)'}{!d.active && ' — removed'}</span>
+            {d.active && !d.self && <Button size="sm" variant="outline" onClick={() => { setRemoving(d); setError(''); }}>Remove…</Button>}
+          </li>))}</ul>
+      )}
+      {removing && (
+        <div className="mt-3 border-t border-[var(--divider)] pt-3">
+          <p>
+            Removing {removing.label} moves every other device to a new key, so it cannot read anything synced from now on.
+            It keeps what it already has. To confirm, enter the recovery key.
+          </p>
+          <input aria-label="Recovery key to remove a device" value={key} onChange={(e) => setKey(e.target.value)} spellCheck={false} autoComplete="off"
+            className="mt-2 block w-full rounded-md border border-[var(--divider)] bg-transparent px-2 py-1 font-mono text-[13px]" />
+          <div className="mt-2 flex gap-2">
+            <Button size="sm" disabled={busy || !key} onClick={remove}>Remove {removing.label}</Button>
+            <Button size="sm" variant="outline" onClick={() => { setRemoving(null); setKey(''); }}>Cancel</Button>
+          </div>
+        </div>
+      )}
+      {error && <p role="alert" className="mt-2 text-[var(--danger)]">{error}</p>}
+      {adding ? <AddDevice row={row} onClose={() => { setAdding(false); load(); }} /> : (
+        <div className="mt-2 flex gap-2">
+          <Button size="sm" variant="outline" onClick={() => setAdding(true)}>Add a device…</Button>
+          <Button size="sm" variant="outline" onClick={onClose}>Close</Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Join({ row, run, onClose }: { row: SyncWorkspace; run: (task: () => Promise<SyncResult>) => void; onClose: () => void }) {
   const [key, setKey] = useState('');
   const [pair, setPair] = useState(false);
@@ -202,7 +259,7 @@ export default function SyncPage() {
   const [rows, setRows] = useState<SyncWorkspace[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [joining, setJoining] = useState<string | null>(null);
-  const [adding, setAdding] = useState<string | null>(null);
+  const [listing, setListing] = useState<string | null>(null);
   const reload = useCallback(() => { void api().list().then(setRows); }, []);
   useEffect(() => { reload(); return api().onChanged(reload); }, [reload]);
 
@@ -241,7 +298,7 @@ export default function SyncPage() {
                   {row.store ? (
                     <>
                       {row.open && <Button size="sm" variant="outline" onClick={() => run(() => api().now(row.path))}>Sync now</Button>}
-                      {row.open && <Button size="sm" variant="outline" onClick={() => setAdding(row.path)}>Add a device…</Button>}
+                      {row.open && <Button size="sm" variant="outline" onClick={() => setListing(row.path)}>Devices…</Button>}
                       <Button size="sm" variant="outline" onClick={() => run(() => api().disable(row.path))}>Turn off</Button>
                     </>
                   ) : !row.pending && !row.missing && (
@@ -255,7 +312,7 @@ export default function SyncPage() {
               {row.status?.warning && <p className="mt-1 flex items-center gap-1 text-xs text-[var(--ink-secondary)]"><AlertTriangle className="h-3 w-3 shrink-0" />{row.status.warning}</p>}
               {row.pending && <RecoveryKey row={row} run={run} />}
               {joining === row.path && !row.store && <Join row={row} run={run} onClose={() => setJoining(null)} />}
-              {adding === row.path && row.store && row.open && <AddDevice row={row} onClose={() => setAdding(null)} />}
+              {listing === row.path && row.store && row.open && <Devices row={row} onClose={() => setListing(null)} />}
               {row.store && <Details row={row} run={run} />}
               {errors[row.path] && <p role="alert" className="mt-2 text-xs text-[var(--danger)]">{errors[row.path]}</p>}
             </li>

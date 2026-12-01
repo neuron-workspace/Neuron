@@ -7,7 +7,7 @@ import { fromHex, toHex } from './codec';
 import { SyncEngine, type SyncReport } from './engine';
 import { FolderStore } from './folder-store';
 import { parseIgnore } from './ignore';
-import { formatRecoveryKey, generateDeviceKeys, generateRecoveryKey, parseRecoveryKey, type DeviceKeys } from './keys';
+import { formatRecoveryKey, generateDeviceKeys, generateRecoveryKey, generateWorkspaceKey, parseRecoveryKey, type DeviceKeys } from './keys';
 import { cancelPairing, existingDeviceAccept, existingDeviceApprove, existingDeviceStep, newDeviceHello, newDeviceStep, pairRequests } from './pairing';
 import { createRemote, joinWithRecoveryKey, type Credentials } from './remote';
 import type { DeviceHex, FromWorker, IoOp, OpenArgs, Port, ToWorker } from './rpc';
@@ -86,10 +86,19 @@ export function serve(port: Port): void {
       await cancelPairing(storePath ? new FolderStore(storePath) : need().store, sid);
       return true;
     },
-    async sync({ ignore }: { ignore: string }): Promise<SyncReport> {
+    /** A pass, and any epoch keys it picked up (for main to keep; never shown to a page). */
+    async sync({ ignore }: { ignore: string }): Promise<{ report: SyncReport; newKeys: Array<[number, string]> }> {
       if (!engine) throw new SyncError('state', 'Sync is not open');
       engine.setIgnore(parseIgnore(ignore).match);
-      return engine.syncOnce();
+      const report = await engine.syncOnce();
+      return { report, newKeys: engine.takeNewKeys().map(([e, k]) => [e, toHex(k)] as [number, string]) };
+    },
+    async devices() { if (!engine) throw new SyncError('state', 'Sync is not open'); return engine.devices(); },
+    async 'new-key'() { return toHex(generateWorkspaceKey()); },
+    async 'remove-device'({ deviceId, recoveryKey, epoch, key }: { deviceId: string; recoveryKey: string; epoch: number; key: string }) {
+      if (!engine) throw new SyncError('state', 'Sync is not open');
+      await engine.removeDevice(deviceId, parseRecoveryKey(recoveryKey), epoch, fromHex(key, 32));
+      return true;
     },
     async approve({ token }: { token: string }) { if (!engine) throw new SyncError('state', 'Sync is not open'); await engine.approveMassChange(token); return true; },
     async 'clear-alarm'() { if (!engine) throw new SyncError('state', 'Sync is not open'); await engine.clearAlarm(); return true; },
