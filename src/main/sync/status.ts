@@ -10,4 +10,11 @@ export interface SyncReport {
 }
 
 export type SyncState = 'starting' | 'idle' | 'syncing' | 'waiting' | 'approval-required' | 'alarm' | 'paused';
-export interface SyncStatus { state: SyncState; reason?: string; report?: SyncReport; lastPass?: number; warning?: string }
+export interface SyncStatus {
+  state: SyncState; reason?: string; report?: SyncReport; lastPass?: number; warning?: string;
+  /** Conflict copies still in the workspace (not only this pass's): they stay until the person deals with them. */
+  conflictFiles?: string[];
+}
+
+/** A conflict copy's name: sync's "(conflict, device, date hash)" or the journal's "(conflict device date)". */
+export const isConflictCopy = (path: string): boolean => /\(conflict[ ,]/.test(path.slice(path.lastIndexOf('/') + 1));

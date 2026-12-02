@@ -548,7 +548,7 @@ ipcMain.handle('sync:status', (event) => {
   const entry = entryOf(event);
   if (!entry || entry.kind !== 'workspace' || !entry.repo) return null;
   const status = syncHosts.get(folderKey(entry.repo))?.host.current();
-  return status ? { state: status.state, reason: status.reason ?? null } : null;
+  return status ? { state: status.state, reason: status.reason ?? null, conflicts: status.conflictFiles?.length ?? 0 } : null;
 });
 
 // Whether this build offers sync at all: Settings hides the section when not.
@@ -685,6 +685,22 @@ ipcMain.handle('sync:pair-add', async (event, dir: unknown, action: unknown, sid
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : String(error) };
   }
+});
+
+// The workspace's devices (verified registry), and removing one with key rotation.
+ipcMain.handle('sync:devices', async (event, dir: unknown) => {
+  const host = runningSync(event, dir);
+  if (!host) return { success: false, error: 'Open this workspace to sync it.' };
+  try { return { success: true, ...(await host.devices()) }; }
+  catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) }; }
+});
+ipcMain.handle('sync:remove-device', async (event, dir: unknown, deviceId: unknown, recoveryKey: unknown) => {
+  const host = runningSync(event, dir);
+  if (!host) return { success: false, error: 'Open this workspace to sync it.' };
+  if (typeof deviceId !== 'string' || !/^[0-9a-f]{32}$/.test(deviceId)) return { success: false, error: 'Invalid device.' };
+  if (typeof recoveryKey !== 'string' || recoveryKey.length > 200) return { success: false, error: 'Enter the recovery key.' };
+  try { await host.removeDevice(deviceId, recoveryKey); notifySyncChanged(); return { success: true }; }
+  catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) }; }
 });
 
 /** Actions on a running sync: the workspace must be configured and open in a window. */

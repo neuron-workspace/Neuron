@@ -310,7 +310,7 @@ try {
       } else if (kind === 'self-add') {
         await sign(f, 0, [], [{ op: 'add', deviceId: a.device.deviceId, signPub: s.toHex(a.device.signPublicKey), boxPub: s.toHex(a.device.boxPublicKey), label: 'Again' }]);
       } else {
-        const ops = kind === 'revoked' ? [{ op: 'remove', deviceId: b.device.deviceId }] : [{ op: 'rotate', epoch: 2 }];
+        const ops = kind === 'revoked' ? [{ op: 'remove', deviceId: b.device.deviceId }] : [{ op: 'rotate', epoch: 2, check: 'ab'.repeat(32) }];
         await sign(f, 0, [], ops);
         await sign(f, 1, [], [], { epoch: 1 });
       }
@@ -417,6 +417,86 @@ try {
     process.stdout.write(`  crash matrix: ${operations} injected boundaries\n`);
   });
 
+  await test('rotation: a crash at every step, then a retry with the same saved key, converges on that key', async () => {
+    async function run(failAt) {
+      const f = await fixture(3, true), [a, b, c] = f.devices;
+      a.workspace.edit('note.md', 'before'); await quiet(f, 2);
+      const key = s.generateWorkspaceKey();
+      let operation = 0;
+      const hit = () => { if (++operation === failAt) throw new Error('simulated crash'); };
+      const originals = [];
+      for (const [object, methods] of [[f.store, ['get', 'putOnce', 'list']], [a.state, ['read', 'write']]]) for (const method of methods) {
+        const original = object[method].bind(object); originals.push(() => { object[method] = original; });
+        object[method] = async (...args) => { hit(); const result = await original(...args); hit(); return result; };
+      }
+      try { await a.engine.removeDevice(c.device.deviceId, f.recoveryKey, 2, key); } catch { /* crashed */ } finally { originals.forEach((restore) => restore()); }
+      const count = operation;
+      a.engine = new s.SyncEngine(a.options);
+      // The retry (main kept the key) either finishes the rotation or finds it finished.
+      try { await a.engine.removeDevice(c.device.deviceId, f.recoveryKey, 2, key); }
+      catch (error) { assert.match(String(error.message), /not in sync|changed the keys/); }
+      a.workspace.edit('note.md', 'after'); await pass(a); await pass(b);
+      assert.equal(b.workspace.contents()['note.md'], 'after');
+      const agreed = [...a.options.keys.get(2)];
+      const recovery = await f.store.get('keys/2/recovery.env', s.LIMITS.envelopeMax);
+      assert.deepEqual([...b.options.keys.get(2)], agreed, 'every remaining device agrees on one new key');
+      assert.deepEqual([...s.openRecoveryEnvelope(recovery, { workspaceId: a.options.workspaceId, epoch: 2 }, f.recoveryKey)], agreed, 'and so does the recovery envelope');
+      assert.deepEqual(agreed, [...key], 'the key main saved before the first attempt');
+      const removed = await c.engine.syncOnce();
+      assert.equal(removed.status, 'alarm'); assert.match(removed.reason, /removed from sync/);
+      return count;
+    }
+    const operations = await run(Infinity);
+    for (let i = 1; i <= operations; i++) await run(i);
+    process.stdout.write(`  rotation crash matrix: ${operations} injected boundaries\n`);
+  });
+
+  await test('a new-epoch envelope swapped by the folder is caught by the signed key check, before anything is written', async () => {
+    const f = await fixture(3, true), [a, b, c] = f.devices;
+    await quiet(f, 2);
+    await a.engine.removeDevice(c.device.deviceId, f.recoveryKey, 2, s.generateWorkspaceKey());
+    // Anyone can seal to b's public box key: the folder puts its own key there before b picks it up.
+    const forged = s.encodeDeviceEnvelope(s.generateWorkspaceKey(), { workspaceId: b.options.workspaceId, epoch: 2 }, b.device);
+    f.store.objects.set(`keys/2/${b.device.deviceId}.env`, forged);
+    b.workspace.edit('from-b.md', 'must not be encrypted under a key the folder chose');
+    const before = [...f.store.objects.keys()].length;
+    const result = await b.engine.syncOnce();
+    assert.equal(result.status, 'alarm');
+    assert.match(result.reason, /does not match its signed rotation/);
+    assert.equal([...f.store.objects.keys()].length, before, 'no blob, no commit');
+  });
+
+  await test('a removed device that writes a commit anyway is refused by the others', async () => {
+    const f = await fixture(3, true), [a, b, c] = f.devices;
+    await quiet(f, 2);
+    await a.engine.removeDevice(c.device.deviceId, f.recoveryKey, 2, s.generateWorkspaceKey());
+    await pass(b);
+    const view = await s.verifyRemote(f.store, c.options).catch(() => null);
+    // c still holds the epoch-1 key and its signing key: a raw commit under the old epoch.
+    const seq = (await f.store.list(`log/${c.device.deviceId}/`)).length + 1;
+    const bytes = s.encodeCommit({ workspaceId: c.options.workspaceId, epoch: 1, seq, body: {
+      epoch: 1, parents: view?.heads ?? [], seenVector: view?.hwm ?? {}, time: 0, changes: [], deviceOps: [] } }, c.options.keys.get(1), c.device);
+    await f.store.putOnce(`log/${c.device.deviceId}/${seq}.c`, bytes);
+    const result = await b.engine.syncOnce();
+    assert.equal(result.status, 'alarm', JSON.stringify(result));
+  });
+
+  await test('a new device refuses an add signed by any member other than the one it compared codes with', async () => {
+    const f = await fixture(2, true), [a, b] = f.devices;
+    await quiet(f, 2);
+    const fresh = s.generateDeviceKeys(), hex = (n) => s.toHex(s.sodium().randombytes_buf(n));
+    const sid = hex(16), nNew = hex(32), nOld = hex(32);
+    await s.newDeviceHello(f.store, fresh, 'New', sid, nNew);
+    await s.existingDeviceAccept(f.store, a.device, sid, nOld);
+    assert.equal((await s.newDeviceStep(f.store, fresh, sid, nNew, false)).state, 'compare');
+    // b, a member, adds the device itself instead of a (the device in the code).
+    for (const [epoch, key] of b.options.keys) {
+      await f.store.putOnce(`keys/${epoch}/${fresh.deviceId}.env`, s.encodeDeviceEnvelope(key, { workspaceId: b.options.workspaceId, epoch }, fresh));
+    }
+    await b.engine.publishDeviceOps([{ op: 'add', deviceId: fresh.deviceId, boxPub: s.toHex(fresh.boxPublicKey), signPub: s.toHex(fresh.signPublicKey), label: 'New' }]);
+    await assert.rejects(s.newDeviceStep(f.store, fresh, sid, nNew, true), /tampered/);
+  });
+
   await test('clock skew and 1999 clocks do not control merge order', async () => {
     const f = await fixture(3, true);
     const clocks = [Date.UTC(2026, 10, 28), Date.UTC(2026, 10, 24), Date.UTC(1999, 0, 1)];
@@ -472,7 +552,7 @@ try {
     assert.equal(before.registry.get(a.device.deviceId).boxPub, s.toHex(a.device.boxPublicKey));
     const nextKey = s.generateWorkspaceKey(); a.options.keys.set(2, nextKey); b.options.keys.set(2, nextKey);
     await f.store.putOnce('keys/2/recovery.env', s.encodeRecoveryEnvelope(nextKey, { workspaceId: a.options.workspaceId, epoch: 2 }, f.recoveryKey));
-    await sign(f, 0, [], [{ op: 'rotate', epoch: 2 }]);
+    await sign(f, 0, [], [{ op: 'rotate', epoch: 2, check: s.epochCheck(nextKey) }]);
     const device = s.generateDeviceKeys();
     const creds = await s.joinWithRecoveryKey(f.store, device, f.recoveryKey, 'latest');
     assert.ok(s.bytesEqual(creds.keys.get(2), nextKey));

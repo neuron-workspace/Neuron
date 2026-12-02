@@ -247,7 +247,8 @@ const changeSchema = z.discriminatedUnion('kind', [
 export const deviceOpSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('add'), deviceId: deviceIdSchema, boxPub: hashSchema, signPub: hashSchema, label: labelSchema }),
   z.strictObject({ op: z.literal('remove'), deviceId: deviceIdSchema }),
-  z.strictObject({ op: z.literal('rotate'), epoch: epochSchema }),
+  // check = epochCheck(WK_epoch): binds the new epoch's envelopes to this signed commit.
+  z.strictObject({ op: z.literal('rotate'), epoch: epochSchema, check: hashSchema }),
 ]);
 
 const commitBodySchema = z.strictObject({
@@ -260,6 +261,17 @@ const commitBodySchema = z.strictObject({
 });
 
 export type CommitBody = z.infer<typeof commitBodySchema>;
+
+/**
+ * A key-check value for an epoch key: BLAKE2b-256 of a constant, keyed with
+ * the key. Reveals nothing about it, and lets every device confirm the key it
+ * opened from an envelope (which anyone can seal) is the one the signed
+ * rotation chose.
+ */
+export function epochCheck(workspaceKey: Uint8Array): string {
+  requireKey(workspaceKey, 'workspace key');
+  return toHex(hash32(utf8('neuron-epoch-check-v1'), workspaceKey));
+}
 export type CommitChange = z.infer<typeof changeSchema>;
 export type DeviceOp = z.infer<typeof deviceOpSchema>;
 

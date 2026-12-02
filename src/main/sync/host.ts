@@ -7,7 +7,7 @@
 import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import { decodeSecret, encodeSecret, noKeychainError, type EncryptedSecret, type SecretCodec } from '../secret-storage';
-import type { SyncReport, SyncStatus } from './status';
+import { isConflictCopy, type SyncReport, type SyncStatus } from './status';
 import type { DeviceHex, FromWorker, IoOp, OpenArgs, Port, ToWorker, WorkerMethod } from './rpc';
 import { readPrivate, writePrivate } from './state-store';
 import { SyncError, type WorkspaceIO } from './types';
@@ -124,19 +124,37 @@ export class SyncHost {
     return fresh;
   }
 
-  private saveKeys(workspaceId: string, keys: Array<[number, string]>): void {
+  /**
+   * keys.json: the epoch keys in use, and at most one `pending` key -- made for a
+   * removal that has not been published yet. The pending key is never given to
+   * the worker as a key in use: a removal that failed must not leave this device
+   * holding a key for an epoch another device may later rotate to.
+   */
+  private saveKeys(workspaceId: string, keys: Array<[number, string]>, pending: [number, string] | null = this.loadKeyFile(workspaceId)?.pending ?? null): void {
     if (!isHex(workspaceId, 32)) throw new SyncError('state', 'Invalid workspace id');
-    writePrivate(path.join(this.dir, workspaceId, 'keys.json'), { v: 1, workspaceId, keys: keys.map(([e, k]) => [e, encodeSecret(k, this.deps.codec)]) });
+    const newest = Math.max(0, ...keys.map(([e]) => e));
+    const keep = pending && pending[0] > newest ? pending : null; // a pending key whose epoch is now held is spent
+    writePrivate(path.join(this.dir, workspaceId, 'keys.json'), {
+      v: 1, workspaceId, keys: keys.map(([e, k]) => [e, encodeSecret(k, this.deps.codec)]),
+      ...(keep ? { pending: [keep[0], encodeSecret(keep[1], this.deps.codec)] } : {}),
+    });
   }
-  private loadKeys(workspaceId: string): Array<[number, string]> {
-    const saved = readPrivate(path.join(this.dir, workspaceId, 'keys.json')) as { v?: number; workspaceId?: string; keys?: Array<[number, unknown]> } | null;
-    if (!saved || saved.v !== 1 || saved.workspaceId !== workspaceId || !Array.isArray(saved.keys) || !saved.keys.length) throw new SyncError('state', 'This workspace\'s sync keys are missing on this computer');
-    return saved.keys.map(([e, k]) => {
+  private loadKeyFile(workspaceId: string): { keys: Array<[number, string]>; pending: [number, string] | null } | null {
+    const saved = readPrivate(path.join(this.dir, workspaceId, 'keys.json')) as { v?: number; workspaceId?: string; keys?: Array<[number, unknown]>; pending?: [number, unknown] } | null;
+    if (!saved) return null;
+    if (saved.v !== 1 || saved.workspaceId !== workspaceId || !Array.isArray(saved.keys)) throw new SyncError('state', 'Sync key file is damaged');
+    const entry = ([e, k]: [number, unknown]): [number, string] => {
       if (!Number.isInteger(e) || e < 1) throw new SyncError('state', 'Sync key file is damaged');
       const hex = open(k, this.deps.codec);
       if (!isHex(hex, 64)) throw new SyncError('state', 'Sync key file is damaged');
-      return [e, hex] as [number, string];
-    });
+      return [e, hex];
+    };
+    return { keys: saved.keys.map(entry), pending: Array.isArray(saved.pending) ? entry(saved.pending) : null };
+  }
+  private loadKeys(workspaceId: string): Array<[number, string]> {
+    const file = this.loadKeyFile(workspaceId);
+    if (!file || !file.keys.length) throw new SyncError('state', 'This workspace\'s sync keys are missing on this computer');
+    return file.keys;
   }
 
   /** Start syncing this workspace to an empty folder. The recovery key is returned once, for the caller to show. */
@@ -227,6 +245,47 @@ export class SyncHost {
     await this.call('pair-cancel', { sid });
   }
 
+  /** Epoch keys learnt after a rotation: into keys.json, and into what a restarted worker is opened with. */
+  private keepKeys(found: Array<[number, string]>): void {
+    const args = this.openArgs;
+    if (!args) return;
+    const merged = new Map(args.keys);
+    for (const [epoch, key] of found) merged.set(epoch, key);
+    args.keys = [...merged].sort((x, y) => x[0] - y[0]);
+    this.saveKeys(args.workspaceId, args.keys);
+  }
+
+  /** The workspace's devices, from the verified registry. */
+  async devices(): Promise<{ epoch: number; devices: Array<{ deviceId: string; label: string; active: boolean; self: boolean }> }> {
+    return this.exclusive(async () => { await this.ensureOpen(); return this.call('devices'); });
+  }
+
+  /**
+   * Remove a device and rotate the key (owner option (a): the recovery key is typed).
+   * The new key is saved here before the worker writes any envelope, and reused if a
+   * crash interrupted an earlier attempt: envelopes are write-once.
+   */
+  async removeDevice(deviceId: string, recoveryKey: string): Promise<void> {
+    await this.exclusive(async () => {
+      await this.ensureOpen();
+      const args = this.openArgs!;
+      const { epoch } = await this.call<{ epoch: number }>('devices');
+      const target = epoch + 1;
+      // Reuse a pending key only for the same target epoch (a retry after a crash); the
+      // engine also checks our own envelope for that epoch opens to it.
+      const pending = this.loadKeyFile(args.workspaceId)?.pending;
+      let key = pending && pending[0] === target ? pending[1] : undefined;
+      if (!key) {
+        key = await this.call<string>('new-key');
+        this.saveKeys(args.workspaceId, args.keys, [target, key]); // saved before any envelope exists
+      }
+      await this.call('remove-device', { deviceId, recoveryKey, epoch: target, key });
+      this.keepKeys([[target, key]]); // published: now a key in use
+      this.recycle(); // the recovery key passed through this process's WASM memory
+    });
+    void this.pass();
+  }
+
   /** Open the engine for a configured workspace and run the first pass. */
   async start(config: SyncConfig): Promise<void> {
     const args: OpenArgs = {
@@ -262,8 +321,13 @@ export class SyncHost {
     this.setStatus({ state: 'syncing' });
     try {
       await this.ensureOpen();
-      const report = await this.call<SyncReport>('sync', { ignore: await this.deps.readIgnore() });
-      this.setStatus({ state: report.status === 'synced' ? 'idle' : report.status, reason: report.reason, report, lastPass: this.now() });
+      const { report, newKeys } = await this.call<{ report: SyncReport; newKeys: Array<[number, string]> }>('sync', { ignore: await this.deps.readIgnore() });
+      if (newKeys.length) this.keepKeys(newKeys);
+      // ponytail: one extra listing per pass; fold into the engine's own listing if it ever shows up in a profile.
+      const conflictFiles = (await this.deps.io.list()).map((f) => f.path).filter(isConflictCopy).slice(0, 500);
+      this.setStatus({ state: report.status === 'synced' ? 'idle' : report.status, reason: report.reason, report, lastPass: this.now(), conflictFiles });
+      // WASM memory cannot be wiped: after a pass that moved file contents, a fresh process next time.
+      if (report.uploaded > 0 || report.applied.length > 0) this.recycle();
     } catch (error) {
       this.setStatus({ state: 'paused', reason: error instanceof Error ? error.message : String(error), lastPass: this.now() });
     } finally {
@@ -287,6 +351,14 @@ export class SyncHost {
     const next = this.chain.then(task, task);
     this.chain = next.catch(() => undefined);
     return next;
+  }
+
+  /** End the worker so the OS reclaims its memory; the next call starts and opens a fresh one. */
+  private recycle(): void {
+    const worker = this.worker;
+    this.worker = null;
+    this.opened = null;
+    worker?.kill();
   }
 
   /** The engine is open in the current worker: a worker started after a crash is opened again first. */

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { bytesEqual, decodeUtf8, fromHex, toHex, utf8 } from './codec';
-import { BLOB_MAX_BYTES, blobId, CheckpointBody, checkpointBodySchema, commitHash, decodeBlob, decodeCheckpoint, decodeCommit, DecodedCommit, encodeCommit, encodeDeviceEnvelope, encodeRecoveryEnvelope, LIMITS, openRecoveryEnvelope, RegistryEntry, TreeVersion } from './format';
+import { BLOB_MAX_BYTES, blobId, CheckpointBody, checkpointBodySchema, commitHash, decodeBlob, decodeCheckpoint, decodeCommit, DecodedCommit, encodeCommit, encodeDeviceEnvelope, encodeRecoveryEnvelope, epochCheck, LIMITS, openDeviceEnvelope, openRecoveryEnvelope, RegistryEntry, TreeVersion } from './format';
 import { DeviceKeys, deriveSubkey, generateWorkspaceKey, parsePublicIdentity, serialisePublicIdentity } from './keys';
 import { foldChange, Tree } from './planner';
 import { ObjectStore, SyncError, validObjectName } from './types';
@@ -166,6 +166,12 @@ export async function verifyRemote(store: ObjectStore, credentials: Credentials,
     if (commit.header.epoch < prior.epoch || prior.registry.get(commit.header.deviceId)?.active === false) return alarm('New commit violates an already observed rotation or revocation');
   }
   const view = replay(logs);
+  // Envelopes can be sealed by anyone who knows a box key: the key held for each rotated
+  // epoch must be the one its signed rotation names, before anything uses it.
+  for (const log of view.logs) for (const op of log.commit.body.deviceOps) {
+    const key = op.op === 'rotate' ? credentials.keys.get(op.epoch) : undefined;
+    if (op.op === 'rotate' && key && epochCheck(key) !== op.check) return alarm(`The key for epoch ${op.epoch} does not match its signed rotation`);
+  }
   for (const [d, entry] of view.registry) {
     const identity = identities.get(d);
     if (identity && toHex(identity.signPublicKey) !== entry.signPub) return alarm('Discovery signPub differs from verified add');
@@ -220,6 +226,34 @@ export async function verifyCheckpoints(store: ObjectStore, credentials: Credent
   }
   return names;
 }
+
+/**
+ * Epoch keys this device does not hold yet, from its own envelopes (another
+ * device rotated). Added to `credentials.keys`; returned so main can keep them.
+ * An epoch that exists with no envelope for this device means it was left out
+ * of a rotation: it was removed.
+ */
+export async function pickUpEpochKeys(store: ObjectStore, credentials: Credentials, device: DeviceKeys): Promise<Array<[number, Uint8Array]>> {
+  const names = await store.list('keys/');
+  const epochs = [...new Set(names.map((n) => /^keys\/([1-9][0-9]*)\//.exec(n)?.[1]).filter(Boolean).map(Number))].sort((a, b) => a - b);
+  const found: Array<[number, Uint8Array]> = [];
+  for (const epoch of epochs) {
+    if (credentials.keys.has(epoch)) continue;
+    const bytes = await store.get(`keys/${epoch}/${device.deviceId}.env`, LIMITS.envelopeMax);
+    if (!bytes) {
+      // A rotation still being written lists its first envelope before ours; only a
+      // rotation that also has its recovery envelope is finished without us.
+      if (names.includes(`keys/${epoch}/recovery.env`)) throw new SyncError('alarm', REMOVED);
+      continue;
+    }
+    const key = openDeviceEnvelope(bytes, { workspaceId: credentials.workspaceId, epoch }, device);
+    credentials.keys.set(epoch, key);
+    found.push([epoch, key]);
+  }
+  return found;
+}
+
+export const REMOVED = 'This device was removed from sync on another device.';
 
 function addSelf(device: DeviceKeys, label: string) {
   return { op: 'add' as const, deviceId: device.deviceId, boxPub: toHex(device.boxPublicKey), signPub: toHex(device.signPublicKey), label };
