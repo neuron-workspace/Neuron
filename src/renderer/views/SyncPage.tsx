@@ -223,6 +223,8 @@ function Join({ row, run, onClose }: { row: SyncWorkspace; run: (task: () => Pro
 
 function Details({ row, run }: { row: SyncWorkspace; run: (task: () => Promise<SyncResult>) => void }) {
   const report = row.status?.report;
+  // Every conflict copy still in the workspace, not only the ones the last pass made.
+  const conflicts = row.status?.conflictFiles ?? report?.conflicts ?? [];
   const mass = report?.massChange;
   return (
     <>
@@ -240,9 +242,9 @@ function Details({ row, run }: { row: SyncWorkspace; run: (task: () => Promise<S
           <button type="button" className="interactive underline" onClick={() => run(() => api().clearAlarm(row.path))}>I've checked; resume</button>
         </p>
       )}
-      {!!report?.conflicts.length && (
-        <details className="mt-2 text-xs"><summary>{report.conflicts.length} conflict {report.conflicts.length === 1 ? 'copy' : 'copies'}: both versions were kept</summary>
-          <ul className="mt-1 font-mono text-[var(--ink-secondary)]">{report.conflicts.map((p) => <li key={p}>{p}</li>)}</ul>
+      {!!conflicts.length && (
+        <details className="mt-2 text-xs" data-sync-conflict-list><summary>{conflicts.length} conflict {conflicts.length === 1 ? 'copy' : 'copies'} in the workspace: both versions were kept. Compare them, keep what you want, delete the copy.</summary>
+          <ul className="mt-1 font-mono text-[var(--ink-secondary)]">{conflicts.map((p) => <li key={p}>{p}</li>)}</ul>
         </details>
       )}
       {!!report?.notSynced.length && (

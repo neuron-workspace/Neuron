@@ -23,6 +23,14 @@ const m = createRequire(import.meta.url)(await bundle(
   ['sync/host', 'sync/workspace-io', 'sync/ignore', 'journal', 'save-file'].map((p) => `export * from './src/main/${p}';`).join('\n'), 'host.cjs'));
 
 let passed = 0;
+/** Kill a device's live worker (starting one first: a pass that moved data already replaced the last). */
+async function killWorker(d) {
+  await d.host.devices();
+  const worker = d.workers.at(-1);
+  const exited = new Promise((resolve) => worker.onExit(resolve));
+  worker.kill();
+  await exited;
+}
 const children = new Set();
 async function test(name, fn) {
   try { await fn(); passed++; console.log(`  ok  ${name}`); }
@@ -151,6 +159,31 @@ try {
     assert.equal(fs.readdirSync(b.trash).map((f) => fs.readFileSync(join(b.trash, f), 'utf8')).includes('to be removed'), true);
   });
 
+  await test('conflict copies are counted for as long as they stay, not only in the pass that made them', async () => {
+    a.write('notes/clash.md', 'base'); await a.pass(); await b.pass();
+    a.write('notes/clash.md', 'from A'); b.write('notes/clash.md', 'from B');
+    await a.pass(); await b.pass(); await a.pass(); await b.pass();
+    const copies = (d) => d.host.current().conflictFiles ?? [];
+    assert.ok(copies(a).length >= 1 && copies(b).length >= 1, 'both devices count the copy');
+    await a.pass();
+    assert.ok(copies(a).length >= 1, 'still counted on a pass that made no conflict');
+    for (const p of copies(a)) fs.rmSync(join(a.ws, ...p.split('/')));
+    await a.pass(); await b.pass();
+    assert.equal(copies(a).length, 0); assert.equal(copies(b).length, 0, 'gone once deleted, everywhere');
+  });
+
+  await test('the worker is replaced after a pass that moved file contents (WASM memory cannot be wiped)', async () => {
+    await a.host.devices();
+    const before = a.workers.length;
+    a.write('notes/recycle.md', 'moves through the worker'); await a.pass();
+    assert.equal(a.workers.length, before, 'one worker for the pass');
+    await a.host.devices();
+    assert.equal(a.workers.length, before + 1, 'a fresh one for the next call');
+    await a.pass();
+    await a.host.devices();
+    assert.equal(a.workers.length, before + 1, 'a pass that moved nothing keeps its worker');
+  });
+
   await test('sync-ignore: an ignored folder is neither sent nor received, and never deleted elsewhere', async () => {
     a.write('private/a.md', 'A private'); await a.pass(); await b.pass();
     assert.equal(b.read('private/a.md'), 'A private');
@@ -168,13 +201,11 @@ try {
   });
 
   await test('a worker that crashes is started again and reopened; the next pass completes', async () => {
+    await killWorker(a);
     const before = a.workers.length;
-    const exited = new Promise((resolve) => a.workers.at(-1).onExit(resolve));
-    a.workers.at(-1).kill();
-    await exited;
     a.write('notes/after-crash.md', 'written after the worker died');
     await a.pass(); await b.pass();
-    assert.equal(a.workers.length, before + 1, 'one new worker');
+    assert.ok(a.workers.length > before, 'a new worker');
     assert.equal(b.read('notes/after-crash.md'), 'written after the worker died');
   });
 
@@ -330,8 +361,7 @@ try {
     assert.ok(victim, 'a device to remove');
     const target = (await a.host.devices()).epoch + 1;
     await assert.rejects(a.host.removeDevice(victim.deviceId, 'not a recovery key'));
-    const exited = new Promise((resolve) => a.workers.at(-1).onExit(resolve));
-    a.workers.at(-1).kill(); await exited; // the next worker is opened from keys.json
+    await killWorker(a); // the next worker is opened from keys.json
     await tablet.host.removeDevice(victim.deviceId, recoveryKey); // the same target epoch, from another device
     assert.equal((await tablet.host.devices()).epoch, target);
     tablet.write('notes/after-second-rotation.md', 'from the tablet, under the new key'); await tablet.pass();

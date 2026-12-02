@@ -548,7 +548,7 @@ ipcMain.handle('sync:status', (event) => {
   const entry = entryOf(event);
   if (!entry || entry.kind !== 'workspace' || !entry.repo) return null;
   const status = syncHosts.get(folderKey(entry.repo))?.host.current();
-  return status ? { state: status.state, reason: status.reason ?? null } : null;
+  return status ? { state: status.state, reason: status.reason ?? null, conflicts: status.conflictFiles?.length ?? 0 } : null;
 });
 
 // Whether this build offers sync at all: Settings hides the section when not.

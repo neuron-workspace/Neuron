@@ -153,7 +153,7 @@ export interface ElectronAPI {
     /** False in a packaged build until sync's security gates pass (D39). */
     available: () => Promise<boolean>;
     /** A workspace window's own sync state (state and reason only), or null when it does not sync. */
-    status: () => Promise<{ state: import('../main/sync/status').SyncState; reason: string | null } | null>;
+    status: () => Promise<{ state: import('../main/sync/status').SyncState; reason: string | null; conflicts: number } | null>;
     list: () => Promise<SyncWorkspace[]>;
     /** Main asks for the folder; the recovery key comes back once, to be typed back. */
     setup: (dir: string) => Promise<SyncResult & { recoveryKey?: string }>;

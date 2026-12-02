@@ -7,7 +7,7 @@
 import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import { decodeSecret, encodeSecret, noKeychainError, type EncryptedSecret, type SecretCodec } from '../secret-storage';
-import type { SyncReport, SyncStatus } from './status';
+import { isConflictCopy, type SyncReport, type SyncStatus } from './status';
 import type { DeviceHex, FromWorker, IoOp, OpenArgs, Port, ToWorker, WorkerMethod } from './rpc';
 import { readPrivate, writePrivate } from './state-store';
 import { SyncError, type WorkspaceIO } from './types';
@@ -281,6 +281,7 @@ export class SyncHost {
       }
       await this.call('remove-device', { deviceId, recoveryKey, epoch: target, key });
       this.keepKeys([[target, key]]); // published: now a key in use
+      this.recycle(); // the recovery key passed through this process's WASM memory
     });
     void this.pass();
   }
@@ -322,7 +323,11 @@ export class SyncHost {
       await this.ensureOpen();
       const { report, newKeys } = await this.call<{ report: SyncReport; newKeys: Array<[number, string]> }>('sync', { ignore: await this.deps.readIgnore() });
       if (newKeys.length) this.keepKeys(newKeys);
-      this.setStatus({ state: report.status === 'synced' ? 'idle' : report.status, reason: report.reason, report, lastPass: this.now() });
+      // ponytail: one extra listing per pass; fold into the engine's own listing if it ever shows up in a profile.
+      const conflictFiles = (await this.deps.io.list()).map((f) => f.path).filter(isConflictCopy).slice(0, 500);
+      this.setStatus({ state: report.status === 'synced' ? 'idle' : report.status, reason: report.reason, report, lastPass: this.now(), conflictFiles });
+      // WASM memory cannot be wiped: after a pass that moved file contents, a fresh process next time.
+      if (report.uploaded > 0 || report.applied.length > 0) this.recycle();
     } catch (error) {
       this.setStatus({ state: 'paused', reason: error instanceof Error ? error.message : String(error), lastPass: this.now() });
     } finally {
@@ -346,6 +351,14 @@ export class SyncHost {
     const next = this.chain.then(task, task);
     this.chain = next.catch(() => undefined);
     return next;
+  }
+
+  /** End the worker so the OS reclaims its memory; the next call starts and opens a fresh one. */
+  private recycle(): void {
+    const worker = this.worker;
+    this.worker = null;
+    this.opened = null;
+    worker?.kill();
   }
 
   /** The engine is open in the current worker: a worker started after a crash is opened again first. */
