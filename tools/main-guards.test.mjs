@@ -27,7 +27,7 @@ const policy = await import('data:text/javascript;base64,' + Buffer.from(bundle.
 const source = readFileSync(new URL('../src/main/main.ts', import.meta.url), 'utf8');
 const ast = ts.createSourceFile('main.ts', source, ts.ScriptTarget.Latest, true);
 const helpers = new Set(['entryOf', 'windowOf', 'repoOf', 'resolveInRepo', 'ownsPty', 'safeSettingsKey', 'isRecord', 'SECRETS_KEY', 'saveQueue', 'ownSaves', 'diskText',
-  'storedSecret', 'readSecret', 'CONNECTOR_NAMES', 'connectorValues', 'moveEntry']);
+  'storedSecret', 'readSecret', 'CONNECTOR_NAMES', 'connectorValues', 'moveEntry', 'syncTarget', 'runningSync', 'syncAction']);
 // Walk every nesting level. A new handler cannot silently fall outside this test.
 function registrations(ast) {
   const found = [];
@@ -76,7 +76,7 @@ let captures = 0;
 const keychain = { codec: { available: true } };
 const ai = { generateText: effect('generateText') };
 const context = vm.createContext({
-  appWindows, ptyOwner: new Map([[7, 1]]),
+  appWindows, ptyOwner: new Map([[7, 1]]), syncHosts: new Map(),
   ipcMain: { handle: (name, fn) => handlers.set(name, fn), on: (name, fn) => handlers.set(name, fn) },
   path, process, randomBytes, Object, Date: { now: () => 123 },
   Buffer,
@@ -174,6 +174,12 @@ const contracts = {
   'diagnostics:open-logs': [],
   'htmx-views:open': ['view.html', 'dark'], 'htmx-views:approve': ['view.html', 'a'.repeat(64)],
   'htmx-views:close': ['session-id'], 'htmx-views:reset-approval': ['view.html'], 'htmx-views:list-trusted': [],
+  // Sync: the Settings window only (it loads no plugins).
+  'sync:available': [], 'sync:status': [], 'sync:list': [], 'sync:setup': ['/recent'], 'sync:confirm': ['/recent', 'ABCD-EFGH-JK'], 'sync:cancel': ['/recent'],
+  'sync:join': ['/recent', 'recovery key'], 'sync:now': ['/recent'], 'sync:approve': ['/recent', 'a'.repeat(64)],
+  'sync:clear-alarm': ['/recent'], 'sync:disable': ['/recent'],
+  'sync:pair-new': ['/recent', 'start'], 'sync:pair-add': ['/recent', 'accept', 'a'.repeat(32)],
+  'sync:devices': ['/recent'], 'sync:remove-device': ['/recent', 'b'.repeat(32), 'recovery key'],
 };
 assert.deepEqual([...handlers.keys()].sort(), Object.keys(contracts).sort(), 'new handlers need a security contract');
 assert.equal(context.checkEntry({ sender, senderFrame: mainFrame }), entry);
@@ -240,6 +246,9 @@ const assertFailure = (name, result) => {
   else if (name === 'journal:list') assert.equal(result.length, 0, name);
   else if (name === 'templates:create') assert.equal(typeof result.error, 'string', name);
   else if (name === 'htmx-views:open') assert.equal(result.status, 'error', name);
+  else if (name === 'sync:list') assert.equal(result.length, 0, name);
+  else if (name === 'sync:available') assert.equal(result, false, name);
+  else if (name === 'sync:status') assert.equal(result, null, name);
   else assert.equal(result?.success, false, name);
 };
 let badTypes = 0;
@@ -250,6 +259,8 @@ async function rejectArgs(name, args) {
   assert.deepEqual([writes.length, removed.length, effects.length, revealed.length, captures, JSON.stringify(settings)], before, `${name}: no side effects`);
   badTypes++;
 }
+// A workspace window -- where renderer plugins run -- cannot drive sync at all, even with valid arguments.
+for (const name of Object.keys(contracts).filter((n) => n.startsWith('sync:'))) await rejectArgs(name, contracts[name]);
 const wrongTypes = [null, undefined, 42, true, {}, [], ['text'], new Date(), new Uint8Array([1])];
 for (const [name, args] of Object.entries(contracts)) {
   for (let index = 0; index < args.length; index++) {
