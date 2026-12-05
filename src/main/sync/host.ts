@@ -10,12 +10,12 @@ import { decodeSecret, encodeSecret, noKeychainError, type EncryptedSecret, type
 import { isConflictCopy, type SyncReport, type SyncStatus } from './status';
 import type { DeviceHex, FromWorker, IoOp, OpenArgs, Port, ToWorker, WorkerMethod } from './rpc';
 import { readPrivate, writePrivate } from './state-store';
-import { SyncError, type OAuthStoreConfig, type S3Credentials, type S3StoreConfig, type StoreSpec, type WorkspaceIO } from './types';
+import { SyncError, type NeuronServerStoreConfig, type OAuthStoreConfig, type S3Credentials, type S3StoreConfig, type StoreSpec, type WorkspaceIO } from './types';
 
 export interface WorkerProcess { port: Port; kill(): void; onExit(listener: () => void): void }
 
-/** A folder path, or where an S3, OneDrive or Dropbox store is. Nothing secret. */
-export type StoreLocation = string | S3StoreConfig | OAuthStoreConfig;
+/** A folder path, or where an S3, OneDrive, Dropbox or Neuron Server store is. Nothing secret. */
+export type StoreLocation = string | S3StoreConfig | OAuthStoreConfig | NeuronServerStoreConfig;
 
 /** Saved in the main-only `sync` settings key, per workspace folder. Nothing secret. */
 export interface SyncConfig { workspaceId: string; store: StoreLocation; label: string }
@@ -84,6 +84,7 @@ export class SyncHost {
   /** What the worker opens: the folder, or the S3 location with its keys. No keys, no store. */
   private async spec(store: StoreLocation): Promise<StoreSpec> {
     if (typeof store === 'string') return store;
+    if (store.kind === 'neuron') return { kind: 'neuron', config: store };
     if (store.kind !== 's3') {
       if (!this.deps.oauthToken) throw new SyncError('state', 'Sign in to the sync store first.');
       return { kind: store.kind, config: store };
@@ -250,7 +251,7 @@ export class SyncHost {
   async pairNewCancel(): Promise<void> {
     const p = this.newPairing;
     this.newPairing = null;
-    if (p) await this.call('pair-cancel', { store: await this.spec(p.store), sid: p.sid });
+    if (p) await this.call('pair-cancel', { store: await this.spec(p.store), device: await this.device(), sid: p.sid });
   }
 
   /** Devices asking to join through this workspace's sync folder. */

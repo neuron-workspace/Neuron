@@ -12,13 +12,17 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { root, storeUnderTest } from './sync-test-helpers.mjs';
+import { startTestServer } from './helpers/neuron-server.mjs';
 
 // `--store=s3|graph|dropbox`: the same scenarios with the devices' worker talking to
 // a fake server (over loopback http) that serves the store directory as a bucket or
 // app folder. OAuth tokens reach the worker from the host on demand.
+// `--store=server`: the real Neuron Server, its object directory being the store
+// directory; each device enrols its own key before its first store call.
 const { STORE, fake } = await storeUnderTest();
 const TOKEN = 'wiring-store';
 const scratch = fs.mkdtempSync(join(root, 'tools', `.sync-wiring-${STORE}-`));
+const server = STORE === 'server' ? await startTestServer({ dataDir: join(scratch, 'server-data'), objectsDir: join(scratch, 'store') }) : null;
 const bundle = async (contents, file) => {
   const out = join(scratch, file);
   await build({ stdin: { contents, resolveDir: root, loader: 'ts' }, bundle: true, platform: 'node', format: 'cjs', outfile: out, logLevel: 'silent' });
@@ -85,6 +89,14 @@ function device(name, store, options = {}) {
     oauthToken: async () => TOKEN,
   });
   const file = (p) => join(ws, ...p.split('/'));
+  if (server) {
+    let enrolled = null; // once; a device without a keychain has no key to enrol
+    const enrol = () => enrolled ??= host.device().then((d) => server.enroll(d.deviceId, d.signPub)).catch(() => null);
+    for (const method of ['create', 'start', 'pairNewStart']) {
+      const original = host[method].bind(host);
+      host[method] = async (...args) => { await enrol(); return original(...args); };
+    }
+  }
   return {
     ws, userData, trash, journal, host, statuses, store, workers, control,
     write(p, text) { fs.mkdirSync(join(file(p), '..'), { recursive: true }); fs.writeFileSync(file(p), text); },
@@ -120,8 +132,8 @@ try {
 
   // The same directory either way: the folder itself, or the fake's bucket or app folder.
   const storeDir = join(scratch, 'store');
-  fs.mkdirSync(storeDir);
-  const store = !fake ? storeDir : STORE === 's3' ? fake.bucket(TOKEN, storeDir) : fake.store(TOKEN, storeDir);
+  fs.mkdirSync(storeDir, { recursive: true });
+  const store = server ? { kind: 'neuron', endpoint: server.origin } : !fake ? storeDir : STORE === 's3' ? fake.bucket(TOKEN, storeDir) : fake.store(TOKEN, storeDir);
   const a = device('a', store), b = device('b', store);
   let recoveryKey;
   let tablet; // the device paired below; kept running for the removal tests
@@ -446,5 +458,6 @@ try {
   // A killed worker can hold files under scratch for a moment on Windows: wait for it.
   await Promise.all([...children].map((child) => new Promise((resolve) => { child.once('exit', resolve); child.kill(); })));
   await fake?.close();
+  await server?.close();
   fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
 }

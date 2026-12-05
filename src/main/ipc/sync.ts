@@ -275,7 +275,7 @@ export function registerSyncIpc(): void {
       const store = config?.store;
       return {
         ...repoInfo(dir), missing: !isFolder(dir), open: shown.has(key),
-        store: store === undefined ? null : typeof store === 'string' ? store : store.kind === 's3' ? describeS3(store) : store.kind,
+        store: store === undefined ? null : typeof store === 'string' ? store : store.kind === 's3' ? describeS3(store) : store.kind === 'neuron' ? store.endpoint : store.kind,
         storeKind: store === undefined ? null : typeof store === 'string' ? 'folder' : 's3',
         // Whether an S3 key is saved; the key itself never leaves main.
         s3Key: s3Keys().has(key),

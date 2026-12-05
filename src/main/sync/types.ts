@@ -45,9 +45,21 @@ export interface S3Credentials { accessKeyId: string; secretAccessKey: string; s
 /** A OneDrive (Graph) or Dropbox app folder. Origin overrides: loopback http only (tests). Nothing secret. */
 export interface OAuthStoreConfig { kind: 'graph' | 'dropbox'; apiOrigin?: string; contentOrigin?: string }
 
-/** A folder path, an S3 store with its keys, or an OAuth store (tokens come from main on demand). */
+/** A self-hosted Neuron Server (server/). Nothing secret: the device's own key signs requests. */
+export interface NeuronServerStoreConfig {
+  kind: 'neuron';
+  /** Origin only: https, or http to loopback. */
+  endpoint: string;
+  /** Optional base64 SHA-256 of the server's SubjectPublicKeyInfo. */
+  spkiPin?: string;
+}
+
+/**
+ * A folder path, an S3 store with its keys, an OAuth store (tokens come from main
+ * on demand), or a Neuron Server (signed with the device key).
+ */
 export type StoreSpec = string | { kind: 's3'; config: S3StoreConfig; credentials: S3Credentials }
-  | { kind: 'graph' | 'dropbox'; config: OAuthStoreConfig };
+  | { kind: 'graph' | 'dropbox'; config: OAuthStoreConfig } | { kind: 'neuron'; config: NeuronServerStoreConfig };
 
 export class SyncError extends Error {
   constructor(public readonly code: 'name' | 'symlink' | 'size' | 'no-hard-links' | 'no-conditional-writes' | 'state' | 'alarm' | 'workspace' | 'wait' | 'busy', message: string) {

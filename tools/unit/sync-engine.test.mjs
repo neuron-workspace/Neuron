@@ -4,12 +4,15 @@ import * as fs from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { loadSync, makeHelpers, root, storeUnderTest } from './sync-test-helpers.mjs';
+import { startTestServer } from './helpers/neuron-server.mjs';
 
 // `--store=s3|graph|dropbox` runs every store-backed scenario against that store (a
-// fake server serving the same directory layout) instead of FolderStore. The
-// in-memory model runs and the seeded convergence runs do not depend on the store;
-// they run once, in the folder pass.
+// fake server serving the same directory layout) instead of FolderStore;
+// `--store=server` against the real Neuron Server, whose object directory is the
+// same folder. The in-memory model runs and the seeded convergence runs do not
+// depend on the store; they run once, in the folder pass.
 const { STORE, fake } = await storeUnderTest();
+const servers = [];
 const start = performance.now();
 const s = await loadSync(`sync-engine-${STORE}`);
 const helpers = makeHelpers(s);
@@ -28,6 +31,13 @@ async function test(name, fn) {
 /** A store over `dir`: the directory itself, or a bucket or app folder the fake serves from it. */
 async function openStore(dir) {
   if (STORE === 'folder') return new s.FolderStore(dir);
+  if (STORE === 'server') {
+    const server = await startTestServer({ dataDir: `${dir}.server`, objectsDir: dir });
+    servers.push(server);
+    const client = s.generateDeviceKeys();
+    assert.equal(await server.enroll(client.deviceId, s.toHex(client.signPublicKey)), 201);
+    return s.createNeuronServerStore({ endpoint: server.origin }, s.deviceSigner(client), { retry: { backoffMs: 1 } });
+  }
   const name = `bucket-${++fixtureId}`;
   if (STORE !== 's3') return s.createOAuthStore(fake.store(name, dir), async () => name, { retry: { backoffMs: 1 } });
   const store = s.createS3Store(fake.bucket(name, dir), fake.credentials, { retry: { backoffMs: 1 } });
@@ -628,6 +638,7 @@ try {
   if (seedCount) process.stdout.write(`ok ${seedCount} seeded three-device convergence runs\n`);
 } finally {
   await fake?.close();
+  for (const server of servers) await server.close();
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 process.stdout.write(`Sync engine (${STORE} store): ${tests} tests${skipped ? `, ${skipped} model-only skipped` : ''}; ${((performance.now() - start) / 1000).toFixed(2)} s\n`);
