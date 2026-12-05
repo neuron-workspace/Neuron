@@ -78,7 +78,7 @@ try {
     for (const [bad, message] of [
       [{ kind: 'graph', clientId: '' }, /OneDrive app's client ID/], [{ kind: 'graph', clientId: 'not-a-guid' }, /OneDrive app's client ID/],
       [{ kind: 'dropbox', clientId: 'a b' }, /Dropbox app's App key/], [{ kind: 'graph' }, /client ID/],
-      [{ kind: 'graph', clientId: CLIENT, apiOrigin: 'http://127.0.0.1:1' }, /Not a OneDrive or Dropbox/], [{ kind: 'box', clientId: CLIENT }, /Not a OneDrive/], [null, /Not a OneDrive/],
+      [{ kind: 'graph', clientId: CLIENT, apiOrigin: 'http://127.0.0.1:1' }, /Not an OAuth store/], [{ kind: 'box', clientId: CLIENT }, /Not an OAuth store/], [null, /Not an OAuth store/],
     ]) assert.throws(() => m.parseOAuthTarget(bad), message, JSON.stringify(bad));
     assert.throws(() => m.parseOAuthTarget({ ...graphConfig(), apiOrigin: 'https://graph.example.com' }, true), /local test server/);
     assert.deepEqual(m.parseNeuronTarget({ kind: 'neuron', endpoint: 'https://notes.example.com/', spkiPin: '' }), { kind: 'neuron', endpoint: 'https://notes.example.com' });

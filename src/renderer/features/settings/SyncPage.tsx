@@ -4,14 +4,15 @@ import type { StoreTarget, SyncResult, SyncWorkspace } from '../../electron.d';
 import { Button } from '../../components/ui/button';
 import { cn } from '../../lib/utils';
 import { EMPTY_S3, S3Setup, s3Target, type S3Fields } from './SyncS3';
-import { OAuthSetup, oauthTarget } from './SyncOAuth';
+import { OAuthSetup, oauthTarget, type OAuthKind } from './SyncOAuth';
 import { EMPTY_NEURON, NeuronSetup, neuronTarget, type NeuronFields } from './SyncNeuron';
 
-type StoreKind = 'folder' | 's3' | 'graph' | 'dropbox' | 'neuron';
+type StoreKind = 'folder' | 's3' | 'graph' | 'dropbox' | 'drive' | 'neuron';
 /** What the person chose and typed so far, per workspace. Never prefilled. */
 interface StorePick { kind: StoreKind; s3: S3Fields; clientId: string; neuron: NeuronFields }
 const FRESH: StorePick = { kind: 'folder', s3: EMPTY_S3, clientId: '', neuron: EMPTY_NEURON };
-const KINDS: Array<[StoreKind, string]> = [['folder', 'Folder'], ['s3', 'S3-compatible'], ['graph', 'OneDrive'], ['dropbox', 'Dropbox'], ['neuron', 'Neuron Server']];
+const KINDS: Array<[StoreKind, string]> = [['folder', 'Folder'], ['s3', 'S3-compatible'], ['graph', 'OneDrive'], ['dropbox', 'Dropbox'], ['drive', 'Google Drive'], ['neuron', 'Neuron Server']];
+const isOAuth = (kind: StoreKind | null): kind is OAuthKind => kind === 'graph' || kind === 'dropbox' || kind === 'drive';
 const targetOf = (p: StorePick | undefined): StoreTarget | undefined =>
   !p || p.kind === 'folder' ? undefined : p.kind === 's3' ? s3Target(p.s3) : p.kind === 'neuron' ? neuronTarget(p.neuron) : oauthTarget(p.kind, p.clientId);
 
@@ -293,7 +294,7 @@ export default function SyncPage() {
     <div>
       <p className="mb-4 text-[13px] leading-5 text-[var(--ink-secondary)]">
         Sync a workspace through a folder you choose (a USB or network drive), an S3-compatible bucket (AWS S3, Cloudflare R2, a self-hosted server),
-        an app folder in your OneDrive or Dropbox, or your own Neuron Server. Everything there is end-to-end encrypted: it holds no file names and no readable content.
+        an app folder in your OneDrive or Dropbox, a "Neuron Sync" folder in your Google Drive, or your own Neuron Server. Everything there is end-to-end encrypted: it holds no file names and no readable content.
       </p>
       <ul aria-label="Sync" className="divide-y divide-[var(--divider)] overflow-hidden rounded-md border border-[var(--divider)]">
         {rows.map((row) => {
@@ -337,12 +338,12 @@ export default function SyncPage() {
                 </div>
               )}
               {choosing && pick.kind === 's3' && <S3Setup row={row} fields={pick.s3} onFields={(s3) => setPick(row.path, { s3 })} />}
-              {choosing && (pick.kind === 'graph' || pick.kind === 'dropbox') && (
+              {choosing && isOAuth(pick.kind) && (
                 <OAuthSetup key={pick.kind} row={row} kind={pick.kind} clientId={pick.clientId} onClientId={(clientId) => setPick(row.path, { clientId })} />
               )}
               {choosing && pick.kind === 'neuron' && <NeuronSetup row={row} fields={pick.neuron} onFields={(neuron) => setPick(row.path, { neuron })} />}
               {row.storeKind === 's3' && <S3Setup row={row} />}
-              {(row.storeKind === 'graph' || row.storeKind === 'dropbox') && <OAuthSetup row={row} kind={row.storeKind} />}
+              {isOAuth(row.storeKind) && <OAuthSetup row={row} kind={row.storeKind} />}
               {row.pending && <RecoveryKey row={row} run={run} />}
               {joining === row.path && !row.store && <Join row={row} run={run} store={target} onClose={() => setJoining(null)} />}
               {listing === row.path && row.store && row.open && <Devices row={row} onClose={() => setListing(null)} />}

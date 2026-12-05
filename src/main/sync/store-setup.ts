@@ -8,7 +8,7 @@
 // No electron import (D40): main passes in the codec and the browser opener.
 import { decodeSecret, encodeSecret, noKeychainError, type EncryptedSecret, type SecretCodec } from '../secret-storage';
 import { accessToken, authorize, revoke, type ProviderConfig, type TokenStore, type Tokens } from './oauth';
-import { dropboxProvider, graphProvider } from './rest-stores';
+import { driveProvider, dropboxProvider, graphProvider } from './rest-stores';
 import { credentialIdOf, credentialsFileOf, describeS3, loadCredentialFile, parseS3Target } from './s3-setup';
 import { staleTag } from './rpc';
 import { writePrivate } from './state-store';
@@ -18,7 +18,7 @@ import type { StoreLocation } from './host';
 
 const PIN = /^[A-Za-z0-9+/]{43}=$/;
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export const STORE_NAMES = { graph: 'OneDrive', dropbox: 'Dropbox' } as const;
+export const STORE_NAMES = { graph: 'OneDrive', dropbox: 'Dropbox', drive: 'Google Drive' } as const;
 const bad = (message: string) => new SyncError('workspace', message);
 const record = (raw: unknown): Record<string, unknown> | null => raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : null;
 const onlyKeys = (t: Record<string, unknown>, keys: string[]) => Object.keys(t).every((k) => keys.includes(k));
@@ -39,6 +39,7 @@ export function parseClientId(kind: OAuthStoreConfig['kind'], raw: unknown): str
   const id = typeof raw === 'string' ? raw.trim() : '';
   if (kind === 'graph' && !GUID.test(id)) throw bad('Enter the OneDrive app\'s client ID: the Application (client) ID of its Azure app registration, a GUID such as xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx.');
   if (kind === 'dropbox' && !/^[a-z0-9]{8,64}$/i.test(id)) throw bad('Enter the Dropbox app\'s App key, from the Dropbox App Console.');
+  if (kind === 'drive' && !/^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/i.test(id)) throw bad('Enter the Google Drive app\'s OAuth client ID from the Google Cloud console, such as 1234-abcd.apps.googleusercontent.com.');
   return id;
 }
 
@@ -46,7 +47,7 @@ export function parseClientId(kind: OAuthStoreConfig['kind'], raw: unknown): str
 export function parseOAuthTarget(raw: unknown, saved = false): OAuthStoreConfig {
   const t = record(raw);
   const keys = saved ? ['kind', 'clientId', 'apiOrigin', 'contentOrigin'] : ['kind', 'clientId'];
-  if (!t || (t.kind !== 'graph' && t.kind !== 'dropbox') || !onlyKeys(t, keys)) throw bad('Not a OneDrive or Dropbox store configuration.');
+  if (!t || (t.kind !== 'graph' && t.kind !== 'dropbox' && t.kind !== 'drive') || !onlyKeys(t, keys)) throw bad('Not an OAuth store configuration.');
   const kind = t.kind;
   return {
     kind, clientId: parseClientId(kind, t.clientId),
@@ -92,7 +93,7 @@ export function parseStoreTarget(raw: unknown, overrides?: OAuthOverrides): Excl
   const kind = record(raw)?.kind;
   if (kind === 's3') return parseS3Target(raw);
   if (kind === 'neuron') return parseNeuronTarget(raw);
-  if (kind === 'graph' || kind === 'dropbox') {
+  if (kind === 'graph' || kind === 'dropbox' || kind === 'drive') {
     return { ...parseOAuthTarget(raw), ...(overrides?.apiOrigin ? { apiOrigin: overrides.apiOrigin } : {}), ...(overrides?.contentOrigin ? { contentOrigin: overrides.contentOrigin } : {}) };
   }
   throw bad('Not a sync store configuration.');
@@ -105,7 +106,7 @@ export function storeOf(saved: unknown): StoreLocation | null {
   try {
     if (t?.kind === 'folder') return typeof t.path === 'string' ? t.path : null;
     if (t?.kind === 's3') return parseS3Target(t);
-    if (t?.kind === 'graph' || t?.kind === 'dropbox') return parseOAuthTarget(t, true);
+    if (t?.kind === 'graph' || t?.kind === 'dropbox' || t?.kind === 'drive') return parseOAuthTarget(t, true);
     if (t?.kind === 'neuron') return parseNeuronTarget(t);
   } catch { /* damaged: not synced, never guessed */ }
   return null;
@@ -114,7 +115,7 @@ export function storeOf(saved: unknown): StoreLocation | null {
 /** The provider to sign in to and refresh with, built from what main holds. */
 export function providerFor(config: OAuthStoreConfig, overrides?: OAuthOverrides): ProviderConfig {
   if (!config.clientId) throw new SyncError('state', 'Enter the app\'s client ID, then sign in.');
-  const provider = (config.kind === 'graph' ? graphProvider : dropboxProvider)(config.clientId);
+  const provider = (config.kind === 'graph' ? graphProvider : config.kind === 'drive' ? driveProvider : dropboxProvider)(config.clientId);
   return { ...provider, ...(overrides?.tokenUrl ? { tokenUrl: overrides.tokenUrl } : {}), ...(overrides?.revokeUrl ? { revokeUrl: overrides.revokeUrl } : {}) };
 }
 
@@ -140,7 +141,7 @@ export class OAuthTokens implements TokenStore {
       const { all } = tokenEntries(userData);
       const id = credentialIdOf(workspaceKey);
       const entry = Object.hasOwn(all, id) ? all[id] : null;
-      return entry && (entry.kind === 'graph' || entry.kind === 'dropbox') ? metaOf(entry) : null;
+      return entry && (entry.kind === 'graph' || entry.kind === 'dropbox' || entry.kind === 'drive') ? metaOf(entry) : null;
     } catch { return null; }
   }
 
@@ -237,5 +238,5 @@ export async function oauthAccess(userData: string, codec: SecretCodec, workspac
 export function describeStore(store: Exclude<StoreLocation, string>): string {
   if (store.kind === 's3') return describeS3(store);
   if (store.kind === 'neuron') return `Neuron Server · ${new URL(store.endpoint).host}`;
-  return `${STORE_NAMES[store.kind]} (app folder)`;
+  return store.kind === 'drive' ? 'Google Drive (Neuron Sync folder)' : `${STORE_NAMES[store.kind]} (app folder)`;
 }

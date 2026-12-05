@@ -13,11 +13,11 @@ export const root = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 export const fixturesDir = join(root, 'tools', 'unit', 'fixtures', 'sync-v1');
 
 /**
- * `--store=s3|graph|dropbox`: that store's fake server (serving a directory), or the
- * folder store. `--store=server` has no fake: the caller starts real Neuron Servers.
+ * `--store=s3|graph|dropbox|drive`: that store's fake server (serving a directory), or
+ * the folder store. `--store=server` has no fake: the caller starts real Neuron Servers.
  */
 export async function storeUnderTest() {
-  const fakes = { s3: 'fake-s3.mjs#startFakeS3', graph: 'fake-graph.mjs#startFakeGraph', dropbox: 'fake-dropbox.mjs#startFakeDropbox' };
+  const fakes = { s3: 'fake-s3.mjs#startFakeS3', graph: 'fake-graph.mjs#startFakeGraph', dropbox: 'fake-dropbox.mjs#startFakeDropbox', drive: 'fake-drive.mjs#startFakeGoogleDrive' };
   const STORE = process.argv.find((a) => a.startsWith('--store='))?.slice('--store='.length) ?? 'folder';
   if (STORE === 'folder' || STORE === 'server') return { STORE, fake: null };
   if (!Object.hasOwn(fakes, STORE)) throw new Error(`Unknown --store=${STORE}`);
@@ -28,7 +28,7 @@ export async function storeUnderTest() {
 export async function loadSync(tag) {
   const { outputFiles } = await build({
     stdin: {
-      contents: ['sodium', 'codec', 'keys', 'format', 'chunker', 'types', 'folder-store', 'state-store', 'planner', 'remote', 'engine', 'pairing', 'sync-network', 's3-store', 'rest-stores', 'oauth', 'neuron-server-store'].map((m) => `export * from './src/main/sync/${m}';`).join('\n'),
+      contents: ['sodium', 'codec', 'keys', 'format', 'chunker', 'types', 'folder-store', 'state-store', 'planner', 'remote', 'engine', 'pairing', 'sync-network', 's3-store', 'rest-stores', 'drive-store', 'oauth', 'neuron-server-store'].map((m) => `export * from './src/main/sync/${m}';`).join('\n'),
       resolveDir: root,
       loader: 'ts',
     },

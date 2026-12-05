@@ -6,7 +6,7 @@ import { performance } from 'node:perf_hooks';
 import { loadSync, makeHelpers, root, storeUnderTest } from './sync-test-helpers.mjs';
 import { startTestServer } from './helpers/neuron-server.mjs';
 
-// `--store=s3|graph|dropbox` runs every store-backed scenario against that store (a
+// `--store=s3|graph|dropbox|drive` runs every store-backed scenario against that store (a
 // fake server serving the same directory layout) instead of FolderStore;
 // `--store=server` against the real Neuron Server, whose object directory is the
 // same folder. The in-memory model runs and the seeded convergence runs do not

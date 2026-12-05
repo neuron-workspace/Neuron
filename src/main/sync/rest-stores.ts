@@ -1,5 +1,5 @@
-// OneDrive (Microsoft Graph, App Folder) and Dropbox (App folder) object stores
-// (Phase 3). Transport only: the same object names as the folder and S3 stores.
+// OneDrive (Microsoft Graph, App Folder) and Dropbox (App folder) object stores and
+// their base, RestStore (Google Drive: drive-store.ts) (Phase 3). Transport only: the same object names as the folder and S3 stores.
 // Auth comes from `accessToken(stale?)`: given the token a 401 answered, it must
 // return a fresh one (oauth.ts `accessToken`, single-flight refresh); a second 401
 // is a sign-in failure, never a loop. Tokens and upload URLs never reach an error.
@@ -18,6 +18,10 @@ export const dropboxProvider = (clientId: string): ProviderConfig => ({
   clientId, authUrl: 'https://www.dropbox.com/oauth2/authorize', tokenUrl: 'https://api.dropboxapi.com/oauth2/token', revokeUrl: 'https://api.dropboxapi.com/2/auth/token/revoke',
   scopes: ['files.content.read', 'files.content.write', 'files.metadata.read'], extraAuthParams: { token_access_type: 'offline' },
 });
+export const driveProvider = (clientId: string): ProviderConfig => ({
+  clientId, authUrl: 'https://accounts.google.com/o/oauth2/v2/auth', tokenUrl: 'https://oauth2.googleapis.com/token', revokeUrl: 'https://oauth2.googleapis.com/revoke',
+  scopes: ['https://www.googleapis.com/auth/drive.file'], extraAuthParams: { access_type: 'offline', prompt: 'consent' },
+});
 
 export type AccessToken = (stale?: string) => Promise<string>;
 export interface RestStoreOptions extends NetworkOptions { retry?: RetryOptions; apiOrigin?: string; contentOrigin?: string }
@@ -30,7 +34,7 @@ const GRAPH_SIMPLE_MAX = 4 * 1024 * 1024;
 const GRAPH_FRAGMENT = 10 * 320 * 1024;
 
 /** `ambiguous`: an earlier attempt failed with an unknown outcome, so a write may already have landed. */
-type Reply = { status: number; headers: http.IncomingHttpHeaders; body: Buffer; ambiguous?: boolean };
+export type Reply = { status: number; headers: http.IncomingHttpHeaders; body: Buffer; ambiguous?: boolean };
 class HttpFailure extends Error { constructor(readonly delay: number) { super(UNREACHABLE); } }
 
 function retryAfter(value: string | string[] | undefined): number {
@@ -50,10 +54,12 @@ export function createOAuthStore(config: OAuthStoreConfig, token: AccessToken, o
   const opts = { ...options, apiOrigin: config.apiOrigin, contentOrigin: config.contentOrigin };
   if (config.kind === 'graph') return new GraphStore(token, opts);
   if (config.kind === 'dropbox') return new DropboxStore(token, opts);
+  // Loaded here, not imported: drive-store.ts extends RestStore (a cycle at load time).
+  if (config.kind === 'drive') return new (require('./drive-store') as typeof import('./drive-store')).DriveStore(token, opts);
   throw new SyncError('workspace', 'Unknown sync store kind.');
 }
 
-abstract class RestStore implements ObjectStore {
+export abstract class RestStore implements ObjectStore {
   private agents = new Map<string, PinnedAgents>();
   constructor(private token: AccessToken, protected options: RestStoreOptions) {}
 
@@ -81,7 +87,7 @@ abstract class RestStore implements ObjectStore {
       try {
         const all = { 'Content-Length': String(body?.length ?? 0), ...headers, ...(auth ? { Authorization: `Bearer ${token}` } : {}) };
         reply = await this.send(parsed, agent, method, all, body, limit, opts.attemptMs ?? NETWORK_DEFAULTS.attemptMs);
-        if (reply.status === 429 || reply.status >= 500) throw new HttpFailure(retryAfter(reply.headers['retry-after']));
+        if (reply.status === 429 || reply.status >= 500 || this.retryable(reply)) throw new HttpFailure(retryAfter(reply.headers['retry-after']));
       } catch (error) {
         if (error instanceof SyncError) throw error;
         if (attempt >= attempts) throw new Error(UNREACHABLE);
@@ -123,6 +129,8 @@ abstract class RestStore implements ObjectStore {
     });
   }
 
+  /** A provider-specific "slow down" answer, retried like 429 (Drive: 403 rateLimitExceeded). */
+  protected retryable(_reply: Reply): boolean { return false; }
   protected json(reply: Reply): any { try { return JSON.parse(reply.body.toString()); } catch { throw new Error('Invalid remote store response'); } }
   /** The provider's error code (Graph `error.code`, Dropbox `error_summary`), or ''. */
   protected errorCode(reply: Reply): string {

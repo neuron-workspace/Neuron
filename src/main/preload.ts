@@ -4,7 +4,7 @@ interface RepositoryInfo { path: string; name: string; cloud: boolean }
 interface AiMessage { role: 'user' | 'assistant'; content: string }
 /** Where an S3 store is; main checks every field. Nothing secret. */
 interface S3Target { kind: 's3'; endpoint: string; region: string; bucket: string; prefix?: string; spkiPin?: string }
-interface OAuthTarget { kind: 'graph' | 'dropbox'; clientId: string }
+interface OAuthTarget { kind: 'graph' | 'dropbox' | 'drive'; clientId: string }
 interface NeuronTarget { kind: 'neuron'; endpoint: string; spkiPin?: string }
 type StoreTarget = S3Target | OAuthTarget | NeuronTarget;
 let fileBase: string | undefined;

@@ -4,6 +4,8 @@ export interface ObjectStore {
   list(prefix: string, startAfter?: string): Promise<string[]>;
   /** Only mailbox objects may be removed. */
   remove(name: string): Promise<void>;
+  /** Optional: why a join finds no neuron-sync.json (Drive: a folder whose files this sign-in cannot see), or null. */
+  missingManifest?(): Promise<string | null>;
 }
 
 export interface WorkspaceFile {
@@ -44,7 +46,7 @@ export interface S3Credentials { accessKeyId: string; secretAccessKey: string; s
 
 /** A OneDrive (Graph) or Dropbox app folder. Origin overrides: loopback http only (tests). Nothing secret. */
 export interface OAuthStoreConfig {
-  kind: 'graph' | 'dropbox';
+  kind: 'graph' | 'dropbox' | 'drive';
   /** The app registration's public client id the person entered (no default). Main signs in with it. */
   clientId?: string;
   apiOrigin?: string; contentOrigin?: string;
@@ -64,7 +66,7 @@ export interface NeuronServerStoreConfig {
  * on demand), or a Neuron Server (signed with the device key).
  */
 export type StoreSpec = string | { kind: 's3'; config: S3StoreConfig; credentials: S3Credentials }
-  | { kind: 'graph' | 'dropbox'; config: OAuthStoreConfig } | { kind: 'neuron'; config: NeuronServerStoreConfig };
+  | { kind: 'graph' | 'dropbox' | 'drive'; config: OAuthStoreConfig } | { kind: 'neuron'; config: NeuronServerStoreConfig };
 
 export class SyncError extends Error {
   constructor(public readonly code: 'name' | 'symlink' | 'size' | 'no-hard-links' | 'no-conditional-writes' | 'state' | 'alarm' | 'workspace' | 'wait' | 'busy', message: string) {

@@ -4,13 +4,17 @@ import { Button } from '../../components/ui/button';
 import { cn } from '../../lib/utils';
 import { Field } from './SyncS3';
 
-// OneDrive or Dropbox in the Settings window's Sync section. The person enters
-// their own app's public client id: nothing is filled in. Signing in happens in
-// the system browser and the tokens stay in main; this page only learns which
-// app is signed in.
+// OneDrive, Dropbox or Google Drive in the Settings window's Sync section. The
+// person enters their own app's public client id: nothing is filled in. Signing in
+// happens in the system browser and the tokens stay in main; this page only learns
+// which app is signed in.
 
 export type OAuthKind = OAuthTarget['kind'];
-export const OAUTH_NAMES: Record<OAuthKind, string> = { graph: 'OneDrive', dropbox: 'Dropbox' };
+export const OAUTH_NAMES: Record<OAuthKind, string> = { graph: 'OneDrive', dropbox: 'Dropbox', drive: 'Google Drive' };
+const PLACEHOLDERS: Record<OAuthKind, string> = {
+  graph: 'Application (client) ID of your Azure app registration', dropbox: 'App key from the Dropbox App Console', drive: 'OAuth client ID from the Google Cloud console',
+};
+const WHERE: Record<OAuthKind, string> = { graph: 'its own app folder in your OneDrive', dropbox: 'its own app folder in your Dropbox', drive: 'a "Neuron Sync" folder in your Google Drive' };
 export const oauthTarget = (kind: OAuthKind, clientId: string): OAuthTarget => ({ kind, clientId: clientId.trim() });
 
 const api = () => window.electronAPI.sync;
@@ -31,13 +35,13 @@ export function OAuthSetup({ row, kind, clientId: given, onClientId }: { row: Sy
     <div className="mt-3 rounded-md border border-[var(--divider)] p-3" data-sync-oauth={kind}>
       {!signedIn && (
         <Field label={`${name} client ID`} value={clientId} onChange={onClientId ?? setOwn}
-          placeholder={kind === 'graph' ? 'Application (client) ID of your Azure app registration' : 'App key from the Dropbox App Console'} />
+          placeholder={PLACEHOLDERS[kind]} />
       )}
       <p className="mt-2 text-xs text-[var(--ink-muted)]" data-sync-oauth-state={signedIn ? 'signed-in' : 'none'}>
         {signedIn ? `Signed in to ${name} (kept in this computer's keychain).` : `Not signed in to ${name}.`}
       </p>
       <p className="mt-1 text-xs leading-5 text-[var(--ink-secondary)]">
-        Neuron syncs into its own app folder in your {name}, encrypted. Sign in opens your browser; Neuron never sees your password.
+        Neuron syncs into {WHERE[kind]}, encrypted. Sign in opens your browser; Neuron never sees your password.
       </p>
       <div className="mt-2 flex flex-wrap gap-2">
         {!signedIn && (
@@ -47,7 +51,7 @@ export function OAuthSetup({ row, kind, clientId: given, onClientId }: { row: Sy
         )}
         {row.oauth && <Button size="sm" variant="ghost" disabled={busy} onClick={() => act(() => api().oauthSignOut(row.path), 'Signed out.')}>Sign out</Button>}
         {signedIn && onClientId && (
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => act(() => api().storeTest(row.path, oauthTarget(kind, clientId)), `Connection works: Neuron can reach its ${name} app folder.`)}>Test connection</Button>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => act(() => api().storeTest(row.path, oauthTarget(kind, clientId)), `Connection works: Neuron can reach ${WHERE[kind]}.`)}>Test connection</Button>
         )}
       </div>
       {note && <p role={note.ok ? 'status' : 'alert'} className={cn('mt-2 text-xs', note.ok ? 'text-[var(--ink-secondary)]' : 'text-[var(--danger)]')}>{note.text}</p>}

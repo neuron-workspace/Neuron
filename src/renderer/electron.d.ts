@@ -24,11 +24,11 @@ export interface SyncWorkspace extends RepositoryInfo {
   open: boolean;
   /** The sync folder, or a description of the S3 store, once set up. */
   store: string | null;
-  storeKind: 'folder' | 's3' | 'graph' | 'dropbox' | 'neuron' | null;
+  storeKind: 'folder' | 's3' | 'graph' | 'dropbox' | 'drive' | 'neuron' | null;
   /** An S3 access key is saved for this workspace. The key itself never comes back. */
   s3Key: boolean;
-  /** The OneDrive or Dropbox app this workspace is signed in to. No token ever comes back. */
-  oauth: { kind: 'graph' | 'dropbox'; clientId: string } | null;
+  /** The OneDrive, Dropbox or Google Drive app this workspace is signed in to. No token ever comes back. */
+  oauth: { kind: OAuthTarget['kind']; clientId: string } | null;
   /** Setup made a recovery key that has not been confirmed yet. */
   pending: string | null;
   status: import('../shared/sync-status').SyncStatus | null;
@@ -36,8 +36,8 @@ export interface SyncWorkspace extends RepositoryInfo {
 export type SyncResult = { success: boolean; error?: string };
 /** Where an S3-compatible store is. A blank endpoint means AWS, for the region typed. */
 export interface S3Target { kind: 's3'; endpoint: string; region: string; bucket: string; prefix?: string; spkiPin?: string }
-/** A OneDrive or Dropbox app folder, signed in with the app's public client id (never defaulted). */
-export interface OAuthTarget { kind: 'graph' | 'dropbox'; clientId: string }
+/** A OneDrive or Dropbox app folder or a Google Drive folder, signed in with the app's public client id (never defaulted). */
+export interface OAuthTarget { kind: 'graph' | 'dropbox' | 'drive'; clientId: string }
 /** A self-hosted Neuron Server: https (http only on this computer), optional certificate pin. */
 export interface NeuronTarget { kind: 'neuron'; endpoint: string; spkiPin?: string }
 export type StoreTarget = S3Target | OAuthTarget | NeuronTarget;

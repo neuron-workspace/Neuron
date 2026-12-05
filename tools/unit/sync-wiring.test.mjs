@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import { root, storeUnderTest } from './sync-test-helpers.mjs';
 import { startTestServer } from './helpers/neuron-server.mjs';
 
-// `--store=s3|graph|dropbox`: the same scenarios with the devices' worker talking to
+// `--store=s3|graph|dropbox|drive`: the same scenarios with the devices' worker talking to
 // a fake server (over loopback http) that serves the store directory as a bucket or
 // app folder. OAuth tokens reach the worker from the host on demand.
 // `--store=server`: the real Neuron Server, its object directory being the store

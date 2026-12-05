@@ -199,7 +199,7 @@ async function chooseStore(entry: AppWindow, dir: string, purpose: 'create' | 'j
   if (target === undefined) return chooseSyncFolder(entry, dir, purpose);
   try {
     const store = parseStoreTarget(target, testOAuth());
-    if (store.kind === 'graph' || store.kind === 'dropbox') {
+    if (store.kind === 'graph' || store.kind === 'dropbox' || store.kind === 'drive') {
       const signed = OAuthTokens.signedIn(app.getPath('userData'), folderKey(dir));
       if (!signed || !sameOAuthStore(signed, store)) return { error: `Sign in to ${STORE_NAMES[store.kind]} with this client ID first.` };
     }
@@ -469,7 +469,7 @@ export function registerSyncIpc(): void {
     if (!target) return { success: false, error: 'Not available here.' };
     try {
       const config = parseStoreTarget(oauth, testOAuth());
-      if (config.kind !== 'graph' && config.kind !== 'dropbox') return { success: false, error: 'Not a OneDrive or Dropbox store configuration.' };
+      if (config.kind !== 'graph' && config.kind !== 'dropbox' && config.kind !== 'drive') return { success: false, error: 'Not a OneDrive, Dropbox or Google Drive store configuration.' };
       const userData = app.getPath('userData'), key = folderKey(target.dir);
       // A new sign-in replaces the old one, which is revoked first.
       if (OAuthTokens.signedIn(userData, key)) await signOut(userData, secretCodec(), key, testOAuth());

@@ -126,7 +126,7 @@ export class SyncHost {
       write: (p, bytes, label) => this.deps.io.write(p, bytes, label),
       remove: (p) => this.deps.io.remove(p),
       token: async (config: OAuthStoreConfig, stale?: unknown) => {
-        if (!config || (config.kind !== 'graph' && config.kind !== 'dropbox')) throw new SyncError('state', 'Unknown sync store');
+        if (!config || (config.kind !== 'graph' && config.kind !== 'dropbox' && config.kind !== 'drive')) throw new SyncError('state', 'Unknown sync store');
         const token = await this.deps.oauthToken?.(config, typeof stale === 'string' ? stale : undefined);
         if (!token) throw new SyncError('state', 'Sign in to the sync store first.');
         return token;

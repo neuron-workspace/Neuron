@@ -23,7 +23,7 @@ import { SyncError, type WorkspaceIO } from './types';
 type TokenSource = (config: OAuthStoreConfig) => AccessToken;
 // The last remote store is kept, so repeated calls (pairing polls) reuse one DNS answer and its connections.
 let lastRemote: { key: string; store: ObjectStore } | null = null;
-function remote(spec: Extract<StoreSpec, { kind: 's3' | 'graph' | 'dropbox' }>, token: TokenSource): ObjectStore {
+function remote(spec: Extract<StoreSpec, { kind: 's3' | 'graph' | 'dropbox' | 'drive' }>, token: TokenSource): ObjectStore {
   const key = JSON.stringify(spec);
   // Not destroyed when replaced: an open engine may still be using it.
   if (lastRemote?.key !== key) lastRemote = { key, store: spec.kind === 's3' ? createS3Store(spec.config, spec.credentials) : createOAuthStore(spec.config, token(spec.config)) };

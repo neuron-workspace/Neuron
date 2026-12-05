@@ -19,7 +19,7 @@ const alarm = (message: string): never => { throw new SyncError('alarm', message
 
 export async function readManifest(store: ObjectStore, expected?: string): Promise<string> {
   const bytes = await store.get('neuron-sync.json', 512);
-  if (!bytes) throw new SyncError('workspace', 'Sync folder has no neuron-sync.json');
+  if (!bytes) throw new SyncError('workspace', (await store.missingManifest?.()) ?? 'Sync folder has no neuron-sync.json');
   let manifest;
   try { manifest = manifestSchema.parse(JSON.parse(decodeUtf8(bytes))); }
   catch { throw new SyncError('workspace', 'Invalid neuron-sync.json; sync stopped'); }
