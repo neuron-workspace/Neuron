@@ -2,7 +2,7 @@
 
 **Status: Draft. Frozen at the end of Phase 1, before any user data is written (D39, Phase 1 gate).**
 After the freeze, any change to a byte below needs a new version number. It also needs new
-vectors under `tools/fixtures/sync-v1/` (or a new `sync-v2/`).
+vectors under `tools/unit/fixtures/sync-v1/` (or a new `sync-v2/`).
 
 Implementation: `src/main/sync/` (`sodium.ts`, `codec.ts`, `keys.ts`, `format.ts`, `chunker.ts`).
 Tests: `tools/sync-crypto.test.mjs`, `tools/sync-chunker.test.mjs` (`npm run test:sync`).
@@ -304,7 +304,7 @@ The test reports these near-cut cases and asserts (a) for them, but not the ≤ 
 
 ## 11. Test vectors
 
-`tools/fixtures/sync-v1/` holds JSON with hex:
+`tools/unit/fixtures/sync-v1/` holds JSON with hex:
 
 | File | Contents |
 | --- | --- |

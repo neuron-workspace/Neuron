@@ -1,4 +1,4 @@
-import type { SearchHit } from './search';
+import type { SearchHit } from '../features/search/search';
 
 interface NoteData {
   path: string;

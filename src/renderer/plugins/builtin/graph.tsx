@@ -1,6 +1,6 @@
 import { Share2 } from 'lucide-react';
 import type { PluginModule } from '../types';
-import GraphCanvas from '../../components/GraphCanvas';
+import GraphCanvas from '../../features/graph/GraphCanvas';
 
 const graph: PluginModule = {
   manifest: {

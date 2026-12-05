@@ -217,7 +217,7 @@ export function derivePassphraseKey(passphrase: string, salt: Uint8Array): Uint8
 /**
  * Test-only: the same functions with injected randomness, for known-answer
  * vectors. Nothing under src/ outside src/main/sync may reference this
- * (tools/sync-crypto.test.mjs checks).
+ * (tools/unit/sync-crypto.test.mjs checks).
  */
 export const keysTestSeams = {
   deviceKeysFromSeeds,

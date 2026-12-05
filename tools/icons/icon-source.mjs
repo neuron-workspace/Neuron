@@ -2,7 +2,7 @@
 //
 //   node tools/icons/icon-source.mjs        writes build/icon.svg
 //
-// Exported rather than only run, because tools/store-logos.mjs needs the same
+// Exported rather than only run, because tools/release/store-logos.mjs needs the same
 // mark and used to carry its own copy of the polygons -- on a blue gradient, so
 // the Store listing showed a different icon from the application.
 import { readFileSync, writeFileSync } from 'node:fs';

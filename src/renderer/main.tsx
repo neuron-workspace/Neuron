@@ -1,7 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import WorkspaceApp from './App';
-import SettingsApp from './SettingsApp';
+import WorkspaceApp from './shell/App';
+import SettingsApp from './features/settings/SettingsApp';
 // Tailwind's font-mono and the terminal both ask for JetBrains Mono, which was
 // never shipped: each machine fell back to its own monospace, with its own
 // character width -- and a terminal sized for one width wraps wrongly in another.

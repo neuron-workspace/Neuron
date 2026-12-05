@@ -8,7 +8,7 @@
 // written. Keys main alone writes are refused outright.
 //
 // Pure: no Electron, no file system, so the table is unit-tested on its own
-// (tools/settings-schema.test.mjs).
+// (tools/unit/settings-schema.test.mjs).
 
 export type SettingsVerdict = { ok: true } | { ok: false; error: string };
 

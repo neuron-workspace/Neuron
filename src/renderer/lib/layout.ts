@@ -1,7 +1,7 @@
 // Workbench layout state: which shell regions are visible and where each panel
 // lives. Persisted via the settings bridge (never localStorage) under the
 // 'layout' key.
-import type { WorkspacePanels } from '../surfaces/layout';
+import type { WorkspacePanels } from '../shell/layout';
 
 export type Dock = 'left' | 'right' | 'bottom';
 export const DOCKS: Dock[] = ['left', 'right', 'bottom'];

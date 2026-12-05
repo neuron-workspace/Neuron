@@ -421,7 +421,7 @@ body.platform-darwin .status-bar {
 
 /* One shape for every kind; only the colour changes. Mixed in srgb over the
    card so every preset gets its tint from its own tokens. The percentages are
-   read back by tools/theme-tokens.test.mjs, which checks the contrast. */
+   read back by tools/unit/theme-tokens.test.mjs, which checks the contrast. */
 .mdx-badge,
 .callout {
   --callout-color: var(--info);
@@ -612,7 +612,7 @@ html[data-theme='light'] .neuron-logo {
   .vw-content .vw-db tbody tr, .vw-content .vw-icon-btn, .vw-content .vw-newrow { transition: none; }
 }
 
-/* Markdown inside canvas text cards (renderer: src/renderer/canvas/markdown.tsx).
+/* Markdown inside canvas text cards (renderer: src/renderer/features/canvas/markdown.tsx).
    Sizes are em-based so a card's neuron.style fontSize scales everything. */
 .cnv-md-h1 { font-size: 1.3em; font-weight: 600; line-height: 1.3; margin-bottom: 0.25rem; }
 .cnv-md-h2 { font-size: 1.15em; font-weight: 600; line-height: 1.3; margin-bottom: 0.2rem; }

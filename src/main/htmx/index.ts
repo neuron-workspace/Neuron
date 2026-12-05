@@ -46,7 +46,7 @@ export function revokeAllViewSessions(): void {
 
 function htmxJsPath(): string {
   // Dev: resolve from node_modules. Packaged: copied next to the compiled main
-  // bundle by tools/copy-htmx.mjs during build.
+  // bundle by tools/scripts/copy-htmx.mjs during build.
   const bundled = path.join(__dirname, 'htmx.min.js');
   if (fs.existsSync(bundled)) return bundled;
   return require.resolve('htmx.org/dist/htmx.min.js');
@@ -226,7 +226,7 @@ export function initHtmxViews(deps: Deps): void {
   ipcMain.handle('htmx-views:approve', (_event, relativePath: string, contentHash: string) => {
     const root = deps.getRepoRoot(_event);
     if (!root) return { success: false, error: 'No workspace is open.' };
-    // Inline, not CONTENT_HASH: tools/main-guards.test.mjs runs this handler on its own.
+    // Inline, not CONTENT_HASH: tools/unit/main-guards.test.mjs runs this handler on its own.
     if (typeof contentHash !== 'string' || !/^[0-9a-f]{64}$/.test(contentHash)) return { success: false, error: 'Invalid content hash.' };
     const resolved = resolveInWorkspace(root, relativePath);
     if (!resolved || !isViewPath(resolved.rel)) return { success: false, error: 'Invalid path.' };

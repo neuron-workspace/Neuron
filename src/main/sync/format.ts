@@ -641,7 +641,7 @@ export const openPassphraseEnvelope = (bytes: Uint8Array, context: EnvelopeConte
 /**
  * Test-only: injected randomness (known-answer vectors) and a cheap KDF for the
  * passphrase-envelope fuzz. Nothing under src/ outside src/main/sync may
- * reference this (tools/sync-crypto.test.mjs checks).
+ * reference this (tools/unit/sync-crypto.test.mjs checks).
  */
 export const formatTestSeams = {
   encodeCheckpointWith,

@@ -28,7 +28,7 @@ A repository is an ordinary folder. Neuron scans `.md`, `.mdx`, `.html`, `.db`, 
 
 ## HTMX view server
 
-`src/main/htmx/` implements the local view server: loopback-only, ephemeral port, per-view session tokens, capability manifests with default-deny permissions, and glob path policies. The server module is Electron-free and covered by `tools/htmx-views.test.mjs`.
+`src/main/htmx/` implements the local view server: loopback-only, ephemeral port, per-view session tokens, capability manifests with default-deny permissions, and glob path policies. The server module is Electron-free and covered by `tools/unit/htmx-views.test.mjs`.
 
 ## Terminal and automations
 

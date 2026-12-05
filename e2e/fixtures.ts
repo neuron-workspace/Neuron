@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 // Plain JS so the screenshot script can share it. e2e/ is outside both
 // tsconfigs, so there is nothing to type here.
 // @ts-expect-error -- untyped .mjs helper, covered by tools/procs.test.mjs
-import { shutdown, sweepStrandedApps } from '../tools/procs.mjs';
+import { shutdown, sweepStrandedApps } from '../tools/scripts/procs.mjs';
 
 const repoRoot = resolve(__dirname, '..');
 

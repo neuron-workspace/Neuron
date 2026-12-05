@@ -2,7 +2,7 @@
  * Which shell a terminal starts, and with what arguments.
  *
  * Pure: the platform, the environment and a PATH lookup are passed in, so
- * tools/terminal-shell.test.mjs can check every platform from any machine
+ * tools/unit/terminal-shell.test.mjs can check every platform from any machine
  * without Electron or node-pty.
  *
  * Windows: PowerShell, not cmd. Notes are written once and opened on whatever

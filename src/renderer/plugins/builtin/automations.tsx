@@ -1,6 +1,6 @@
 import { Zap } from 'lucide-react';
 import type { PluginModule } from '../types';
-import Automations from '../../components/Automations';
+import Automations from '../../shell/Automations';
 
 const automations: PluginModule = {
   manifest: {

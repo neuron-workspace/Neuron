@@ -1,6 +1,6 @@
 import { TerminalSquare } from 'lucide-react';
 import type { PluginModule } from '../types';
-import TerminalPanel from '../../components/TerminalPanel';
+import TerminalPanel from '../../features/terminal/TerminalPanel';
 
 const terminal: PluginModule = {
   manifest: {
