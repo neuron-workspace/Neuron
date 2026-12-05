@@ -639,6 +639,7 @@ try {
 } finally {
   await fake?.close();
   for (const server of servers) await server.close();
-  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  // Best effort: a scanner can hold a file for a moment on Windows, and that must not fail the run.
+  try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* left in a gitignored folder */ }
 }
 process.stdout.write(`Sync engine (${STORE} store): ${tests} tests${skipped ? `, ${skipped} model-only skipped` : ''}; ${((performance.now() - start) / 1000).toFixed(2)} s\n`);

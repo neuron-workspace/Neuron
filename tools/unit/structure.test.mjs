@@ -96,7 +96,8 @@ const actual = {
   unusedUiFiles: unusedUi.length,
   unreferencedSourceFiles: unreferenced.length,
   filesOver600Lines: largeFiles.length,
-  toolsEntries: readdirSync('tools').length,
+  // Dot-folders are gitignored scratch left by an interrupted test run.
+  toolsEntries: readdirSync('tools').filter(name => !name.startsWith('.sync-')).length,
   mainEntries: readdirSync('src/main').length,
   rendererLibEntries: readdirSync('src/renderer/lib').length,
   maxCommentBlock,
