@@ -13,7 +13,11 @@ import { X509Certificate } from 'node:crypto';
 import { loadSync, root } from './sync-test-helpers.mjs';
 import { startFakeS3 } from './helpers/fake-s3.mjs';
 
-const s = await loadSync('sync-s3');
+const s = { ...(await loadSync('sync-s3')) };
+// Keep-alive sockets still open at exit can abort Node on Windows (0xC0000409): destroy every store.
+const stores = [];
+const createS3Store = s.createS3Store;
+s.createS3Store = (...args) => { const made = createS3Store(...args); stores.push(made); return made; };
 const enc = new TextEncoder();
 const text = (b) => b === null ? null : new TextDecoder().decode(b);
 const tmp = fs.mkdtempSync(path.join(root, 'tools', '.sync-s3-'));
@@ -287,6 +291,7 @@ try {
 
   console.log(`sync-s3: ${passed} checks passed`);
 } finally {
+  for (const made of stores) made.destroy();
   await fake.close();
   fs.rmSync(tmp, { recursive: true, force: true });
 }
