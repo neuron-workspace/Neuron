@@ -1,17 +1,8 @@
-// Workspace templates.
-//
-// A template is a folder that gets copied into wherever the user chooses. That
-// is the whole model: adding one means dropping a directory into `examples/`,
-// with no code change and no registry to keep in step. `examples` is already
-// copied into the packaged app as extraResources, so a new template ships with
-// the next build automatically.
-//
-// A template may describe itself in `template.json`:
-//
+// Workspace templates: a folder copied wherever the user chooses. Adding one is
+// dropping a directory into `examples/` (already packaged as extraResources),
+// with no code change or registry. It may describe itself in `template.json`:
 //   { "name": "Research vault", "description": "Sources, notes and a reading log" }
-//
-// Without one it is still a valid template; the folder name is used instead.
-// The point is that a template is data, not a code path.
+// Without one the folder name is used. A template is data, not a code path.
 import * as fs from 'fs';
 import * as path from 'path';
 

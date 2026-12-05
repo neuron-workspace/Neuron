@@ -4,13 +4,10 @@ import { Eye, EyeOff, GripVertical } from 'lucide-react';
 import { dragWidths, MIN_COLUMN, roundWidths } from '../database/columns';
 
 /**
- * Layout primitives for MDX notes.
- *
- * Every value is looked up in a table rather than passed through to a class
- * string. A note is untrusted content — it arrives by sync, by template, by
- * paste — so letting `class="..."` reach the DOM would hand any note author
- * arbitrary CSS over the app chrome, which is UI spoofing with extra steps.
- * An unknown value falls back to the default instead of appearing in markup.
+ * Layout primitives for MDX notes. Every value is looked up in a table, never
+ * passed into a class string: notes are untrusted (sync, template, paste), and
+ * a `class="..."` reaching the DOM would give authors arbitrary CSS over the app
+ * chrome (UI spoofing). An unknown value falls back to the default.
  */
 
 const GAP = {
@@ -147,19 +144,12 @@ export function Stat({ label, value, tone, message, busy }: { label?: ReactNode;
 }
 
 /**
- * A question you answer before you are shown the answer.
- *
+ * A question you answer before you are shown the answer:
  * `<Flashcard front="What does a canonical URL declare?">The URL a page should
  * be indexed under.</Flashcard>`
- *
- * The prompt is an attribute and the answer is the children, which is the right
- * asymmetry rather than an arbitrary one: a prompt is a short line, an answer
- * wants lists, code and emphasis, and only children go back through the
- * Markdown parser.
- *
- * The answer is not in the DOM until it is asked for. Rendering it hidden would
- * put it one "find in page" away, and a flashcard whose answer can be read
- * without revealing it is a paragraph with extra steps.
+ * The prompt is an attribute, the answer the children (only children go back
+ * through the Markdown parser). The answer stays out of the DOM until asked for:
+ * hidden would be one "find in page" away.
  */
 export function Flashcard({ children, front, frontNode }: { children?: ReactNode; front?: string; frontNode?: ReactNode }) {
   const [revealed, setRevealed] = useState(false);
@@ -190,12 +180,9 @@ export function Flashcard({ children, front, frontNode }: { children?: ReactNode
 
 /**
  * Side-by-side columns, `<Columns><Column width="40%">…</Column>…</Columns>`.
- *
- * The gaps are elements of their own rather than CSS gap, so in Live each one
- * can be the handle that drags the widths. Widths are flex-grow shares, so the
- * gaps never push the total past the row. Under 640px of content width the
- * columns stack (a container query, because a note's width is not the
- * window's).
+ * The gaps are elements, not CSS gap, so in Live each can be a drag handle.
+ * Widths are flex-grow shares, so gaps never overflow the row. Under 640px of
+ * content width the columns stack (a container query: the note is not the window).
  */
 export function Columns({ widths, children, onResize, onMove }: {
   widths: number[]; children: ReactNode[]; onResize?: (widths: number[]) => void; onMove?: (from: number, to: number) => void;

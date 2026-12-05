@@ -70,6 +70,23 @@ const lines = file => {
   const text = readFileSync(file, 'utf8');
   return text ? text.split(/\r?\n/).length - Number(text.endsWith('\n')) : 0;
 };
+// Longest run of comment lines (a // run or one /* */ block), sync excluded.
+const commentBlock = file => {
+  const rows = readFileSync(file, 'utf8').split(/\r?\n/).map(row => row.trim());
+  let longest = 0;
+  for (let i = 0; i < rows.length;) {
+    let j = i;
+    if (rows[i].startsWith('//')) while (j < rows.length && rows[j].startsWith('//')) j++;
+    else if (rows[i].startsWith('/*')) { while (j < rows.length && !rows[j].includes('*/')) j++; j++; }
+    else { i++; continue; }
+    longest = Math.max(longest, j - i);
+    i = j;
+  }
+  return longest;
+};
+const maxCommentBlock = Math.max(...[...source, ...walk('tools'), ...walk('e2e')]
+  .filter(file => /\.[cm]?[jt]sx?$/.test(file) && !file.startsWith(path.join('src', 'main', 'sync') + path.sep))
+  .map(commentBlock));
 const unusedUi = uiFiles.filter(file => !referenced.has(file));
 const largeFiles = [...source, ...walk('tools').filter(file => /\.[cm]?[jt]sx?$/.test(file))].filter(file => lines(file) > 600);
 const actual = {
@@ -82,6 +99,7 @@ const actual = {
   toolsEntries: readdirSync('tools').length,
   mainEntries: readdirSync('src/main').length,
   rendererLibEntries: readdirSync('src/renderer/lib').length,
+  maxCommentBlock,
 };
 const budget = JSON.parse(readFileSync('tools/scripts/structure-budget.json', 'utf8'));
 console.log('Unused UI files:', unusedUi.join(', ') || 'none');

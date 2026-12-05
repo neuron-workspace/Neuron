@@ -1,11 +1,10 @@
 /**
  * The task box at the start of a list item: indentation, any blockquote
- * markers (`>`, repeated, spaced or not), a bullet (`-`, `*`, `+`) or a number
- * (`1.`, `1)`), whitespace, then `[ ]`, `[x]` or `[X]` -- a non-breaking space
- * counts as the empty box, as Markdown editors write it -- and whitespace or
- * the end of the line after it. The marker may be left out (`[ ] text`): the
- * preview draws that as a task too, so its checkbox must work. Anything else
- * on the line, earlier or later, is text and is never changed.
+ * markers, a bullet (`-`, `*`, `+`) or number (`1.`, `1)`), whitespace, then
+ * `[ ]`, `[x]` or `[X]` (a non-breaking space counts as empty, as editors write
+ * it) and whitespace or end of line. The marker may be left out (`[ ] text`):
+ * the preview draws that as a task, so its checkbox must work. Anything else on
+ * the line is text and never changed.
  */
 const TASK = /^([ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?\[)([  xX])(\](?=\s|$))/;
 

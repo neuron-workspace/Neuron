@@ -1,24 +1,10 @@
 /**
- * Resolving `[[Note name]]` to a file in the workspace, the way Obsidian does.
- *
- * One resolver for every place a link is read: the reading view and the live
- * editor (the pill, missing or not, and what a click opens), the graph's edges
- * and so the local graph's backlinks, the `[[` autocomplete, and the rewrites
- * that keep links pointing where they did after a rename or a new duplicate.
- * Two copies of a matching rule drift, which is how this repository once
- * shipped a package with placeholder Store identity in it.
- *
- * The rules (`examples/demo-repo/guides/wikilinks-and-tags.mdx`):
- * - `[[Name]]`, with or without the extension, matches every file of that name.
- *   With several, a file in the linking note's own folder wins; otherwise the
- *   one with the fewest folders from the workspace root; otherwise the first
- *   by path. A file's name always beats another note's `aliases:`, which follow
- *   the same tie rules.
- * - `[[Folder/Name]]` is a path link: it matches that path from the root, or a
- *   file whose path ends in it, and never falls back to the bare name.
- *   `[[/Name]]` is a path from the root and nothing else.
- * - Matching is case-insensitive: a link that fails on capitalisation reads as
- *   a broken feature rather than a typo.
+ * Resolving `[[Note name]]` to a file, the way Obsidian does; one resolver for
+ * every reader (copies drift). Case-insensitive; rules in
+ * `examples/demo-repo/guides/wikilinks-and-tags.mdx`. `[[Name]]` matches every
+ * file of that name (ties: the linking note's folder, fewest folders from the
+ * root, then first by path; a file name beats an alias). `[[Folder/Name]]`
+ * matches that path or a suffix, never the bare name; `[[/Name]]` is root-only.
  */
 
 export interface WikiIndex {

@@ -85,26 +85,12 @@ export const RENAME_ATTEMPTS = 6;
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
- * Write `content` to `fullPath` through `tmp`.
- *
- * Atomic: a crash mid-write never leaves a half-written note or database. On
- * Windows a rename over a file another process holds open (the file watcher,
- * an indexer, antivirus) fails with EPERM/EBUSY/EACCES for a few milliseconds,
- * so it is retried with an awaited timer -- the old Atomics.wait froze the
- * whole main process, which is also the browser's UI thread, for up to 225 ms.
- * Still held after that, the file is written in place rather than the edit
- * lost -- unless noInPlaceFallback is set (sync): then the save fails, the temp
- * file is removed and the old file is left as it was.
- *
- * Durable: the temp file is fsynced before the rename and, on POSIX, its folder
- * after it (best effort: EINVAL/EPERM, where a folder cannot be synced, are
- * ignored). Cleanup never follows a swapped path.
- *
- * Checked: `beforeReplace` (notes:write's outside-change check) runs after the
- * temp file is written and synced, just before each rename attempt. What it
- * cannot see is a change landing in the instant between it and the rename
- * itself, which takes names, not handles (the same residual window as
- * safe-fs.ts).
+ * Write `content` to `fullPath` through `tmp`, atomically. On Windows a rename
+ * over a file another process holds fails briefly (EPERM/EBUSY/EACCES), so it
+ * is retried with an awaited timer (Atomics.wait froze the main process); still
+ * held, it is written in place unless noInPlaceFallback (sync) fails the save.
+ * Durable: temp fsynced before the rename, its folder after (POSIX).
+ * `beforeReplace` runs before each rename; its residual window is in safe-fs.ts.
  */
 export async function writeAtomically(fullPath: string, content: string | Buffer, tmp: string, options: SaveOptions | SaveFs = {}, delay: (ms: number) => Promise<void> = wait): Promise<void> {
   const config = 'open' in options ? { io: options } : options;

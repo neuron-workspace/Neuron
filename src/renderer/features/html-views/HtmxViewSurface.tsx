@@ -54,15 +54,11 @@ export function HtmxViewSurface({ path, colorScheme }: SurfaceProps) {
   // disk does not bring it back by itself.
   const declinedRef = useRef(false);
 
-  // Every open() call takes a ticket. Only the newest may publish its result.
-  //
-  // Without this, StrictMode's double mount produced a dead view on the first
-  // open of every dashboard. Mount 1 starts open() and creates session A;
-  // cleanup runs before that await resolves, so sessionRef is still null and it
-  // closes nothing; mount 2 opens again and the main process revokes A because
-  // a session already existed for this path (htmx/index.ts). Whichever promise
-  // resolved last won, and if that was the first one the webview loaded A's URL
-  // after A had been revoked -- "This view session is no longer valid."
+  // Every open() call takes a ticket; only the newest may publish its result.
+  // StrictMode's double mount otherwise gave a dead view: mount 1 creates
+  // session A and cleanup closes nothing (sessionRef still null), mount 2's
+  // open makes main revoke A (htmx/index.ts), and if mount 1's promise resolved
+  // last the webview loaded A's URL: "This view session is no longer valid."
   const openTicket = useRef(0);
   const openedAt = useRef(0);
 
@@ -109,15 +105,12 @@ export function HtmxViewSurface({ path, colorScheme }: SurfaceProps) {
     const legacyManifest = path.replace(/\.html$/i, '.neuron.json');
     return window.electronAPI.onNotesChanged((_event, changed) => {
       if (declinedRef.current) return;
-      // Opening a view scaffolds any missing .neuron files, and the watcher
-      // reports them a moment later. Reloading for that would tear down the view
-      // that has just started, in every workspace that lacks those files.
-      // The native watcher can report a new file as 'change', so any kind counts.
-      // Only the paths the scaffold writes (htmx/index.ts SCAFFOLD): an edit to
-      // any other fragment or stylesheet right after opening still asks again.
-      // (The scaffold runs before the content hash is taken, so its files are
-      // already part of the version the prompt shows, and the view server
-      // serves only trusted bytes whatever this skips.)
+      // Opening a view scaffolds missing .neuron files and the watcher reports
+      // them later; reloading for that would tear down the view just started.
+      // Any event kind counts (a native watcher may report a new file as
+      // 'change'), but only the scaffold's paths (htmx/index.ts SCAFFOLD): other
+      // edits right after opening still ask again. The scaffold runs before the
+      // content hash, and the server serves only trusted bytes whatever this skips.
       const scaffolded = SCAFFOLD_PATHS.has(changed) && Date.now() - openedAt.current < 3000;
       if (scaffolded) return;
       // Not variables.json: views write variables through the API and a reload

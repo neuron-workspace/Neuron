@@ -18,15 +18,10 @@ const TOP = 44;
 const report = (type: string, event: React.PointerEvent) => window.dispatchEvent(new CustomEvent(type, { detail: { x: event.clientX, y: event.clientY } }));
 
 /**
- * A square map of the whole workspace, floating over the editor.
- *
- * Not a dock: a full-height sidebar spends a column of screen on a graph that is
- * mostly whitespace, and the graph's value is peripheral — you glance at where
- * you are, you do not read it.
- *
- * No title bar either. A 248px square labelled "Graph" spends a tenth of its own
- * area saying what you are plainly looking at, so the controls float over the
- * canvas and the whole square is graph.
+ * A square map of the whole workspace, floating over the editor. Not a dock (a
+ * full-height column for a mostly-whitespace graph you only glance at), and no
+ * title bar: a label would spend a tenth of the 248px square, so the controls
+ * float over the canvas.
  */
 export default function FloatingGraph({ notesData, selectedNote, onSelectNote, onClose }: FloatingGraphProps) {
   // null means "parked bottom-right" of the editor, out of the way of the tab

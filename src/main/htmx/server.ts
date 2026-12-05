@@ -204,11 +204,9 @@ function noteTags(content: string): string[] {
 /**
  * A standalone error page for the document route.
  *
- * These are served before any session exists, so they cannot link the themed
- * neuron.css and cannot know the workspace theme. A bare <p> inherits the
- * platform default and renders near-black on the dark app shell -- technically
- * present, practically invisible, which is how a plain error reads as a blank
- * pane. So the page carries its own minimal styling and follows the OS scheme.
+ * Served before any session exists, so it cannot link the themed neuron.css. A
+ * bare <p> renders near-black on the dark app shell (a blank-looking pane), so
+ * the page carries its own minimal styling and follows the OS scheme.
  */
 function errorDocument(message: string): string {
   return `<!doctype html>
@@ -644,20 +642,10 @@ export function createViewServer(sessions: SessionManager, htmxJsPath: string): 
   }
 
   /**
-   * GET /api/v1/db?path=<rel>&table=<name>
-   *
-   * A rendered table for a view. Without it a view can fetch a .db and get
-   * JSON, which is only useful to a document willing to script; this lets an
-   * htmx-only view show a database at all.
-   *
-   * Gated on workspace.files.read and the path policy -- no new capability. A
-   * .db is a file the view could already fetch, so a second gate over the same
-   * access would only let a manifest look more restricted than it is.
-   *
-   * This is a READER, not the model. src/shared/db.ts owns the format:
-   * version detection, read-only v1 migration, unknown-field preservation.
-   * Those are all write concerns and main never writes a .db. Keep it that way
-   * -- the moment this function needs to serialize, it is the wrong function.
+   * GET /api/v1/db?path=<rel>&table=<name>: a rendered table for an htmx-only
+   * view. Gated on workspace.files.read and the path policy (a .db is already
+   * fetchable). A READER, not the model: src/shared/db.ts owns the format and
+   * main never writes a .db; if this must serialize, it is the wrong function.
    */
   function apiDatabase(ctx: Ctx): void {
     if (!requireCap(ctx, 'workspace.files.read')) return;

@@ -1,9 +1,8 @@
 // Run: node tools/unit/settings-window.test.mjs
-// P0-8: the Settings window is where the recovery key and pairing codes will be
-// shown, so no plugin may run there (plugins in the renderer can read the DOM,
-// risk R3). This pins today's behaviour: the Settings window hosts the plugin
-// provider with no workspace, and with no workspace no plugin is activated --
-// not by default, not by a settings change, not by switching one on.
+// P0-8: the Settings window will show the recovery key and pairing codes, so no
+// plugin may run there (plugins can read the DOM, risk R3). Pinned: it hosts the
+// plugin provider with no workspace, and none activates (not by default, a
+// settings change, or switching one on).
 //
 // The real PluginProvider (src/renderer/plugins/host.tsx) is rendered with
 // react-dom on a linkedom document, with spy plugins that count activations.

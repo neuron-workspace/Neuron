@@ -173,14 +173,11 @@ export function registerNotesIpc(): void {
           await handle.close();
         }
       }
-      // Read whole, so never past NOTE_READ_LIMIT: a 500 MB CSV read into a
-      // string would exhaust the main process. The size is checked first and the
-      // file is not opened at all past it.
-      // One handle for the size check and the read, so both see the same file.
-      // Async: opening a workspace reads every note at once, and synchronous
-      // reads hold the main thread -- which in Electron is also the browser's UI
-      // thread -- for the whole batch. Opening 5,000 freshly written notes on
-      // Windows: explorer after 33 s with sync reads, 7-8 s with these.
+      // Read whole, so never past NOTE_READ_LIMIT (a 500 MB CSV would exhaust
+      // main): size is checked first and the file is not opened past it, with one
+      // handle so both see the same file. Async: a workspace open reads every note
+      // at once and sync reads hold the UI thread (5,000 notes on Windows: 33 s
+      // sync, 7-8 s async).
       const note = await openSafe(resolved.repo, resolved.fullPath);
       try {
         if ((await note.stat()).size > NOTE_READ_LIMIT) return TOO_LARGE_TO_OPEN;

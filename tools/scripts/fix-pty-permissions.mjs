@@ -1,17 +1,8 @@
-// node-pty ships a helper binary that npm extracts without its executable bit.
-//
-// On macOS and Linux, node-pty forks a shell through `spawn-helper` rather than
-// calling posix_spawn directly. npm does not reliably preserve the mode bit when
-// it unpacks the prebuilds, so the file lands as 0644 and every pty spawn fails
-// with a bare "posix_spawnp failed" -- no path, no permission hint.
-//
-// The consequence is not limited to a development machine. electron-builder
-// copies these files into the bundle with the modes they have on disk, so an
-// install that produced a 0644 helper produces a shipped application whose
-// terminal cannot start a shell at all, on every machine it is installed on.
-//
-// Found by the cross-platform CI matrix: the terminal rendered an empty pane on
-// macOS and reported nothing, because the spawn failure had nowhere to surface.
+// node-pty's `spawn-helper` (macOS/Linux) is extracted by npm without its
+// executable bit (0644), so every pty spawn fails with a bare "posix_spawnp
+// failed". It also ships that way: electron-builder copies modes as they are on
+// disk, so the packaged terminal could not start a shell. Found by the CI matrix
+// (empty terminal pane on macOS, nothing reported).
 import { chmodSync, existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 

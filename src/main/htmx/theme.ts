@@ -1,15 +1,8 @@
-// The stylesheet served to every HTMX view as `neuron.css`. It is a small,
-// shadcn-inspired component library: a token system (light/dark), semantic
-// element defaults (a bare <section> is a card, <button> a button, <input>/
-// <table> styled), and explicit component classes — cards (.card/.card-header/
-// .card-title/.card-content/.card-footer), buttons (.btn + variants/sizes),
-// .badge, .input, .label, .separator, .grid, .metric. The legacy `.neuron-*`
-// classes are kept as aliases so server-rendered fragments keep working.
-//
-// Every selector is scoped under `.neuron-view` for predictable specificity:
-// component classes reliably override the bare-element defaults.
-//
-// Embedded as a string so the packaged app needs no extra asset plumbing.
+// The stylesheet served to every HTMX view as `neuron.css`: a small
+// shadcn-inspired library (light/dark tokens, bare-element defaults such as a
+// <section> card, and component classes like .card, .btn, .badge, .grid). Legacy
+// `.neuron-*` classes stay as aliases. Selectors are scoped under `.neuron-view`
+// so component classes override element defaults. Embedded as a string (no asset plumbing).
 
 export const NEURON_VIEW_CSS = `
 :root { color-scheme: light dark; }

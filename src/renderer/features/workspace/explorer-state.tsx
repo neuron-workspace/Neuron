@@ -2,20 +2,10 @@ import * as React from 'react';
 import type { RecentEntry } from './workspace-explorer';
 
 /**
- * The explorer's state, shared by the two places an editor area can be empty.
- *
- * There are two: the plain shell, where a note fills the pane, and the layout
- * shell, where a note fills an `editor` panel among others. Both had their own
- * blank state, and the explorer has to replace both -- a workspace with a
- * .neuron/layout.json is not a workspace that should keep the old empty text.
- *
- * A context rather than props threaded through the panel registry, because
- * panels are looked up by name and given a fixed PanelContext; widening that
- * for one panel would make every panel carry explorer state it has no use for.
- *
- * Two consumers, one state: navigating in one and returning through the other
- * lands in the same folder, and there is one Recent list rather than two that
- * drift.
+ * The explorer's state, shared by the two places an editor area can be empty:
+ * the plain shell and an `editor` panel in the layout shell. A context, not
+ * props: panels get a fixed PanelContext and widening it would burden every
+ * panel. One state means the same folder and one Recent list in both.
  */
 export interface ExplorerState {
   /**

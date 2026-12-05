@@ -1,12 +1,8 @@
 // One mark, in one place, and nothing quietly holding a second copy.
 //
-// The mark used to be written out three times: by hand in build/icon.svg, as
-// Python constants in tools/release/appx-assets.py, and as inline SVG in
-// tools/release/store-logos.mjs. The third had drifted onto a blue gradient, so the
-// Microsoft Store listing showed a different icon from the application -- for
-// however long it took someone to look at both at once. Nothing failed.
-//
-// These checks are what would have failed.
+// The mark was written out three times (build/icon.svg, appx-assets.py,
+// store-logos.mjs); the third drifted onto a blue gradient, so the Store icon
+// differed from the application's and nothing failed. These checks would have.
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';

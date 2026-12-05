@@ -18,34 +18,12 @@ export const TOOL_FIELD_BASE = 'field !min-h-0 !h-8 shrink-0 text-[12px]';
 export const TOOL_FIELD = `${TOOL_FIELD_BASE} !w-auto px-2`;
 
 /**
- * Writes one workspace file and recognises its own writes when they come back.
- *
- * The watcher can report a write before the write call returns, and a reload
- * from disk must never replace what is being saved with older content. So a
- * write in flight, or one that failed, holds off reloads, and text equal to
- * what was last written or is being written is never adopted as a change.
- *
- * With `askOnConflict` (a surface that shows ExternalChangeBar), a different
- * outside version arriving while an edit is in flight or unsaved is not
- * dropped: `conflict` turns on, nothing is written until `keepMine` or
- * `takeDisk` is called, and the latter adopts the file on disk.
- *
- * With `save` (a surface showing a file an editor group shows), the file is the
- * app's shared document: `save` is its one save path, the app follows the disk
- * and asks about outside changes, and the surface learns of every change --
- * another group's edits included -- through its `content`. The writer then
- * neither watches the file nor asks; `ignores` only recognises the surface's
- * own text coming back as `content`.
- *
- * Saves with `askOnConflict` carry the version they were based on, and main
- * refuses one that would write over a change made outside Neuron while it was
- * on its way; that too turns `conflict` on.
- *
- * With `perFile` (tables embedded in a page), every user of the hook for one
- * file in this window shares one writer: one state, one conflict and one save
- * error, and an edit in one embed reaches the others at once through their
- * `onExternalChange` -- so two embeds of a file never take each other's saves
- * for an outside change.
+ * Writes one workspace file and recognises its own writes coming back (the
+ * watcher can report one before the call returns): a write in flight or failed
+ * holds off reloads. `askOnConflict`: an outside version during an unsaved
+ * edit (or a save main refuses) sets `conflict`; `keepMine`/`takeDisk` resolve.
+ * `save`: the app's shared document owns saving; the writer neither watches
+ * nor asks. `perFile`: embeds of one file share one writer.
  */
 export function useFileWriter(path: string, onExternalChange?: (text: string) => void, options: {
   askOnConflict?: boolean;

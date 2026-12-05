@@ -27,15 +27,10 @@ const serif = `file:///${fontsDir}/source-serif-4-400-3.woff2`;
 const sans = `file:///${fontsDir}/archivo-600-2.woff2`;
 
 /**
- * The same plate and mark as the application icon.
- *
- * These used to be their own thing: the asterisk was written out again below,
- * on a blue gradient, under the heading "the site's blue, the app's asterisk".
- * The result was a Store listing whose icon did not match the icon on the user's
- * taskbar -- and nothing anywhere that would fail when they disagreed.
- *
- * `wordmark` is off for the small tiles: at 150px the name is unreadable and the
- * Store prints it beside the tile anyway.
+ * The same plate and mark as the application icon (a separate copy let the
+ * Store icon differ from the taskbar's, with nothing to fail). `wordmark` is
+ * off for the small tiles: unreadable at 150px, and the Store prints the name
+ * beside the tile anyway.
  */
 function page({ width, height, mark, wordmark, tagline }) {
   return `<!doctype html><html><head><meta charset="utf-8" /><style>

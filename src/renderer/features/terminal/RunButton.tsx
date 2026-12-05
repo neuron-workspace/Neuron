@@ -4,27 +4,12 @@ import { runInTerminal, isRunnableCommand, HIDDEN_CHARS_REFUSAL } from './termin
 import { Button } from '../../components/ui/button';
 
 /**
- * A button in a note that runs one command in the workspace terminal.
- *
+ * A button in a note that runs one command in the workspace terminal:
  * `<Run label="Open in VS Code" cmd="code ." />`
- *
- * The command is always rendered next to the label, and that is the security
- * design, not decoration. A note is untrusted content -- workspaces are cloned,
- * synced and shared -- so a button whose label said "Open in VS Code" while it
- * quietly ran something else would be a phishing surface with a nice icon. The
- * label is the author's claim; the command is what actually happens, and the
- * reader sees both before deciding to click.
- *
- * Two more properties hold that up:
- *
- *  - One visible line only. A command containing a newline would run as
- *    several, with only the first visible; bidi overrides, zero-width and C1
- *    control characters make the pill read differently from what the shell
- *    gets. Those are refused, visibly ("hidden characters"), rather than
- *    trimmed into something that looks fine (isRunnableCommand).
- *  - It runs in the terminal panel, which is revealed by the click. Output,
- *    prompts and failures all land somewhere the user is already looking --
- *    nothing runs as a hidden child process.
+ * Security: notes are untrusted, so the command is always shown beside the
+ * label (a label alone is a phishing surface). One visible line only: newlines,
+ * bidi, zero-width and C1 characters are refused visibly (isRunnableCommand).
+ * It runs in the terminal panel the click reveals, never as a hidden process.
  */
 export function Run({ cmd, label, tone }: { cmd?: string; label?: string; tone?: string }) {
   const [ran, setRan] = useState(false);

@@ -16,14 +16,12 @@ import { useExplorer } from '../workspace/explorer-state';
 import { registerSurface, type SurfaceProps } from '../../shell/index';
 
 // ===========================================================================
-// .canvas files use the open JSON Canvas format (jsoncanvas.org — the same
-// one Obsidian uses). This surface is the rendering/interaction layer only;
-// parsing, serialization, geometry, fragments, and undo live in
-// src/renderer/canvas/ (see docs/plans/json-canvas-enhancements.md).
-// Persistence: every committed gesture serializes back to the file (atomic
-// write in main); the watcher folds external edits in live; our own write is
-// recognized by text equality and skipped. Unknown fields and unknown node
-// types are preserved verbatim — Neuron only edits what it understands.
+// .canvas files use the open JSON Canvas format (jsoncanvas.org, as Obsidian).
+// This is the rendering/interaction layer only; the rest lives in
+// src/renderer/canvas/ (docs/plans/json-canvas-enhancements.md). Every committed
+// gesture is written back atomically in main; the watcher folds external edits
+// in, skipping our own write by text equality. Unknown fields and node types
+// are preserved verbatim.
 // ===========================================================================
 
 const SNAP = 16;
@@ -319,15 +317,10 @@ export function CanvasSurface({ path, content, notesData, onSelectNote }: Surfac
   };
   const zoomFit = () => fitRect(boundsOf(d().nodes));
 
-  // Fit once, when a canvas is first opened.
-  //
-  // It used to start at pan (80,80) zoom 1, which is the top-left of an infinite
-  // plane -- so a board whose content sits anywhere else opened on empty space
-  // with cards sliced off at the edges, and "Zoom to fit" was something you had
-  // to know to press. Opening a board should show you the board.
-  //
-  // Keyed by path so switching canvases refits, and guarded so it never fights
-  // a user who has already panned this one.
+  // Fit once, when a canvas is first opened: pan (80,80) zoom 1 is the top-left
+  // of an infinite plane, so most boards opened on empty space. Keyed by path
+  // so switching canvases refits, and guarded so it never fights a user who
+  // has already panned this one.
   const fittedFor = useRef<string | null>(null);
   useEffect(() => {
     if (fittedFor.current === path) return;

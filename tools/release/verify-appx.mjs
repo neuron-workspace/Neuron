@@ -2,12 +2,9 @@
 //
 //   node tools/release/verify-appx.mjs [path/to/Neuron-x.y.z-win-x64.appx]
 //
-// Every field below has already been wrong once. The identity was still
-// REPLACE.WITH placeholders because two electron-builder configs had drifted,
-// and the display name was the product's name rather than the reserved one,
-// which Partner Center rejected with "uses a display name that you have not
-// reserved". Both were invisible until something else told us — a manifest
-// read takes a second and says so here instead.
+// Every field below has been wrong once: REPLACE.WITH placeholders (drifted
+// configs) and a display name that was not the reserved one (rejected by
+// Partner Center). A manifest read takes a second and says so here instead.
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';

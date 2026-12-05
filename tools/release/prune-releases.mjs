@@ -3,21 +3,17 @@
 //   node tools/release/prune-releases.mjs v0.4.4-beta.3        (deletes)
 //   node tools/release/prune-releases.mjs v0.4.4 --dry-run     (prints only)
 //
-// This used to be a shell loop inside release.yml, where nothing could test it.
-// It deletes published releases and their tags, so it is the last thing in this
-// repository that should be unverifiable -- and it was wrong: matching on
+// Formerly an untestable shell loop in release.yml, and wrong: matching on
 // "everything before the last dot" made `0.4.4-beta` its own series, so
 // shipping 0.4.4 left every 0.4.4-beta.N behind while reporting success.
 import { execFileSync } from 'node:child_process';
 
 /**
  * A tag's release series and its position within it.
- *
  *   v0.4.4-beta.2  ->  { series: '0.4.4', rank: 2 }     a prerelease
  *   v0.4.4         ->  { series: '0.4.4', rank: null }  the release itself
- *
- * `rank: null` means "final", which is why a finished release supersedes every
- * prerelease of the same version and no prerelease ever supersedes it.
+ * `rank: null` means "final": it supersedes every prerelease of its version and
+ * is never superseded by one.
  */
 export function parseTag(tag) {
   const version = String(tag).replace(/^v/, '');

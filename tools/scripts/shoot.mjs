@@ -2,14 +2,10 @@
 //
 //   npm run build && node tools/scripts/shoot.mjs
 //
-// Real, not mocked: it launches the actual main process against a throwaway
-// copy of the demo workspace, applies the light theme, opens a note, and
-// photographs the window. A hand-drawn approximation on a download page is a
-// promise the product then has to keep; a real capture keeps itself honest.
-//
-// An unpackaged Electron loads the Vite dev URL rather than the built files
-// (main.ts: `!app.isPackaged` means dev), so this starts the renderer server
-// itself. Skipping that produced a blank dark window and a confusing timeout.
+// Real, not mocked: launches the actual main process on a throwaway copy of the
+// demo workspace, applies the light theme, opens a note and photographs it.
+// An unpackaged Electron loads the Vite dev URL (main.ts: `!app.isPackaged`),
+// so this starts the renderer server itself; skipping it gave a blank window.
 import { _electron as electron } from '@playwright/test';
 import { cpSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { spawn } from 'node:child_process';

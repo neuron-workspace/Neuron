@@ -50,17 +50,11 @@ protocol.registerSchemesAsPrivileged([{
 let lastWorkspaceId: number | null = null;
 let handlingFatalError = false;
 
-// Before anything else, including the handlers below.
-//
-// Those catch what JavaScript can catch. They cannot catch a crash beneath it:
-// a Chromium CHECK() failure calls __debugbreak(), which terminates the process
-// with EXCEPTION_BREAKPOINT before any handler runs -- Windows shows its own
-// "a breakpoint has been reached" dialog and the log file stays empty. Crashpad
-// records those because it runs out-of-process and outlives the crash.
-//
-// Started here rather than in `ready` because a crash during startup is the one
-// most worth having, and Crashpad only sees what happens after it starts.
-// Nothing is uploaded; see ./crash-reporter.
+// Before anything else, including the handlers below: they cannot catch a crash
+// beneath JavaScript (a Chromium CHECK() ends the process with
+// EXCEPTION_BREAKPOINT), but out-of-process Crashpad records it. Started here
+// rather than in `ready` because Crashpad only sees what happens after it
+// starts and startup crashes matter most. Nothing is uploaded; see ./crash-reporter.
 const crashDumps = configureCrashReporter(app, crashReporter, app.getPath('logs'));
 
 process.on('uncaughtException', async (error) => {
@@ -402,12 +396,10 @@ initHtmxViews({
 });
 
 /**
- * Whether this build carries a real code signature.
- *
- * Only macOS is asked, and only because Squirrel.Mac refuses to install into an
- * app it cannot validate — an ad-hoc signature, which is what these builds have,
- * is not one. `CodeResources` exists for any signed bundle; a Developer ID adds
- * a provisioning profile, but its absence is not what decides this.
+ * Whether this build carries a real code signature. Only macOS is asked:
+ * Squirrel.Mac refuses to install into an app it cannot validate, and an
+ * ad-hoc signature (these builds) does not validate. `CodeResources` exists for
+ * any signed bundle; a missing provisioning profile does not decide this.
  */
 function hasCodeSignature(): boolean {
   if (process.platform !== 'darwin') return false;

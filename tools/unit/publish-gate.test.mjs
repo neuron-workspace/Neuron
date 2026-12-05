@@ -1,15 +1,10 @@
 // Whether a finished release build publishes to package managers.
 //
-// This gate decides, from a workflow_run event, whether WinGet, Chocolatey and
-// Homebrew hear about a release at all -- so every way it can wrongly say yes
-// puts a package in front of people who opted into nothing, and every way it
-// can wrongly say no is invisible.
-//
-// The second is not hypothetical. v0.4.5 shipped to GitHub while this workflow
-// had never run once: it was triggered `on: release: [published]`, and GitHub
-// suppresses workflow triggers from events a GITHUB_TOKEN caused. Nothing
-// failed and nothing logged. So the trigger is asserted here too, not just the
-// decision it feeds.
+// The gate decides, from a workflow_run event, whether WinGet, Chocolatey and
+// Homebrew hear about a release: a wrong yes reaches people who opted into
+// nothing, a wrong no is invisible. v0.4.5 hit the latter: `on: release:
+// [published]` never fires for events a GITHUB_TOKEN caused, silently. So the
+// trigger is asserted here too, not just the decision.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -181,16 +176,10 @@ const script = join(out, 'gate.sh');
 writeFileSync(script, step.run, 'utf-8');
 
 /**
- * A bash that can run a script living at a Windows path.
- *
- * On Windows `bash` on PATH is usually WSL's shim in WindowsApps, which has a
- * different filesystem view: it cannot execute C:\...\gate.sh, and cannot write
- * the $GITHUB_OUTPUT file beside it. So this test passed from Git Bash and from
- * CI, and failed from PowerShell -- the default Windows shell -- with nothing
- * more useful than "Command failed".
- *
- * Git ships a bash that does understand those paths, and this is a git
- * repository, so it is present by definition.
+ * A bash that can run a script at a Windows path. On Windows `bash` on PATH is
+ * usually WSL's shim, which cannot execute C:\...\gate.sh or write the
+ * $GITHUB_OUTPUT beside it ("Command failed" from PowerShell). Git's bash
+ * understands those paths and is present in any git repository.
  */
 function bashExe() {
   if (process.platform !== 'win32') return 'bash';

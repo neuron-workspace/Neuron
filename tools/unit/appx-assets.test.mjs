@@ -3,14 +3,9 @@
 //   node tools/unit/appx-assets.test.mjs                 checks build/appx
 //   node tools/unit/appx-assets.test.mjs path/to.appx    also checks the package
 //
-// 0.4.4-beta.3 was rejected under certification rule 10.1.1.11, "app must not
-// use default or placeholder images". electron-builder looks for a directory
-// named `appx` under buildResources and, finding none, silently substitutes its
-// own sample images -- so the package shipped the Electron atom on every tile
-// and nothing in the build said a word about it.
-//
-// The failure mode worth defending against is that silence. A missing directory
-// does not break the build; it changes what the build produces.
+// 0.4.4-beta.3 was rejected (certification rule 10.1.1.11, no placeholder
+// images): with no `appx` directory under buildResources, electron-builder
+// silently substitutes its own sample tiles. The silence is what this guards.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { inflateRawSync } from 'node:zlib';

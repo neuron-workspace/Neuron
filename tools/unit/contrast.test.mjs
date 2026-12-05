@@ -1,12 +1,9 @@
 // Runnable check for the theme presets' colour contrast.
 // Run: node tools/unit/contrast.test.mjs
 //
-// This exists because contrast is the defect a design review finds and a test
-// suite never does: nothing crashes, nothing looks obviously broken to whoever
-// picked the colour, and the text is simply hard to read for everyone else. An
-// Impeccable sweep found three of four presets shipping text below WCAG AA,
-// including Nord's danger colour at 2.46:1 -- error states hardest to read in
-// the theme where they matter most.
+// Contrast is the defect nothing else catches: nothing crashes, and the text is
+// merely hard to read. A design sweep found three of four presets below WCAG
+// AA, including Nord's danger colour at 2.46:1.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';

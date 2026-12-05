@@ -12,16 +12,10 @@ export interface JournalLimits {
   maxTotalBytes: number;
   maxFileBytes: number;
   /**
-   * Minimum gap between two overwrite pre-images of the same file.
-   *
-   * Neuron saves on every keystroke, so without this a single sentence produces
-   * dozens of near-identical entries, the retention budget is spent in minutes,
-   * and the history a user actually wants -- the state before this editing
-   * session -- is pruned away by the noise of the session itself. Coalescing
-   * keeps the OLDEST entry in the window, which is the one worth restoring.
-   *
-   * Deletes are never coalesced: a delete is the one operation whose pre-image
-   * has no second chance.
+   * Minimum gap between two overwrite pre-images of the same file. Saving on
+   * every keystroke would spend the retention budget in minutes and prune the
+   * state before the session; coalescing keeps the OLDEST entry in the window.
+   * Deletes are never coalesced: their pre-image has no second chance.
    */
   coalesceMs: number;
 }
@@ -102,17 +96,12 @@ export class WriteJournal {
   }
 
   /**
-   * `coalesce: false` records this pre-image even inside the coalescing
-   * window: a change Neuron makes on its own (links rewritten after a rename)
-   * has to be undoable by itself, not folded into the user's last edit.
-   *
-   * `required: true` (unattended writers, D42) reports `failed` instead of a
-   * skip marker when the pre-image cannot be kept -- store unwritable, file
-   * over the size cap or the whole budget -- so the caller can refuse to
-   * overwrite; it is never coalesced away. Typing keeps D19.4: a failure never
-   * blocks the write. `writer` (e.g. 'sync') tags the entry; tagged entries
-   * have their own budget (`writerLimits`) and are pruned apart from the
-   * user's own history, so a large pull never pushes that out.
+   * `coalesce: false` records the pre-image even inside the coalescing window,
+   * so a Neuron-made change (links rewritten) is undoable by itself.
+   * `required: true` (unattended writers, D42) reports `failed`, never a skip
+   * marker, when the pre-image cannot be kept, so the caller can refuse to
+   * overwrite; typing keeps D19.4 (never blocks the write). `writer` (e.g.
+   * 'sync') tags entries with their own budget (`writerLimits`), pruned apart.
    */
   capturePreImage(workspaceRoot: string, filePath: string, operation: JournalOperation, options: CaptureOptions = {}): CaptureResult {
     const target = this.existingWorkspaceFile(workspaceRoot, filePath);

@@ -2,13 +2,10 @@
 //
 //   node tools/release/release-manifests.mjs <tag> [--out dir]
 //
-// GitHub Releases stays the single source of artifacts. Every package manager
-// below points at the same URLs and the same checksums, so none of them can
-// drift from what was actually published, and none of them needs its own build.
-//
-// The functions are exported and pure so tools/unit/release-manifests.test.mjs can
-// cover the version and checksum handling without a network call — publishing a
-// wrong checksum to WinGet is not something you find out about quickly.
+// GitHub Releases is the single source of artifacts: every package manager
+// points at the same URLs and checksums, so none can drift or needs its own
+// build. Functions are exported and pure so release-manifests.test.mjs covers
+// version and checksum handling offline (a wrong WinGet checksum is slow to find).
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';

@@ -1,14 +1,9 @@
 /**
- * A one-way channel from anywhere in the renderer to the terminal panel.
+ * A one-way channel from anywhere in the renderer to the terminal panel (which
+ * alone holds its pty id), so a note can hand it a command.
  *
- * The terminal owns its pty id inside a `useEffect` and nothing else has a
- * handle on it, so a note that wants to run a command needs somewhere to hand
- * the string to. This is that place.
- *
- * ponytail: module-level callbacks, not a React context. One terminal panel is
- * live at a time; a provider would be three files of plumbing to move one
- * string across the tree. If a second terminal ever becomes addressable, this
- * grows an id and stops being a singleton -- until then it should not pretend.
+ * ponytail: module-level callbacks, not a React context: one terminal panel is
+ * live at a time. If a second becomes addressable, this grows an id.
  */
 
 type Writer = (data: string) => void;
@@ -41,22 +36,12 @@ export function registerTerminalWriter(fn: Writer): () => void {
 }
 
 /**
- * A command is one visible line, always: what the button shows is what the
- * shell receives.
- *
- * Note content is untrusted -- a workspace can be cloned, synced or shared --
- * and a command carrying a newline would run as two, with only the first
- * visible on the button that claims to describe it. The same goes for anything
- * that displays differently from what it sends:
- *
- *   C0 controls and DEL            U+0000-U+001F, U+007F (newline, CR, tab, ESC)
- *   C1 controls                    U+0080-U+009F (includes the 8-bit CSI)
- *   bidi overrides and isolates    U+202A-U+202E, U+2066-U+2069
- *   bidi marks                     U+200E, U+200F, U+061C
- *   zero-width characters          U+200B-U+200D, U+2060, U+FEFF
- *
- * Ordinary Unicode (accents, CJK, emoji) is fine. Run buttons and automations
- * both use this one rule.
+ * A command is one visible line: what the button shows is what the shell gets.
+ * Untrusted note content is refused if it displays differently from what it
+ * sends: C0 controls and DEL (U+0000-1F, U+007F), C1 controls (U+0080-9F),
+ * bidi overrides/isolates/marks (U+202A-E, U+2066-9, U+200E-F, U+061C) and
+ * zero-width characters (U+200B-D, U+2060, U+FEFF). Run buttons and
+ * automations share this rule.
  */
 const HIDDEN_CHARS = /[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩‎‏؜​-‍⁠﻿]/;
 

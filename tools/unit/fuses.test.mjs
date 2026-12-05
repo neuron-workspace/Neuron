@@ -2,12 +2,10 @@
 //
 //   node tools/unit/fuses.test.mjs                 the config (runs in npm test)
 //   node tools/unit/fuses.test.mjs <executable>    also the fuses inside a build
-//
-// electron-builder flips them from `build.electronFuses` in package.json, right
-// before signing. A key it does not know is ignored without a word, and a
-// dropped block just ships a binary with Electron's defaults -- nothing fails
-// either way. So the values are pinned here, and so are the two fuses that are
-// deliberately left alone, with the reason each one would break the app.
+// electron-builder flips them from `build.electronFuses` before signing; an
+// unknown key or dropped block is silently ignored (Electron defaults ship). So
+// the values are pinned here, plus the two fuses deliberately left alone, with
+// the reason each would break the app.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';

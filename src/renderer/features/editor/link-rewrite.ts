@@ -90,16 +90,11 @@ export interface LinkRewritePlan {
 
 /**
  * The links to rewrite when the workspace goes from `before` to `after`.
- *
- * `notes` are read at their paths before the change. `move` maps a path before
- * to its path after (null when it stays put); without one the change only adds
- * files, which is the new-duplicate case.
- *
- * A link is rewritten when it resolved before and, read the same way in its
- * note's new place, would now reach anything but where its old target went.
- * Path links and Markdown links change only when their file or their target
- * moved; a bare `[[Name]]` changes whenever a new file would take it. Links in
- * code are never touched, and `#heading`, `|label` and `![[embed]]` are kept.
+ * `notes` are read before the change; `move` maps old to new paths (absent
+ * when the change only adds files). A link is rewritten when it resolved before and now would reach anything but
+ * where its old target went. Path and Markdown links change only when a file
+ * moved; a bare `[[Name]]` also when a new file would take it. Code links are
+ * untouched; `#heading`, `|label`, `![[embed]]` kept.
  */
 export function planLinkRewrites({ notes, before, after, move = () => null }: {
   notes: readonly { path: string; content: string }[];

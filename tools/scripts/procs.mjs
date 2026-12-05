@@ -49,16 +49,10 @@ export function killTree(pid) {
 }
 
 /**
- * Close an Electron app and make sure it actually died.
- *
- * The previous version keyed off whether `close()` resolved. It is possible --
- * and it happened, eighteen times over two hours -- for close to resolve while
- * the process keeps running, and in that case nothing killed anything. What
- * matters is whether the pid is still there afterwards, so that is what this
- * asks.
- *
- * Returns 'closed', 'killed', or 'survived'. Callers should treat 'survived'
- * as worth printing: it means something new is holding the app open.
+ * Close an Electron app and make sure it actually died: `close()` can resolve
+ * while the process keeps running, so this asks whether the pid is still there.
+ * Returns 'closed', 'killed', or 'survived' (worth printing: something new is
+ * holding the app open).
  */
 export async function shutdown(app, { graceMs = 5000, verifyMs = 3000 } = {}) {
   // Capture the pid first: app.process() is not reliable once close begins.
@@ -108,19 +102,11 @@ export function parseElapsed(value) {
 }
 
 /**
- * Kill Electron processes stranded by an earlier run.
- *
- * Teardown handles the normal path; this is for the abnormal one. Interrupting
- * a suite with Ctrl-C, or a crashed worker, leaves the whole tree running with
- * nothing left to clean it up, and they accumulate silently until something
- * else fails -- a file lock on a build output, in the case that prompted this.
- *
- * Two guards keep it from touching anything it should not:
- *
- *  - The command line must mention one of our throwaway user-data directories.
- *    A developer's own `npm run dev` never does, so it cannot be caught.
- *  - The process must be older than `minAgeSeconds`. A live suite's app is
- *    seconds old, so a second suite running in another terminal is safe.
+ * Kill Electron processes stranded by an earlier run (Ctrl-C, crashed worker),
+ * which otherwise accumulate until something fails, such as a build file lock.
+ * Guards: the command line must name one of our throwaway user-data dirs (a
+ * developer's `npm run dev` never does) and the process must be older than
+ * `minAgeSeconds` (a live second suite is seconds old).
  */
 export function sweepStrandedApps({
   markers = ['neuron-e2e-', 'neuron-shot-'],

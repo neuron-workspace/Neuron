@@ -25,17 +25,10 @@ export function labelFor(key: string): string {
 /**
  * Whether a document asks to be laid out edge to edge.
  *
- * Reading view and the live editor both cap their measure for the sake of
- * prose, which is right for prose and wrong for the documents people reach for
- * a wide window to write: a table with nine columns, a Mermaid diagram, a
- * dashboard of layout components. `fullWidth: true` in the frontmatter lifts
- * the cap for that one note, and travels with the file like every other
- * property rather than living in app settings.
- *
- * Written by the properties panel as a real boolean, but hand-typed at least as
- * often, so the quoted spelling YAML produces for `fullWidth: "true"` counts
- * too. A setting that silently does nothing because of a pair of quotes is
- * worse than no setting.
+ * Reading view and the editor cap their measure for prose; `fullWidth: true`
+ * lifts it for wide documents (tables, diagrams, dashboards) and travels with
+ * the file. Hand-typed as often as panel-written, so the quoted `"true"`
+ * counts too: a setting that silently ignores quotes is worse than none.
  */
 export function isFullWidth(data: Record<string, unknown>): boolean {
   const value = data.fullWidth;

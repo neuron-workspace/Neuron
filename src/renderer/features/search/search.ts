@@ -1,16 +1,8 @@
-// Searching the workspace, not just its filenames.
-//
-// Search used to be `notes.filter((n) => n.includes(query))` over paths, so a
-// word you knew you had written was unfindable unless it happened to be in the
-// filename. Note bodies are already in memory — the workspace is a folder of
-// text files and the app has read all of them — so this needs no index and no
-// dependency, just a scoring pass. Other text files (JSON, YAML, logs, code)
-// are read for the search when it runs (lib/use-text-search) and scored here
-// the same way.
-//
-// If a workspace ever grows past what a linear scan can take per keystroke, the
-// replacement is an inverted index (MiniSearch) or ripgrep in the main process.
-// The shape of `searchNotes` is what those would slot behind.
+// Searching the workspace, not just its filenames. Note bodies are already in
+// memory, so this is a scoring pass with no index or dependency; other text
+// files are read when it runs (lib/use-text-search) and scored the same way.
+// Past what a per-keystroke linear scan can take, swap in an inverted index
+// (MiniSearch) or main-process ripgrep behind the shape of `searchNotes`.
 
 import { TOO_LARGE_TO_OPEN } from '../../../shared/file-limits';
 
@@ -73,15 +65,11 @@ function countOccurrences(haystack: string, needle: string): number {
   }
 }
 
-// Deliberately coarse. The job is to put the note you meant near the top, not to
-// be defensible to three decimal places.
-//
-// Tiers, per term: the exact name, then the name containing it, then a folder
-// on its path, then a heading, then the text. Each tier is worth more than
-// everything below it put together (the body is capped, a heading counts once),
-// so a note never climbs a tier by sheer repetition. With the old weights a
-// folder match and a one-word heading tied, and five mentions in the text beat
-// a heading.
+// Deliberately coarse: put the note you meant near the top. Tiers, per term:
+// exact name, name containing it, a folder on its path, a heading, then the
+// text. Each tier outweighs everything below it combined (body capped, a
+// heading counts once), so repetition never climbs a tier (old weights let five
+// text mentions beat a heading).
 const SCORE = {
   exactName: 40,
   nameContains: 24,

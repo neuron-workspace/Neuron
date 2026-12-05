@@ -1,15 +1,11 @@
 // Run: node tools/unit/file-writer.test.mjs
-// R1: useFileWriter (src/renderer/features/database/table-kit.tsx), the writer
-// every table uses, rendered with react-dom on a linkedom document against a
-// fake bridge. Covers what a table embedded in a page now does:
-//   - its saves carry the version they were based on, and main's refusal
-//     (an outside change while the save was on its way) raises the conflict;
-//   - an outside change to an edit not yet on disk raises it too;
-//   - Keep my version sends the edit again based on the file as it is now,
-//     Use the file on disk adopts the disk;
-//   - two embeds of one file share one writer: an edit in one shows in the
-//     other at once, neither takes the other's save for an outside change, and
-//     both show the same conflict.
+// R1: useFileWriter (table-kit.tsx), rendered with react-dom on linkedom against
+// a fake bridge. Covers an embedded table:
+//   - saves carry their base version; main's refusal raises the conflict, as
+//     does an outside change to an unsaved edit;
+//   - Keep my version resends against the current file, Use the file adopts disk;
+//   - embeds of one file share a writer: edits show at once, neither mistakes
+//     the other's save for an outside change, both show the same conflict.
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { createHash } from 'node:crypto';

@@ -1,18 +1,10 @@
 // Run: node tools/unit/demo-data.test.mjs
 //
-// The demo workspace is the first thing anyone sees, and its two dashboards
-// read the same Planner.db -- one computing from it, one quoting it by hand.
-// Hand-typed numbers drift. This suite is what stops the demo quietly becoming
-// wrong: it has already caught every open task being due in September, which
-// made both dashboards render zero overdue and zero due-this-week, the two
-// numbers they exist to show.
-//
-// examples/demo-repo is a live workspace as well as a tracked fixture, so it
-// drifts under you: the dashboard's quick capture appends real rows to
-// Planner.db. Re-run this before committing anything in that folder -- a
-// `git add -A` after a few minutes of clicking around will otherwise carry
-// somebody's test task into the repository, which is exactly how this suite
-// first earned its keep.
+// The demo workspace is the first thing anyone sees; its two dashboards read the
+// same Planner.db (one computing, one quoting by hand), which drifts.
+// examples/demo-repo is also a live workspace: the dashboard's quick capture
+// appends real rows to Planner.db. Re-run before committing anything in that
+// folder, or a `git add -A` carries a test task into the repository.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';

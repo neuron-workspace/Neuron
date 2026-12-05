@@ -1,15 +1,10 @@
 // In-app updates, from the same GitHub Releases everything else comes from.
 //
-// electron-builder already publishes `latest.yml`, `latest-mac.yml` and
-// `latest-linux.yml` beside the installers, each carrying a sha512 for every
-// artifact. That file is the security boundary: it is fetched from GitHub over
-// HTTPS, and electron-updater refuses to install a download whose hash does not
-// match it. None of that depends on the binary being code-signed, which matters
-// here because these builds are not.
-//
-// Signing, when it arrives, is an ADDITIONAL check on Windows -- electron-updater
-// compares the publisher name on the downloaded installer against the running
-// one. It is never a replacement for the hash, and nothing here disables either.
+// The `latest*.yml` files electron-builder publishes carry a sha512 per
+// artifact and are the security boundary: fetched over HTTPS, and
+// electron-updater refuses a download whose hash differs. That holds without
+// code signing (these builds are unsigned). Signing, when it arrives, is an
+// ADDITIONAL Windows publisher-name check, never a replacement for the hash.
 import type { AppUpdater } from 'electron-updater';
 
 export type UpdaterPlatform = 'win32' | 'darwin' | 'linux' | string;
@@ -64,12 +59,9 @@ export function updatePolicy(context: UpdaterContext): UpdaterDecision {
 }
 
 /**
- * Apply the policy to a real updater.
- *
- * Deliberately does not touch `autoUpdater.autoDownload`, signature
- * verification, or the provider: those come from the publish config that
- * electron-builder wrote into the package, and overriding them here is how an
- * update channel quietly stops being the one that was tested.
+ * Apply the policy to a real updater. Deliberately leaves `autoDownload`,
+ * signature verification and the provider to electron-builder's publish config;
+ * overriding them quietly changes the update channel that was tested.
  */
 export function configureUpdater(updater: AppUpdater, context: UpdaterContext, log = console): UpdaterDecision {
   const decision = updatePolicy(context);

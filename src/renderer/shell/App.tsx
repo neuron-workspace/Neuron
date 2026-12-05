@@ -493,15 +493,11 @@ export default function App() {
       const text = new Set(listing?.text ?? []);
       setEditor((current) => removeMissingAll(current, (path) => fileList.includes(path)
         || (listed ? listed.has(path) && opensAsFile(path, text) : opensAsFile(path, text))));
-      // Configuration is reachable in the explorer but is not knowledge: it is
-      // not a graph node, it has no wiki-links, its words are not yours, and it
-      // should not turn up in a search for something you wrote. `notes` keeps
-      // it so it can be opened; `notesData` -- what the graph, tags, search and
-      // link index are all built from -- does not. Nor does a CSV: it is data,
-      // not a note, and can be far larger than anything worth holding here.
-      // Nor a note over 25 MB: it is listed, but main will not read it, so it
-      // has no links, tags or search. The listing's size spares asking; when
-      // the listing has none, main's answer says so.
+      // Configuration is openable (in `notes`) but is not knowledge, so it stays
+      // out of `notesData` (graph, tags, search, link index). Nor does a CSV
+      // (data, possibly huge) or a note over 25 MB (listed, but main will not
+      // read it, so no links, tags or search). The listing's size spares asking;
+      // without one, main's answer says so.
       const data = await Promise.all(
         fileList
           .filter((path) => !path.startsWith('.neuron/') && !isCsvPath(path) && !tooLargeToOpen(listing?.info[path]?.size))
@@ -770,20 +766,12 @@ export default function App() {
 
   const clearExplorerRecents = useCallback(() => setExplorerRecents([]), []);
 
-  // The file list, minus the workspace's own configuration.
-  //
-  // Filtered from `notes` rather than taken from `notesData`, for two reasons.
-  // notesData exists to be READ -- it carries every file's contents for the
-  // graph, tags and search -- and an explorer needs names, not bodies. And it
-  // holds only what could be read as text, so sourcing from it would silently
-  // hide binaries: a .png in the workspace would simply not appear.
-  //
-  // `.neuron/` is excluded here and nowhere else, on purpose: the sidebar is
-  // the file tree and still shows it, because editing layout.json by hand is a
-  // real thing to want. The explorer is where you land with nothing open, and
-  // offering the workspace's own configuration there put a row that the app
-  // rewrites as you use it -- churning under the cursor -- ahead of your notes.
-  // (The graph shows only notes with wiki-links, so it never had the question.)
+  // The file list, minus the workspace's own configuration. From `notes`, not
+  // `notesData`: that carries every body (explorer needs names) and only
+  // text-readable files, which would hide binaries such as a .png.
+  // `.neuron/` is excluded here only: the sidebar tree still shows it (hand
+  // editing layout.json), but the explorer is the landing view and a row the
+  // app rewrites as you use it would churn ahead of your notes.
   const explorerPaths = useMemo(
     () => notes.filter((path) => !path.startsWith('.neuron/')),
     [notes],

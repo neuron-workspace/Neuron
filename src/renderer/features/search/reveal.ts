@@ -2,13 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { EditorView } from '@codemirror/view';
 
 /**
- * "Open this file at line N": a search hit asks, and whatever shows the file
- * (a source editor, the text view, the Markdown preview) answers when it has
- * the file on screen. A request rather than a prop, because the file is often
- * not loaded -- or its view not even mounted -- when the hit is clicked.
- *
- * Every view showing the path when the request arrives, or mounting within a
- * moment of it, takes it; then it is forgotten, so reopening the file later
+ * "Open this file at line N": a search hit asks, and any view showing the file
+ * answers. A request rather than a prop: the file or its view is often not
+ * loaded when the hit is clicked. Every view showing the path on arrival, or
+ * mounting within a moment, takes it; then it is forgotten so reopening later
  * does not jump.
  */
 export interface RevealRequest { id: number; path: string; /** 1-based. */ line: number }

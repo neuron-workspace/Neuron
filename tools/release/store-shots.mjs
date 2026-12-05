@@ -2,11 +2,9 @@
 //
 //   npm run build && node tools/release/store-shots.mjs   ->  store-assets/screenshots/*.png
 //
-// Real captures of the real app against the demo workspace. 1600x1000 clears
-// the Store's 1366x768 recommendation with room to spare.
-//
-// An unpackaged Electron loads the Vite dev URL rather than the built files, so
-// this starts the renderer server itself.
+// Real captures of the real app on the demo workspace; 1600x1000 clears the
+// Store's 1366x768 recommendation. An unpackaged Electron loads the Vite dev
+// URL, so this starts the renderer server itself.
 import { _electron as electron } from '@playwright/test';
 import { cpSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';

@@ -76,15 +76,10 @@ test('Panel options moves Terminal using the keyboard', async ({ app, page }) =>
 
 /**
  * Press on a panel tab and move until the workbench reports a panel drag.
- *
- * Playwright drives an HTML drag by watching each mouse move for a dragstart
- * and taking the drag over from the browser. On the Linux runner that start
- * was missed now and then: the third drag of the test below never showed its
- * dock slots, in three runs out of four, while the same code passed in the
- * fourth and every drag from the same bottom dock passed in the Terminal test.
- * A press that started nothing is released and made again, from a fresh
- * measurement; each miss is logged with what was under the pointer and which
- * drag events the page saw, so a run that still fails says why.
+ * Playwright can miss the dragstart on the Linux runner (the third drag below
+ * often showed no dock slots), so a press that started nothing is released and
+ * repeated from a fresh measurement; each miss logs the pointer target and drag
+ * events seen, so a failing run says why.
  */
 async function startPanelDrag(page: Page, source: Locator, zone: Locator) {
   for (let attempt = 1; ; attempt++) {

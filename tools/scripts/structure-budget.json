@@ -7,5 +7,6 @@
   "filesOver600Lines": 12,
   "toolsEntries": 5,
   "mainEntries": 32,
-  "rendererLibEntries": 20
+  "rendererLibEntries": 20,
+  "maxCommentBlock": 8
 }

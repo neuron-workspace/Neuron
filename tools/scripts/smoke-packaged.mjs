@@ -1,16 +1,9 @@
 // Launch the PACKAGED application and prove it starts.
-//
 //   npm run build && npm run smoke            (packages to a temp dir first)
 //   npm run smoke -- <path-to-unpacked-dir>   (reuse an existing package)
-//
-// This exists because 0.4.3 shipped an application that could not start at all,
-// and every one of the 47 end-to-end tests was green. They all run against
-// `dist/main/main.js` with the full node_modules tree present. The packaged app
-// loads from inside app.asar, which contains only what electron-builder could
-// reach from `dependencies` in package.json -- and `zod` was reachable in
-// development only because npm hoists peer dependencies to the root.
-//
-// Nothing in the suite ever launched the artifact users download. This does.
+// 0.4.3 shipped unable to start with every e2e test green: they run against
+// `dist/main/main.js` with full node_modules, while app.asar holds only
+// `dependencies` (`zod` was reachable only via a hoisted peer).
 import { chromium } from '@playwright/test';
 import { existsSync, mkdtempSync, rmSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { execFileSync, spawn } from 'node:child_process';
@@ -128,12 +121,10 @@ if (!unpacked) {
 /**
  * On macOS, a bundle that fails `codesign --verify` is not shippable.
  *
- * Launching proves nothing here. Gatekeeper only evaluates a signature when the
- * file carries a quarantine attribute, which a locally built app does not -- so
- * a completely unsealed bundle starts perfectly well on the machine that built
- * it and dies with "Neuron is damaged and can't be opened" on the machine that
- * downloads it. 0.4.4-beta.2 shipped exactly that: zero _CodeSignature seals
- * anywhere in the bundle, while every launch test passed.
+ * Launching proves nothing: Gatekeeper only checks signatures on quarantined
+ * (downloaded) files, so an unsealed bundle starts fine where it was built and
+ * dies as "damaged" elsewhere. 0.4.4-beta.2 shipped with no _CodeSignature
+ * seals while every launch test passed.
  */
 function verifySignature(bundlePath) {
   if (process.platform !== 'darwin') return;
@@ -163,12 +154,9 @@ console.log('\nlaunching', executablePath);
 /**
  * Start the packaged app and attach to its renderer over the DevTools protocol.
  *
- * Not Playwright's `_electron.launch`. That drives the main process through
- * Node's inspector -- it passes `--inspect=0` and waits for "Debugger
- * listening" -- and the packaged app has the nodeCliInspect fuse off, so the
- * inspector never starts and the launch times out. Chromium's own
- * `--remote-debugging-port` is not a Node option and no fuse governs it, and
- * the renderer is all this test inspects.
+ * Not Playwright's `_electron.launch`: it waits on Node's `--inspect=0`, which
+ * the packaged app's nodeCliInspect fuse disables (launch times out). Chromium's
+ * `--remote-debugging-port` has no fuse, and the renderer is all this inspects.
  */
 async function launchPackaged(executable, userDataDir) {
   const args = [`--user-data-dir=${userDataDir}`, '--remote-debugging-port=0'];

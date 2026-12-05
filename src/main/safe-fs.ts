@@ -1,24 +1,11 @@
-// ponytail: residual race, accepted by the P0-1 reviewer decision. Bytes are
-// read and written only through handles whose identity (dev/ino) is matched to
-// the checked path after opening, so a swapped link is never read or written
-// through. What is left is path-based, in the instant between the last
-// re-check and the call, because Node's rename/unlink and Electron's
-// shell.trashItem take names, not handles:
-//   - rename, unlink, trash: a parent or the target swapped for a link in that
-//     instant is followed. After a rename the destination is verified (inside
-//     the workspace, no link on the way, the same file) and a failure is thrown
-//     loudly; nothing is undone through the link. unlink and trash cannot be
-//     verified afterwards.
-//   - create (O_EXCL) and mkdir: a parent swapped in that instant can leave an
-//     empty file or folder outside the workspace. The handle is then refused,
-//     so no byte is written there.
-//   - Windows: Node has no O_NOFOLLOW there, so the open itself may follow a
-//     link; the post-open identity check refuses the handle before any byte
-//     moves.
-// Ceiling: path-based rename/unlink between the last check and the call.
-// Upgrade path: a native openat/renameat/unlinkat helper (POSIX), or a Windows
-// handle-based rename via SetFileInformationByHandle(FileRenameInfo), under its
-// own D8 decision (a native module is a new dependency).
+// ponytail: residual race, accepted (P0-1). Bytes move only through handles
+// whose dev/ino is matched to the checked path after opening; what is left is
+// path-based, between the last re-check and the call (rename, unlink,
+// shell.trashItem take names): a link swapped in then is followed (renames are
+// verified after; unlink/trash cannot be), create/mkdir may leave an empty entry
+// outside the workspace (handle refused, no byte written). Windows has no
+// O_NOFOLLOW; the post-open identity check refuses first. Upgrade: native
+// openat/renameat or a handle-based rename, under its own D8 decision.
 import * as fs from 'fs';
 import * as path from 'path';
 import { randomBytes } from 'crypto';
@@ -51,12 +38,11 @@ interface Snapshot {
 
 /**
  * Where the file names the workspace root. Callers hold the root as given or
- * its real path (resolveInside is lexical, resolveInWorkspace is real), and a
- * file may also reach the root through another spelling of a folder above it:
- * macOS /var is a link to /private/var, and Windows temp folders are often
- * 8.3 names (RUNNER~1). Links and aliases above the root are legitimate; the
- * shallowest ancestor of the file whose real path is the real root is taken,
- * so every segment below the root is still checked (and a link is refused).
+ * real (resolveInside is lexical, resolveInWorkspace real), and the file may
+ * reach it through another spelling above it (macOS /var is a link to
+ * /private/var; Windows 8.3 names like RUNNER~1). Aliases above the root are
+ * legitimate: the shallowest ancestor whose real path is the real root is
+ * taken, so every segment below it is still checked (a link is refused).
  */
 function baseCandidates(root: string, realRoot: string, file: string): { base?: string; ancestors: string[] } {
   if (inside(root, file)) return { base: root, ancestors: [] };

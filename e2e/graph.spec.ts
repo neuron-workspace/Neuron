@@ -7,16 +7,10 @@ import type { Locator } from '@playwright/test';
 // the toolbar's graph button opens it, so it is one visible click away.
 
 /**
- * Wait until Sigma has actually painted a frame.
- *
- * Sigma hit-tests a pointer against what it has DRAWN, not against the graph
- * model. `data-layout-running="false"` says the physics finished; it says
- * nothing about the renderer having caught up. On a machine with a GPU the two
- * are close enough that the difference never shows, but CI has no GPU and runs
- * on SwiftShader, where the paint lands later -- so a mouse press computed from
- * `graphToViewport` arrived before the renderer knew where anything was, and
- * `downNode` never fired. The node was exactly where the test thought; Sigma
- * had simply not drawn it yet.
+ * Wait until Sigma has actually painted a frame. It hit-tests against what it
+ * has DRAWN, and `data-layout-running="false"` only means physics finished. On
+ * CI's SwiftShader the paint lands later, so a press from `graphToViewport`
+ * arrived before Sigma knew where anything was and `downNode` never fired.
  */
 const painted = (canvas: Locator) => canvas.evaluate((el: any) => new Promise<void>((resolve) => {
   if (!el.sigma) { resolve(); return; }

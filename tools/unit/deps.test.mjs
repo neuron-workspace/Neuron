@@ -1,17 +1,10 @@
 // Run: node tools/unit/deps.test.mjs
 //
 // Everything the main process loads at runtime must be a declared dependency.
-//
-// This exists because 0.4.3 shipped an application that could not start. `zod`
-// is a PEER dependency of the AI SDK, npm hoists peers to the root, so it
-// resolved perfectly in development and in all 47 end-to-end tests -- which run
-// against dist/main/main.js with the full node_modules tree present. The
-// packaged app loads from inside app.asar, which contains only what
-// electron-builder can reach from `dependencies`. zod was not there.
-//
-// The renderer does not have this problem: Vite bundles it, so its imports are
-// inlined and never resolved at runtime. Only main is compiled with tsc and
-// left to resolve from node_modules.
+// 0.4.3 shipped unable to start: `zod` is a PEER dependency of the AI SDK, so it
+// resolved in development and in all e2e tests (full node_modules), but
+// app.asar holds only what electron-builder reaches from `dependencies`.
+// The renderer is bundled by Vite; only main resolves from node_modules.
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';

@@ -107,12 +107,9 @@ export function registerWorkspaceIpc({ openWorkspace, bindRepo }: {
     entryOf(event) ? listTemplates(templatesRoot(app.isPackaged, process.resourcesPath)) : []);
 
   /**
-   * Copy a template into a folder the user picks, then open it.
-   *
-   * The copy is the point: the bundled template stays pristine and read-only
-   * inside the installation, and the user gets their own writable notes wherever
-   * they keep their files. Opening the bundled folder directly is what put the
-   * app's own installation directory on the writing end of every edit.
+   * Copy a template into a folder the user picks, then open it. The bundled
+   * template stays read-only; opening it directly put the app's installation
+   * directory on the writing end of every edit.
    */
   ipcMain.handle('templates:create', async (event, templateId: string) => {
     const parent = windowOf(event);

@@ -1,12 +1,9 @@
 // JSON Canvas document model: types, defensive parsing with diagnostics,
-// spec-faithful serialization, unknown-field preservation, geometry helpers,
-// clipboard fragments, z-order, and alignment. Pure data — no DOM, no IPC —
-// so tools/unit/canvas-model.test.mjs can exercise it in plain Node.
-//
-// Compatibility contract (see docs/plans/json-canvas-enhancements.md):
-// unknown top-level keys, unknown node/edge properties, and unknown node
-// *types* all survive load→edit→save. Standard fields are never renamed or
-// defaulted into existence. The `neuron` key is reserved for namespaced,
+// spec-faithful serialization, geometry, clipboard fragments, z-order and
+// alignment. Pure data (no DOM, no IPC) so canvas-model.test.mjs runs in Node.
+// Compatibility contract (docs/plans/json-canvas-enhancements.md): unknown
+// keys, properties and node types survive load→edit→save; standard fields are
+// never renamed or defaulted into existence; `neuron` is reserved for
 // versioned Neuron extensions.
 
 export type Side = 'top' | 'right' | 'bottom' | 'left';

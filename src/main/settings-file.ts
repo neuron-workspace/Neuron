@@ -1,13 +1,9 @@
 // Reading the settings file without ever losing it.
 //
-// Settings are written by read-modify-write: every change reads the whole file,
-// changes one key and writes the whole file back. A file that would not parse
-// used to read as "no settings", so the next write replaced it with defaults
-// and saved keys, recent workspaces and view trust records were gone for good.
-//
-// Now a file that is there but cannot be read or parsed is moved aside first,
-// to settings.corrupt-<timestamp>.json beside it, and only then does Neuron go
-// on with defaults. A missing file is still the quiet first-run case.
+// Settings are read-modify-write of the whole file, so an unparseable file read
+// as "no settings" was replaced by defaults (keys, recents, trust records lost).
+// Now such a file is moved aside to settings.corrupt-<timestamp>.json before
+// Neuron goes on with defaults. A missing file is still the quiet first run.
 import * as path from 'path';
 
 /** The few fs calls this needs, so a test can hand in its own. */

@@ -18,11 +18,9 @@ const terminalTheme = () => ({
  * Interactive PTY terminal. Spawns a shell in the active repo via the main
  * process and streams I/O over the terminal IPC bridge.
  *
- * `sessionKey` names the terminal. Two panels with different keys are two
- * terminals with two shells; the same key across a remount is the same terminal,
- * scrollback and all. It matters because a workspace layout can declare a
- * terminal panel while the terminal plugin is also open — without distinct keys
- * those two panes shared one shell and echoed each other.
+ * `sessionKey` names the terminal: different keys, different shells; the same
+ * key across a remount keeps the scrollback. Without distinct keys a layout's
+ * terminal panel and the terminal plugin shared one shell and echoed each other.
  */
 export default function XtermTerminal({ sessionKey = 'default' }: { sessionKey?: string } = {}) {
   const containerRef = useRef<HTMLDivElement>(null);

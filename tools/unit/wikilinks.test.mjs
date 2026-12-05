@@ -1,13 +1,10 @@
 // Run: node tools/unit/wikilinks.test.mjs
 //
-// Wiki-link resolution is pure logic behind a feature that used to do nothing
-// at all, and it decides whether a link opens a note, opens the wrong note, or
-// is shown as broken. Testing it directly costs a second; testing it only
-// through Electron costs two minutes and cannot easily reach the awkward cases.
-//
-// Module 11D replaced "a shared name resolves to nothing" with Obsidian's
-// rules: same folder, then fewest folders, then by path. The old assertion
-// that an ambiguous basename stays unresolved is superseded on purpose.
+// Wiki-link resolution is pure logic that decides whether a link opens a note,
+// the wrong note, or shows as broken; testing it directly is fast and reaches
+// cases Electron cannot. Module 11D replaced "a shared name resolves to
+// nothing" with Obsidian's rules (same folder, fewest folders, then path); the
+// old ambiguous-basename assertion is superseded on purpose.
 import { build } from 'esbuild';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

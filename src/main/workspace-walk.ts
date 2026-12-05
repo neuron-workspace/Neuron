@@ -21,17 +21,10 @@ const nodeFs: WalkFs = {
 export const ENTRY_LIMIT = 20_000;
 
 /**
- * Every file and folder under `root`.
- *
- * Links are never followed into folders, so a link loop or a junction to the
- * rest of the disk cannot make the walk endless or list what is not in the
- * workspace. A link to a file inside the workspace is listed as a file.
- *
- * One unreadable entry is counted and skipped instead of failing the walk: a
- * single locked folder used to make the whole workspace look empty.
- *
- * Iterative, so a deep tree cannot overflow the stack. The order matches the
- * recursive walk it replaced: a folder's contents come right after it.
+ * Every file and folder under `root`. Links are never followed into folders (a
+ * loop or junction cannot make the walk endless or list outside the workspace);
+ * a link to a file is listed as a file. An unreadable entry is counted and
+ * skipped, not fatal. Iterative (no stack overflow); a folder's contents follow it.
  */
 export function walkWorkspace(root: string, options: { fs?: WalkFs; limit?: number } = {}): WorkspaceEntries {
   const io = options.fs ?? nodeFs;

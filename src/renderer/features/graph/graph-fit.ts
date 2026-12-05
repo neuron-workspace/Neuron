@@ -1,17 +1,9 @@
 // Framing the graph: the camera that shows every node, with a small margin.
-//
-// Sigma does not draw graph coordinates. It normalises them into a "framed
-// graph" square (0..1 across the larger side of the node extent) and the camera
-// lives in that space: ratio 1 shows the whole extent inside the stage padding,
-// smaller is closer. Fit used to set the ratio to the shown nodes' extent in
-// that space, which ignored the stage padding (40 px of a 246 px panel), the
-// panel's shape, and Sigma's aspect correction, so a tall cluster in a wide
-// dock could still spill off the top and bottom.
-//
-// Instead this measures where the nodes land on screen at ratio 1, centred on
-// them, and scales from there. With no rotation the camera scales about the
-// viewport's centre, so a node's distance from it is its ratio-1 distance over
-// the ratio: one division, exact for whatever projection Sigma uses.
+// Sigma normalises coordinates into a "framed graph" square; ratio 1 shows the
+// whole extent inside the stage padding. Using the nodes' extent in that space
+// ignored padding, panel shape and aspect correction (tall clusters spilled).
+// Instead measure where nodes land on screen at ratio 1, centred on them: the
+// camera scales about the viewport centre, so distance is one division by ratio.
 
 export interface Point { x: number; y: number }
 export interface CameraTarget { x: number; y: number; ratio: number }

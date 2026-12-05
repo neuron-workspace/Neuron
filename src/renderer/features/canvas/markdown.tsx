@@ -1,16 +1,13 @@
 import * as React from 'react';
 import { safeUrl } from '@/features/html-views/view-security';
 
-// Minimal, safe Markdown renderer for canvas text cards. The JSON Canvas spec
-// says text nodes contain Markdown; canvas documents are untrusted input
-// (synced/shared workspaces), so this renderer emits React elements only —
-// there is no HTML string path, no dangerouslySetInnerHTML, and links pass
-// through safeUrl. Raw HTML in the source renders as literal text.
-//
-// Supported: # headings, **bold**, *italic*, `code`, fenced code blocks,
-// - / 1. lists, - [ ] tasks (read-only), > quotes, [text](url) links, ---.
-// ponytail: line-based subset, not a full CommonMark parser — swap in the
-// app's MDX pipeline only if canvases ever need components (they shouldn't).
+// Minimal, safe Markdown renderer for canvas text cards. Canvas documents are
+// untrusted (synced/shared), so it emits React elements only: no HTML string
+// path, no dangerouslySetInnerHTML, links through safeUrl, raw HTML as text.
+// Supports headings, bold, italic, code, fences, lists, read-only tasks, quotes,
+// links, ---.
+// ponytail: line-based subset, not full CommonMark; use the MDX pipeline only
+// if canvases ever need components (they shouldn't).
 
 const INLINE_TOKEN = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\([^)\s]+\))/g;
 

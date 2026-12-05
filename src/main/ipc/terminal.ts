@@ -16,18 +16,10 @@ const ptys = new Map<number, pty.IPty>();
 const ptyHistory = new Map<number, string>();
 
 /**
- * One shell per terminal, identified by a key the renderer chooses.
- *
- * This replaces a single shell per window. That model fixed a real bug -- a
- * panel that remounted used to abandon its shell, losing any command queued
- * against it -- but it went too far: every terminal on screen then shared one
- * shell, so a workspace whose layout declares a terminal AND the terminal panel
- * showed the same session twice, echoing each other keystroke for keystroke.
- *
- * A key separates the two questions. The same key means "this is the terminal I
- * had before", so a remount reattaches and keeps its scrollback. A different key
- * means a genuinely different terminal, with its own shell. Tabs are just more
- * keys.
+ * One shell per terminal, identified by a key the renderer chooses. One shell
+ * per window made every terminal on screen share a session. The same key means
+ * a remount reattaches and keeps its scrollback; a different key (tabs
+ * included) gets its own shell.
  */
 const ptyByKey = new Map<string, number>();
 /** Which window started each pty. A window may only drive its own shells. */

@@ -1,11 +1,7 @@
 /**
- * Tells the shell its size only when the size changed, and only once a burst of
- * changes has settled.
- *
- * Every resize makes the shell redraw its prompt. A ResizeObserver fires on
- * every pixel of a drag, so forwarding each one had the shell redrawing while
- * output was still arriving -- the half-a-path-then-the-rest-on-the-next-line
- * glitch.
+ * Tells the shell its size only when it changed and a burst has settled: every
+ * resize redraws the prompt, and a ResizeObserver fires on every pixel of a
+ * drag, which garbled output still arriving (half a path, rest on the next line).
  */
 export interface ResizeSync {
   /** A new terminal size. 0 or negative sizes (a hidden panel) are ignored. */

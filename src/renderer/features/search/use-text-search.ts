@@ -7,14 +7,10 @@ export const TEXT_SEARCH_LIMIT = 5 * 1024 * 1024;
 const BATCH = 16;
 
 /**
- * The text files outside the notes (JSON, YAML, logs, code, unknown names that
- * start as text), read for the search when it runs rather than held with the
- * notes: notesData is what the graph, tags and links are built from, and none
- * of these belong there.
- *
- * Read once while `active` (the search panel is open) and dropped when it
- * closes. Nothing is read until `wanted` (a query has been typed). A file the
- * watcher reports changed is read again; one it reports gone is dropped.
+ * The text files outside the notes (JSON, YAML, logs, code), read for search
+ * rather than held in notesData, which feeds the graph, tags and links. Read
+ * once while `active` (panel open), only once `wanted` (a query typed), and
+ * dropped on close; changed files are re-read, removed ones dropped.
  */
 export function useTextSearch(active: boolean, wanted: boolean, paths: readonly string[], sizeOf: (path: string) => number | undefined): SearchableFile[] {
   const cache = useRef(new Map<string, string>());

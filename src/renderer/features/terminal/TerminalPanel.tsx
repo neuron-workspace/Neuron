@@ -4,11 +4,8 @@ import XtermTerminal from './XtermTerminal';
 import { cn } from '../../lib/utils';
 
 /**
- * Several shells in one panel, listed down the side.
- *
- * A second terminal used to mean a second panel, which took its height out of
- * the note. Here extra shells cost a narrow list instead, and only the selected
- * one is on screen.
+ * Several shells in one panel, listed down the side (a second panel took its
+ * height out of the note); only the selected one is on screen.
  *
  * ponytail: module state, not settings. A pty does not survive a restart, so a
  * persisted list would restore names for shells that no longer exist.

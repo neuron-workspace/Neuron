@@ -1,16 +1,12 @@
 import * as React from 'react';
 import { safeUrl } from './view-security';
 
-// Safe HTML → React for the handful of raw HTML fragments a Markdown/MDX note
-// may contain (tables, basic formatting). Note content is UNTRUSTED input —
-// synced and shared workspaces mean another person may have authored it — so
-// this must never reach the DOM as a raw string. Parsing is done with
-// DOMParser (inert: scripts don't run, resources don't load) and only an
-// allowlist of tags/attributes is re-emitted as React elements. This replaces
-// a `dangerouslySetInnerHTML` path that executed event handlers and nested
-// `<img onerror>` from note text (stored XSS in the privileged renderer).
-//
-// Same allowlist-walk pattern as src/renderer/features/canvas/markdown.tsx.
+// Safe HTML → React for raw HTML fragments in Markdown/MDX notes. Note content
+// is UNTRUSTED (synced/shared), so it never reaches the DOM as a raw string:
+// DOMParser (inert) parses it and only an allowlist of tags/attributes is
+// re-emitted as React elements. Replaces a `dangerouslySetInnerHTML` path that
+// ran `<img onerror>` from note text (stored XSS in the privileged renderer).
+// Same allowlist walk as canvas/markdown.tsx.
 
 // Tags safe to render structurally. Deliberately excludes script, style,
 // iframe, object, embed, link, meta, form controls, and anything that can

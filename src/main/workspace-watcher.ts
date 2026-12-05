@@ -116,13 +116,10 @@ export function watchWorkspace(
 
   const fallback = chokidar.watch(dir, { ignored, persistent: true, ignoreInitial: true });
   watcher = fallback;
-  // Debounced like the native watcher, and for a reason that bit on Linux:
-  // chokidar 3 reports at most one event per file per 5ms (and one change per
-  // 50ms) and drops the rest, with nothing at the end of the window. A program
-  // that rewrites a file in place truncates it, then writes it, so the one
-  // event chokidar sends can describe the empty file -- the reader saw "Not
-  // valid JSON" -- and nothing ever reports the finished one. Checking the
-  // disk after a quiet spell reports the final state. An add anywhere in the
+  // Debounced like the native watcher: chokidar 3 drops events past one per file
+  // per 5ms (change: 50ms), so a rewrite in place (truncate, then write) can
+  // report only the empty file ("Not valid JSON") and never the finished one.
+  // Checking the disk after a quiet spell reports the final state. An add in the
   // burst stays an add, so a new file still reaches the listing.
   fallback.on('all', (event, filePath) => {
     if (event === 'add' || event === 'change' || event === 'unlink' || event === 'unlinkDir') {

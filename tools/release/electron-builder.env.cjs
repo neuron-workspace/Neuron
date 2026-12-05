@@ -1,49 +1,21 @@
 const packageJson = require('../../package.json');
 
 /**
- * Per-environment electron-builder config.
- *
- * `package.json`'s `build` block is the single source of truth. This file
- * layers the test/prod differences on top of it and overrides nothing else.
- *
- * That matters because both are live: the release workflow runs
- * `npx electron-builder` with no `--config`, which reads `package.json`, while
- * `npm run dist:*` routes through this file. When the two were written out
- * separately they drifted -- the Store identity was filled in on one side and
- * left as REPLACE.WITH placeholders on the other, and the appx built happily
- * with the placeholders in its manifest. Spreading the base makes that class of
- * mistake impossible rather than merely unlikely.
+ * Per-environment electron-builder config. `package.json`'s `build` block is
+ * the single source of truth; this layers only the test/prod differences on it.
+ * Both are live (the release workflow reads package.json, `npm run dist:*` this
+ * file), and written separately they drifted: REPLACE.WITH placeholders reached
+ * an appx manifest. Spreading the base prevents that.
  */
 const base = packageJson.build;
 
 /*
- * A note on macOS signing, because the obvious "improvement" here breaks the
- * app and the breakage does not look like signing.
- *
- * `mac.identity` is "-", so the finished bundle is ad-hoc signed. Without it
- * electron-builder signs nothing, Electron's own prebuilt signature survives
- * claiming resources that packaging has replaced, and every download reports
- * "Neuron is damaged and can't be opened".
- *
- * There is no `entitlements` key here, and that is deliberate. electron-builder
- * enables the hardened runtime by default on macOS and supplies its own
- * entitlements to match -- `allow-jit` among them, without which V8 cannot
- * allocate executable memory.
- *
- * An entitlements file REPLACES that default set rather than adding to it.
- * Pointing this config at a file containing only
- * `com.apple.security.cs.disable-library-validation` -- the single key the
- * build warning names -- therefore removed `allow-jit`, and the app died at
- * startup reporting nothing more useful than "Process failed to launch".
- *
- * The build still prints that warning. It is advisory: electron-builder ad-hoc
- * signs the nested frameworks in the same pass as the app, so there is no Team
- * ID mismatch for library validation to reject, and the packaged app is
- * verified and launched on a real macOS runner by tools/scripts/smoke-packaged.mjs on
- * every CI run.
- *
- * If the warning is ever acted on, the file has to carry electron-builder's
- * full default set plus that key, not that key alone.
+ * macOS signing: `mac.identity` "-" ad-hoc signs the bundle; without it the
+ * prebuilt Electron signature survives and downloads report "damaged".
+ * No `entitlements` key, deliberately: a file REPLACES electron-builder's
+ * defaults (incl. `allow-jit`), and one with only `disable-library-validation`
+ * killed the app at startup. That build warning is advisory (smoke-packaged.mjs
+ * launches the app on macOS CI); if acted on, carry the full default set too.
  */
 
 const env = process.env.NEURON_BUILD_ENV === 'test' ? 'test' : 'prod';

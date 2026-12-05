@@ -31,13 +31,10 @@ function branches() {
 }
 
 /**
- * How much of its own box the drawn mark actually spans.
- *
- * The branches reach 136 units out of 512, so the visible asterisk is only
- * ~53% of the box it is declared in. Sizing a tile by the box leaves it looking
- * mostly empty, which is why every caller wants coverage instead. Derived from
- * the branch points rather than written down again -- the 136 was previously
- * hardcoded a second time in appx-assets.py.
+ * How much of its own box the drawn mark actually spans: branches reach 136 of
+ * 512 units (~53%), so sizing a tile by the box looks empty and callers want
+ * coverage. Derived from the branch points, not hardcoded again (as in
+ * appx-assets.py).
  */
 export const markExtent =
   (2 * Math.max(...icon.branch.map(([, y]) => Math.abs(y)))) / icon.viewBox;

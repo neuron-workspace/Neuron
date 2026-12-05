@@ -152,15 +152,10 @@ export function addRecent(
 }
 
 /**
- * Drop entries that no longer exist.
- *
- * Files must still be in the workspace listing. A folder survives while
- * anything still lives beneath it, because folders are implied by their
- * contents and emptying one is indistinguishable from deleting it.
- *
- * Called on every workspace change, so a note deleted or moved outside the app
- * leaves the Recent list quietly rather than offering a path that opens
- * nothing.
+ * Drop entries that no longer exist (called on every workspace change, so an
+ * outside delete or move leaves Recent quietly). Files must still be listed; a
+ * folder survives while anything lives beneath it, since emptying one is
+ * indistinguishable from deleting it.
  */
 export function pruneRecents(recents: readonly RecentEntry[], paths: readonly string[]): RecentEntry[] {
   const files = new Set(paths);
