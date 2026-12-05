@@ -42,8 +42,17 @@ export interface S3StoreConfig {
 /** Static keys only. Passed in memory to the sync process; never logged or saved here. */
 export interface S3Credentials { accessKeyId: string; secretAccessKey: string; sessionToken?: string }
 
-/** A folder path, or an S3 store with its keys. */
-export type StoreSpec = string | { kind: 's3'; config: S3StoreConfig; credentials: S3Credentials };
+/** A self-hosted Neuron Server (server/). Nothing secret: the device's own key signs requests. */
+export interface NeuronServerStoreConfig {
+  kind: 'neuron';
+  /** Origin only: https, or http to loopback. */
+  endpoint: string;
+  /** Optional base64 SHA-256 of the server's SubjectPublicKeyInfo. */
+  spkiPin?: string;
+}
+
+/** A folder path, an S3 store with its keys, or a Neuron Server (signed with the device key). */
+export type StoreSpec = string | { kind: 's3'; config: S3StoreConfig; credentials: S3Credentials } | { kind: 'neuron'; config: NeuronServerStoreConfig };
 
 export class SyncError extends Error {
   constructor(public readonly code: 'name' | 'symlink' | 'size' | 'no-hard-links' | 'no-conditional-writes' | 'state' | 'alarm' | 'workspace' | 'wait' | 'busy', message: string) {

@@ -4,12 +4,16 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { loadSync, makeHelpers, root } from './sync-test-helpers.mjs';
 import { startFakeS3 } from './helpers/fake-s3.mjs';
+import { startTestServer } from './helpers/neuron-server.mjs';
 
 // `--store=s3` runs every store-backed scenario against S3Store (a fake S3 server
-// serving the same directory layout) instead of FolderStore. The in-memory model
-// runs and the seeded convergence runs do not depend on the store; they run once,
-// in the folder pass.
-const STORE = process.argv.includes('--store=s3') ? 's3' : 'folder';
+// serving the same directory layout) instead of FolderStore; `--store=server`
+// against the real Neuron Server, whose object directory is the same folder. The
+// in-memory model runs and the seeded convergence runs do not depend on the
+// store; they run once, in the folder pass.
+const STORE = process.argv.find((a) => a.startsWith('--store='))?.slice(8) ?? 'folder';
+if (!['folder', 's3', 'server'].includes(STORE)) throw new Error(`Unknown --store=${STORE}`);
+const servers = [];
 const start = performance.now();
 const s = await loadSync(`sync-engine-${STORE}`);
 const helpers = makeHelpers(s);
@@ -29,6 +33,13 @@ async function test(name, fn) {
 /** A store over `dir`: the directory itself, or an S3 bucket the fake serves from it. */
 async function openStore(dir) {
   if (STORE === 'folder') return new s.FolderStore(dir);
+  if (STORE === 'server') {
+    const server = await startTestServer({ dataDir: `${dir}.server`, objectsDir: dir });
+    servers.push(server);
+    const client = s.generateDeviceKeys();
+    assert.equal(await server.enroll(client.deviceId, s.toHex(client.signPublicKey)), 201);
+    return s.createNeuronServerStore({ endpoint: server.origin }, s.deviceSigner(client), { retry: { backoffMs: 1 } });
+  }
   const store = s.createS3Store(fake.bucket(`bucket-${++fixtureId}`, dir), fake.credentials, { retry: { backoffMs: 1 } });
   await s.probeS3Store(store);
   return store;
@@ -627,6 +638,7 @@ try {
   if (seedCount) process.stdout.write(`ok ${seedCount} seeded three-device convergence runs\n`);
 } finally {
   await fake?.close();
+  for (const server of servers) await server.close();
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 process.stdout.write(`Sync engine (${STORE} store): ${tests} tests${skipped ? `, ${skipped} model-only skipped` : ''}; ${((performance.now() - start) / 1000).toFixed(2)} s\n`);

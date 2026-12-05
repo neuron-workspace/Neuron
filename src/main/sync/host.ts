@@ -10,12 +10,12 @@ import { decodeSecret, encodeSecret, noKeychainError, type EncryptedSecret, type
 import { isConflictCopy, type SyncReport, type SyncStatus } from './status';
 import type { DeviceHex, FromWorker, IoOp, OpenArgs, Port, ToWorker, WorkerMethod } from './rpc';
 import { readPrivate, writePrivate } from './state-store';
-import { SyncError, type S3Credentials, type S3StoreConfig, type StoreSpec, type WorkspaceIO } from './types';
+import { SyncError, type NeuronServerStoreConfig, type S3Credentials, type S3StoreConfig, type StoreSpec, type WorkspaceIO } from './types';
 
 export interface WorkerProcess { port: Port; kill(): void; onExit(listener: () => void): void }
 
-/** A folder path, or where an S3 store is. Nothing secret. */
-export type StoreLocation = string | S3StoreConfig;
+/** A folder path, where an S3 store is, or a Neuron Server. Nothing secret. */
+export type StoreLocation = string | S3StoreConfig | NeuronServerStoreConfig;
 
 /** Saved in the main-only `sync` settings key, per workspace folder. Nothing secret. */
 export interface SyncConfig { workspaceId: string; store: StoreLocation; label: string }
@@ -82,6 +82,7 @@ export class SyncHost {
   /** What the worker opens: the folder, or the S3 location with its keys. No keys, no store. */
   private async spec(store: StoreLocation): Promise<StoreSpec> {
     if (typeof store === 'string') return store;
+    if (store.kind === 'neuron') return { kind: 'neuron', config: store };
     const credentials = await this.deps.s3Credentials?.(store);
     if (!credentials) throw new SyncError('state', 'The S3 access key is missing. Sync never falls back to other credentials on this computer.');
     return { kind: 's3', config: store, credentials };
@@ -238,7 +239,7 @@ export class SyncHost {
   async pairNewCancel(): Promise<void> {
     const p = this.newPairing;
     this.newPairing = null;
-    if (p) await this.call('pair-cancel', { store: await this.spec(p.store), sid: p.sid });
+    if (p) await this.call('pair-cancel', { store: await this.spec(p.store), device: await this.device(), sid: p.sid });
   }
 
   /** Devices asking to join through this workspace's sync folder. */

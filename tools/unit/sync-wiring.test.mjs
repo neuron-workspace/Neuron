@@ -12,12 +12,17 @@ import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { root } from './sync-test-helpers.mjs';
 import { startFakeS3 } from './helpers/fake-s3.mjs';
+import { startTestServer } from './helpers/neuron-server.mjs';
 
 // `--store=s3`: the same scenarios with the devices' worker talking to a fake S3
 // server (over loopback http) that serves the store directory as a bucket.
-const STORE = process.argv.includes('--store=s3') ? 's3' : 'folder';
+// `--store=server`: the real Neuron Server, its object directory being the store
+// directory; each device enrols its own key before its first store call.
+const STORE = process.argv.find((a) => a.startsWith('--store='))?.slice(8) ?? 'folder';
+if (!['folder', 's3', 'server'].includes(STORE)) throw new Error(`Unknown --store=${STORE}`);
 const fake = STORE === 's3' ? await startFakeS3() : null;
 const scratch = fs.mkdtempSync(join(root, 'tools', `.sync-wiring-${STORE}-`));
+const server = STORE === 'server' ? await startTestServer({ dataDir: join(scratch, 'server-data'), objectsDir: join(scratch, 'store') }) : null;
 const bundle = async (contents, file) => {
   const out = join(scratch, file);
   await build({ stdin: { contents, resolveDir: root, loader: 'ts' }, bundle: true, platform: 'node', format: 'cjs', outfile: out, logLevel: 'silent' });
@@ -83,6 +88,14 @@ function device(name, store, options = {}) {
     s3Credentials: async () => fake?.credentials ?? null,
   });
   const file = (p) => join(ws, ...p.split('/'));
+  if (server) {
+    let enrolled = null; // once; a device without a keychain has no key to enrol
+    const enrol = () => enrolled ??= host.device().then((d) => server.enroll(d.deviceId, d.signPub)).catch(() => null);
+    for (const method of ['create', 'start', 'pairNewStart']) {
+      const original = host[method].bind(host);
+      host[method] = async (...args) => { await enrol(); return original(...args); };
+    }
+  }
   return {
     ws, userData, trash, journal, host, statuses, store, workers, control,
     write(p, text) { fs.mkdirSync(join(file(p), '..'), { recursive: true }); fs.writeFileSync(file(p), text); },
@@ -118,8 +131,8 @@ try {
 
   // The same directory either way: the folder itself, or the fake S3 bucket's backing directory.
   const storeDir = join(scratch, 'store');
-  fs.mkdirSync(storeDir);
-  const store = fake ? fake.bucket('wiring-store', storeDir) : storeDir;
+  fs.mkdirSync(storeDir, { recursive: true });
+  const store = fake ? fake.bucket('wiring-store', storeDir) : server ? { kind: 'neuron', endpoint: server.origin } : storeDir;
   const a = device('a', store), b = device('b', store);
   let recoveryKey;
   let tablet; // the device paired below; kept running for the removal tests
@@ -442,5 +455,6 @@ try {
 } finally {
   for (const child of children) child.kill();
   await fake?.close();
+  await server?.close();
   fs.rmSync(scratch, { recursive: true, force: true });
 }
