@@ -1,6 +1,7 @@
 // Messages between main and the sync utility process (D41). Bytes travel as
 // Uint8Array (structured clone). The worker never touches the workspace: every
 // workspace operation is an `io` request that main answers.
+import type { StoreSpec } from './types';
 
 export type WorkerMethod = 'new-device' | 'create' | 'join' | 'open' | 'sync' | 'approve' | 'clear-alarm'
   | 'pair-hello' | 'pair-new-step' | 'pair-requests' | 'pair-accept' | 'pair-add-step' | 'pair-approve' | 'pair-cancel'
@@ -20,7 +21,8 @@ export interface DeviceHex { deviceId: string; boxPub: string; boxPriv: string; 
 
 /** What the worker needs to sync one workspace; keys only in memory. */
 export interface OpenArgs {
-  storePath: string; stateDir: string; workspaceId: string;
+  /** A folder path, or an S3 store with its keys (in memory only, like the epoch keys). */
+  store: StoreSpec; stateDir: string; workspaceId: string;
   device: DeviceHex; keys: Array<[number, string]>; label: string;
 }
 

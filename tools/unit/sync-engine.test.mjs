@@ -3,19 +3,35 @@ import * as fs from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { loadSync, makeHelpers, root } from './sync-test-helpers.mjs';
+import { startFakeS3 } from './helpers/fake-s3.mjs';
 
+// `--store=s3` runs every store-backed scenario against S3Store (a fake S3 server
+// serving the same directory layout) instead of FolderStore. The in-memory model
+// runs and the seeded convergence runs do not depend on the store; they run once,
+// in the folder pass.
+const STORE = process.argv.includes('--store=s3') ? 's3' : 'folder';
 const start = performance.now();
-const s = await loadSync('sync-engine');
+const s = await loadSync(`sync-engine-${STORE}`);
 const helpers = makeHelpers(s);
 const enc = new TextEncoder();
 const text = (b) => b === null ? null : new TextDecoder().decode(b);
-const tmp = fs.mkdtempSync(path.join(root, 'tools', '.sync-engine-'));
-let fixtureId = 0, tests = 0;
+const tmp = fs.mkdtempSync(path.join(root, 'tools', `.sync-engine-${STORE}-`));
+const fake = STORE === 's3' ? await startFakeS3() : null;
+let fixtureId = 0, tests = 0, skipped = 0;
 const counts = {};
+const SKIP = Symbol('model-only');
 async function test(name, fn) {
   if (process.env.SYNC_TEST && !name.includes(process.env.SYNC_TEST)) return;
-  await fn(); tests++; counts[name] = (counts[name] ?? 0) + 1;
+  try { await fn(); } catch (e) { if (e === SKIP) { skipped++; return; } throw e; }
+  tests++; counts[name] = (counts[name] ?? 0) + 1;
   if (!name.startsWith('seed ')) process.stdout.write(`ok ${name}\n`);
+}
+/** A store over `dir`: the directory itself, or an S3 bucket the fake serves from it. */
+async function openStore(dir) {
+  if (STORE === 'folder') return new s.FolderStore(dir);
+  const store = s.createS3Store(fake.bucket(`bucket-${++fixtureId}`, dir), fake.credentials, { retry: { backoffMs: 1 } });
+  await s.probeS3Store(store);
+  return store;
 }
 
 // Fast, serialized fault/convergence model. The same engine also runs against
@@ -65,10 +81,11 @@ class Workspace {
 }
 
 async function fixture(n = 2, model = false) {
+  if (model && STORE !== 'folder') throw SKIP;
   const dir = path.join(tmp, String(++fixtureId));
   const remoteDir = path.join(dir, 'remote');
   if (!model) fs.mkdirSync(remoteDir, { recursive: true });
-  const store = model ? new MemoryStore() : new s.FolderStore(remoteDir), recoveryKey = s.generateRecoveryKey();
+  const store = model ? new MemoryStore() : await openStore(remoteDir), recoveryKey = s.generateRecoveryKey();
   const devices = [];
   for (let i = 0; i < n; i++) {
     const device = s.generateDeviceKeys(), workspace = new Workspace();
@@ -112,11 +129,20 @@ async function content(f, index, value) {
 }
 
 try {
-  await test('folder store hard-link refusal and immutable publication', async () => {
+  if (STORE === 'folder') await test('folder store hard-link refusal', async () => {
     const dir = path.join(tmp, 'no-links'); fs.mkdirSync(dir);
     assert.throws(() => new s.FolderStore(dir, () => { throw Object.assign(new Error('unsupported'), { code: 'EPERM' }); }), (e) => e.code === 'no-hard-links');
     assert.deepEqual(fs.readdirSync(dir), []);
     const store = new s.FolderStore(dir);
+    await store.putOnce('neuron-sync.json', enc.encode('first'));
+    const linkFailure = new s.FolderStore(dir, (a, b) => { if (b.endsWith('.link')) fs.linkSync(a, b); else throw Object.assign(new Error('link failed later'), { code: 'EPERM' }); });
+    await assert.rejects(linkFailure.putOnce('neuron-sync.json', enc.encode('overwrite')), /link failed/);
+    assert.equal(text(await store.get('neuron-sync.json', 10)), 'first');
+  });
+
+  await test(`${STORE} store immutable publication, names, limits and clutter`, async () => {
+    const dir = path.join(tmp, 'contract'); fs.mkdirSync(dir);
+    const store = await openStore(dir);
     assert.equal(await store.putOnce('neuron-sync.json', enc.encode('first')), 'created');
     assert.equal(await store.putOnce('neuron-sync.json', enc.encode('second')), 'exists');
     assert.equal(text(await store.get('neuron-sync.json', 5)), 'first');
@@ -128,8 +154,6 @@ try {
     const mailbox = `mailbox/${'a'.repeat(32)}.m`;
     await store.putOnce(mailbox, enc.encode('m')); await store.remove(mailbox);
     assert.equal(await store.get(mailbox, 10), null);
-    const linkFailure = new s.FolderStore(dir, (a, b) => { if (b.endsWith('.link')) fs.linkSync(a, b); else throw Object.assign(new Error('link failed later'), { code: 'EPERM' }); });
-    await assert.rejects(linkFailure.putOnce('neuron-sync.json', enc.encode('overwrite')), /link failed/);
     assert.equal(text(await store.get('neuron-sync.json', 10)), 'first');
   });
 
@@ -515,11 +539,13 @@ try {
     await pass(a);
     fs.writeFileSync(file, '{broken'); const r = await a.engine.syncOnce(); assert.equal(r.status, 'paused'); assert.match(r.reason, /corrupt/);
     assert.equal(fs.readFileSync(file, 'utf8'), '{broken');
-    const outside = path.join(tmp, 'junction-target'); fs.mkdirSync(outside);
-    fs.symlinkSync(outside, path.join(f.remoteDir, 'blobs'), process.platform === 'win32' ? 'junction' : 'dir');
-    await assert.rejects(f.store.list(''), /symlink|junction/);
-    await assert.rejects(f.store.putOnce(s.blobName('a'.repeat(64)), enc.encode('x')), /escapes|symlink|junction/);
-    assert.deepEqual(fs.readdirSync(outside), []);
+    if (STORE === 'folder') {
+      const outside = path.join(tmp, 'junction-target'); fs.mkdirSync(outside);
+      fs.symlinkSync(outside, path.join(f.remoteDir, 'blobs'), process.platform === 'win32' ? 'junction' : 'dir');
+      await assert.rejects(f.store.list(''), /symlink|junction/);
+      await assert.rejects(f.store.putOnce(s.blobName('a'.repeat(64)), enc.encode('x')), /escapes|symlink|junction/);
+      assert.deepEqual(fs.readdirSync(outside), []);
+    }
     for (const name of fs.readdirSync(path.join(root, 'src/main/sync'))) {
       const code = fs.readFileSync(path.join(root, 'src/main/sync', name), 'utf8');
       assert.ok(!/from ['"]electron['"]/.test(code));
@@ -527,7 +553,7 @@ try {
     }
   });
 
-  const seedCount = Number(process.env.SYNC_SEEDS ?? 200);
+  const seedCount = STORE === 'folder' ? Number(process.env.SYNC_SEEDS ?? 200) : 0;
   await test('commit size batching, file/workspace limits and no redundant equal-content commit', async () => {
     const ref = { chunks: Array.from({ length: 800 }, () => ({ blobId: 'ab'.repeat(32), blobKey: 'cd'.repeat(32), size: 128 * 1024 })), size: 100 * 1024 * 1024, sha: 'ef'.repeat(32) };
     const changes = Array.from({ length: 150 }, (_, i) => ({ path: `${i}.bin`, kind: 'put', base: null, content: ref, mode: 'file' }));
@@ -598,8 +624,9 @@ try {
     const retained = new Set(f.devices.flatMap((d) => [...Object.values(d.workspace.contents()), ...d.workspace.journal.map(text)]));
     for (const v of versions) assert.ok(retained.has(v), `seed ${seed} lost ${v}`);
   });
-  process.stdout.write(`ok ${seedCount} seeded three-device convergence runs\n`);
+  if (seedCount) process.stdout.write(`ok ${seedCount} seeded three-device convergence runs\n`);
 } finally {
+  await fake?.close();
   fs.rmSync(tmp, { recursive: true, force: true });
 }
-process.stdout.write(`Sync engine: ${tests} tests; ${((performance.now() - start) / 1000).toFixed(2)} s\n`);
+process.stdout.write(`Sync engine (${STORE} store): ${tests} tests${skipped ? `, ${skipped} model-only skipped` : ''}; ${((performance.now() - start) / 1000).toFixed(2)} s\n`);

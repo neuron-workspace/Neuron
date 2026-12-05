@@ -10,12 +10,15 @@ import { decodeSecret, encodeSecret, noKeychainError, type EncryptedSecret, type
 import { isConflictCopy, type SyncReport, type SyncStatus } from './status';
 import type { DeviceHex, FromWorker, IoOp, OpenArgs, Port, ToWorker, WorkerMethod } from './rpc';
 import { readPrivate, writePrivate } from './state-store';
-import { SyncError, type WorkspaceIO } from './types';
+import { SyncError, type S3Credentials, type S3StoreConfig, type StoreSpec, type WorkspaceIO } from './types';
 
 export interface WorkerProcess { port: Port; kill(): void; onExit(listener: () => void): void }
 
+/** A folder path, or where an S3 store is. Nothing secret. */
+export type StoreLocation = string | S3StoreConfig;
+
 /** Saved in the main-only `sync` settings key, per workspace folder. Nothing secret. */
-export interface SyncConfig { workspaceId: string; store: string; label: string }
+export interface SyncConfig { workspaceId: string; store: StoreLocation; label: string }
 
 export type { SyncStatus };
 
@@ -30,6 +33,8 @@ export interface HostDeps {
   warning?: string;
   now?: () => number;
   timers?: Pick<typeof globalThis, 'setTimeout' | 'clearTimeout'>;
+  /** The keys for an S3 store, from main's credential storage (S2b). Sent to the worker in memory only. */
+  s3Credentials?: (config: S3StoreConfig) => Promise<S3Credentials | null>;
 }
 
 export const SCHEDULE = { quietMs: 30_000, maxDelayMs: 5 * 60_000, rescanMs: 10 * 60_000 } as const;
@@ -62,6 +67,14 @@ export class SyncHost {
   }
 
   private get dir(): string { return path.join(this.deps.userData, 'sync'); }
+
+  /** What the worker opens: the folder, or the S3 location with its keys. No keys, no store. */
+  private async spec(store: StoreLocation): Promise<StoreSpec> {
+    if (typeof store === 'string') return store;
+    const credentials = await this.deps.s3Credentials?.(store);
+    if (!credentials) throw new SyncError('state', 'The S3 access key is missing. Sync never falls back to other credentials on this computer.');
+    return { kind: 's3', config: store, credentials };
+  }
   private timers() { return this.deps.timers ?? globalThis; }
   private now() { return (this.deps.now ?? Date.now)(); }
 
@@ -158,17 +171,17 @@ export class SyncHost {
   }
 
   /** Start syncing this workspace to an empty folder. The recovery key is returned once, for the caller to show. */
-  async create(store: string, label: string): Promise<{ config: SyncConfig; recoveryKey: string }> {
+  async create(store: StoreLocation, label: string): Promise<{ config: SyncConfig; recoveryKey: string }> {
     const device = await this.device();
-    const made = await this.call<{ workspaceId: string; keys: Array<[number, string]>; recoveryKey: string }>('create', { storePath: store, device, label });
+    const made = await this.call<{ workspaceId: string; keys: Array<[number, string]>; recoveryKey: string }>('create', { store: await this.spec(store), device, label });
     this.saveKeys(made.workspaceId, made.keys);
     return { config: { workspaceId: made.workspaceId, store, label }, recoveryKey: made.recoveryKey };
   }
 
   /** Join a sync folder another device created, with its recovery key. */
-  async join(store: string, recoveryKey: string, label: string): Promise<SyncConfig> {
+  async join(store: StoreLocation, recoveryKey: string, label: string): Promise<SyncConfig> {
     const device = await this.device();
-    const joined = await this.call<{ workspaceId: string; keys: Array<[number, string]> }>('join', { storePath: store, device, recoveryKey, label });
+    const joined = await this.call<{ workspaceId: string; keys: Array<[number, string]> }>('join', { store: await this.spec(store), device, recoveryKey, label });
     this.saveKeys(joined.workspaceId, joined.keys);
     return { workspaceId: joined.workspaceId, store, label };
   }
@@ -176,16 +189,16 @@ export class SyncHost {
   // --- pairing (design §2.3). Nonces stay here in main between calls, so a
   // restarted worker cannot lose or leak them; the worker itself is stateless.
 
-  private newPairing: { store: string; label: string; sid: string; nonce: string; confirmed: boolean; started: number } | null = null;
+  private newPairing: { store: StoreLocation; label: string; sid: string; nonce: string; confirmed: boolean; started: number } | null = null;
   /** A join request that nobody answers is withdrawn after this long. */
   static readonly PAIRING_TIMEOUT_MS = 10 * 60_000;
   private readonly addPairings = new Map<string, string>();
 
   /** This device asks to join a sync folder another device already uses. */
-  async pairNewStart(store: string, label: string): Promise<void> {
+  async pairNewStart(store: StoreLocation, label: string): Promise<void> {
     const device = await this.device();
     const sid = randomBytes(16).toString('hex'), nonce = randomBytes(32).toString('hex');
-    await this.call('pair-hello', { storePath: store, device, label, sid, nonce });
+    await this.call('pair-hello', { store: await this.spec(store), device, label, sid, nonce });
     this.newPairing = { store, label, sid, nonce, confirmed: false, started: this.now() };
   }
 
@@ -195,7 +208,7 @@ export class SyncHost {
     if (!p) return { state: 'cancelled' };
     if (this.now() - p.started > SyncHost.PAIRING_TIMEOUT_MS) { await this.pairNewCancel(); return { state: 'cancelled' }; }
     const step = await this.call<{ state: 'waiting' | 'cancelled' | 'compare' | 'added'; code?: string; workspaceId?: string; keys?: Array<[number, string]> }>(
-      'pair-new-step', { storePath: p.store, device: await this.device(), sid: p.sid, nonce: p.nonce, confirmed: p.confirmed });
+      'pair-new-step', { store: await this.spec(p.store), device: await this.device(), sid: p.sid, nonce: p.nonce, confirmed: p.confirmed });
     if (step.state === 'cancelled') this.newPairing = null;
     if (step.state !== 'added') return { state: step.state, code: step.code };
     this.saveKeys(step.workspaceId!, step.keys!);
@@ -209,7 +222,7 @@ export class SyncHost {
   async pairNewCancel(): Promise<void> {
     const p = this.newPairing;
     this.newPairing = null;
-    if (p) await this.call('pair-cancel', { storePath: p.store, sid: p.sid });
+    if (p) await this.call('pair-cancel', { store: await this.spec(p.store), sid: p.sid });
   }
 
   /** Devices asking to join through this workspace's sync folder. */
@@ -289,7 +302,7 @@ export class SyncHost {
   /** Open the engine for a configured workspace and run the first pass. */
   async start(config: SyncConfig): Promise<void> {
     const args: OpenArgs = {
-      storePath: config.store, stateDir: path.join(this.dir, config.workspaceId), workspaceId: config.workspaceId,
+      store: await this.spec(config.store), stateDir: path.join(this.dir, config.workspaceId), workspaceId: config.workspaceId,
       device: await this.device(), keys: this.loadKeys(config.workspaceId), label: config.label,
     };
     this.openArgs = args;

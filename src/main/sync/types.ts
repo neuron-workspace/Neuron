@@ -25,8 +25,28 @@ export interface WorkspaceIO {
   remove(path: string): Promise<{ success: boolean }>;
 }
 
+/** Where an S3-compatible store lives. Nothing secret: safe to keep in settings. */
+export interface S3StoreConfig {
+  kind: 's3';
+  /** Origin only, for example https://<account>.r2.cloudflarestorage.com. */
+  endpoint: string;
+  /** Explicit; R2 uses "auto". */
+  region: string;
+  bucket: string;
+  /** Optional key prefix inside the bucket, ending in "/". */
+  prefix?: string;
+  /** Optional base64 SHA-256 of the server's SubjectPublicKeyInfo (self-hosted). */
+  spkiPin?: string;
+}
+
+/** Static keys only. Passed in memory to the sync process; never logged or saved here. */
+export interface S3Credentials { accessKeyId: string; secretAccessKey: string; sessionToken?: string }
+
+/** A folder path, or an S3 store with its keys. */
+export type StoreSpec = string | { kind: 's3'; config: S3StoreConfig; credentials: S3Credentials };
+
 export class SyncError extends Error {
-  constructor(public readonly code: 'name' | 'symlink' | 'size' | 'no-hard-links' | 'state' | 'alarm' | 'workspace' | 'wait' | 'busy', message: string) {
+  constructor(public readonly code: 'name' | 'symlink' | 'size' | 'no-hard-links' | 'no-conditional-writes' | 'state' | 'alarm' | 'workspace' | 'wait' | 'busy', message: string) {
     super(message);
     this.name = 'SyncError';
   }

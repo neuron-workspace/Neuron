@@ -11,10 +11,29 @@ import { formatRecoveryKey, generateDeviceKeys, generateRecoveryKey, generateWor
 import { cancelPairing, existingDeviceAccept, existingDeviceApprove, existingDeviceStep, newDeviceHello, newDeviceStep, pairRequests } from './pairing';
 import { createRemote, joinWithRecoveryKey, type Credentials } from './remote';
 import type { DeviceHex, FromWorker, IoOp, OpenArgs, Port, ToWorker } from './rpc';
-import type { ObjectStore } from './types';
+import { createS3Store, probeS3Store } from './s3-store';
+import type { ObjectStore, StoreSpec } from './types';
 import { initSodium } from './sodium';
 import { StateStore } from './state-store';
 import { SyncError, type WorkspaceIO } from './types';
+
+/** One factory for every store the worker opens: a folder, or S3 (the SDK loads only here, D40). */
+// The last S3 store is kept, so repeated calls (pairing polls) reuse one DNS answer and its connections.
+let lastS3: { key: string; store: ReturnType<typeof createS3Store> } | null = null;
+function s3(spec: Exclude<StoreSpec, string>) {
+  const key = JSON.stringify(spec);
+  // Not destroyed when replaced: an open engine may still be using it.
+  if (lastS3?.key !== key) lastS3 = { key, store: createS3Store(spec.config, spec.credentials) };
+  return lastS3.store;
+}
+const openStore = (spec: StoreSpec): ObjectStore => typeof spec === 'string' ? new FolderStore(spec) : s3(spec);
+/** For a new or joined store: S3 must honour conditional writes before anything is written. */
+async function setupStore(spec: StoreSpec): Promise<ObjectStore> {
+  if (typeof spec === 'string') return new FolderStore(spec);
+  const store = s3(spec);
+  await probeS3Store(store);
+  return store;
+}
 
 const deviceToHex = (d: DeviceKeys): DeviceHex => ({
   deviceId: d.deviceId, boxPub: toHex(d.boxPublicKey), boxPriv: toHex(d.boxPrivateKey),
@@ -46,29 +65,29 @@ export function serve(port: Port): void {
 
   const methods: Record<string, (args: any) => Promise<unknown>> = {
     'new-device': async () => deviceToHex(generateDeviceKeys()),
-    async create({ storePath, device, label }: { storePath: string; device: DeviceHex; label: string }) {
+    async create({ store, device, label }: { store: StoreSpec; device: DeviceHex; label: string }) {
       const recovery = generateRecoveryKey();
-      const credentials = await createRemote(new FolderStore(storePath), deviceFromHex(device), recovery, label);
+      const credentials = await createRemote(await setupStore(store), deviceFromHex(device), recovery, label);
       // Shown once, by main, in a window that loads no plugins (S1c).
       return { ...credentialsOut(credentials), recoveryKey: formatRecoveryKey(recovery) };
     },
-    async join({ storePath, device, recoveryKey, label }: { storePath: string; device: DeviceHex; recoveryKey: string; label: string }) {
-      return credentialsOut(await joinWithRecoveryKey(new FolderStore(storePath), deviceFromHex(device), parseRecoveryKey(recoveryKey), label));
+    async join({ store, device, recoveryKey, label }: { store: StoreSpec; device: DeviceHex; recoveryKey: string; label: string }) {
+      return credentialsOut(await joinWithRecoveryKey(await setupStore(store), deviceFromHex(device), parseRecoveryKey(recoveryKey), label));
     },
     async open(a: OpenArgs) {
-      const store = new FolderStore(a.storePath), device = deviceFromHex(a.device);
+      const store = openStore(a.store), device = deviceFromHex(a.device);
       const credentials = { workspaceId: a.workspaceId, keys: new Map(a.keys.map(([e, k]) => [e, fromHex(k, 32)])) };
       engine = new SyncEngine({ store, state: new StateStore(a.stateDir), workspace, device, ...credentials });
       opened = { store, device, credentials };
       return true;
     },
     // Pairing, the new device's side: no engine yet, so the store and keys come with each call.
-    async 'pair-hello'({ storePath, device, label, sid, nonce }: { storePath: string; device: DeviceHex; label: string; sid: string; nonce: string }) {
-      await newDeviceHello(new FolderStore(storePath), deviceFromHex(device), label, sid, nonce);
+    async 'pair-hello'({ store, device, label, sid, nonce }: { store: StoreSpec; device: DeviceHex; label: string; sid: string; nonce: string }) {
+      await newDeviceHello(await setupStore(store), deviceFromHex(device), label, sid, nonce);
       return true;
     },
-    async 'pair-new-step'({ storePath, device, sid, nonce, confirmed }: { storePath: string; device: DeviceHex; sid: string; nonce: string; confirmed: boolean }) {
-      return newDeviceStep(new FolderStore(storePath), deviceFromHex(device), sid, nonce, confirmed === true);
+    async 'pair-new-step'({ store, device, sid, nonce, confirmed }: { store: StoreSpec; device: DeviceHex; sid: string; nonce: string; confirmed: boolean }) {
+      return newDeviceStep(openStore(store), deviceFromHex(device), sid, nonce, confirmed === true);
     },
     // Pairing, the side that already syncs: its open engine's store and keys.
     async 'pair-requests'() { return pairRequests(need().store); },
@@ -82,8 +101,8 @@ export function serve(port: Port): void {
       const o = need();
       return existingDeviceApprove(o.store, o.device, o.credentials, sid, nonce, (op) => engine!.publishDeviceOps([op]));
     },
-    async 'pair-cancel'({ storePath, sid }: { storePath?: string; sid: string }) {
-      await cancelPairing(storePath ? new FolderStore(storePath) : need().store, sid);
+    async 'pair-cancel'({ store, sid }: { store?: StoreSpec; sid: string }) {
+      await cancelPairing(store ? openStore(store) : need().store, sid);
       return true;
     },
     /** A pass, and any epoch keys it picked up (for main to keep; never shown to a page). */

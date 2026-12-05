@@ -11,8 +11,13 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { root } from './sync-test-helpers.mjs';
+import { startFakeS3 } from './helpers/fake-s3.mjs';
 
-const scratch = fs.mkdtempSync(join(root, 'tools', '.sync-wiring-'));
+// `--store=s3`: the same scenarios with the devices' worker talking to a fake S3
+// server (over loopback http) that serves the store directory as a bucket.
+const STORE = process.argv.includes('--store=s3') ? 's3' : 'folder';
+const fake = STORE === 's3' ? await startFakeS3() : null;
+const scratch = fs.mkdtempSync(join(root, 'tools', `.sync-wiring-${STORE}-`));
 const bundle = async (contents, file) => {
   const out = join(scratch, file);
   await build({ stdin: { contents, resolveDir: root, loader: 'ts' }, bundle: true, platform: 'node', format: 'cjs', outfile: out, logLevel: 'silent' });
@@ -75,6 +80,7 @@ function device(name, store, options = {}) {
     onStatus: (s) => statuses.push(s),
     timers: options.timers,
     now: options.now,
+    s3Credentials: async () => fake?.credentials ?? null,
   });
   const file = (p) => join(ws, ...p.split('/'));
   return {
@@ -110,8 +116,10 @@ try {
     }
   });
 
-  const store = join(scratch, 'store');
-  fs.mkdirSync(store);
+  // The same directory either way: the folder itself, or the fake S3 bucket's backing directory.
+  const storeDir = join(scratch, 'store');
+  fs.mkdirSync(storeDir);
+  const store = fake ? fake.bucket('wiring-store', storeDir) : storeDir;
   const a = device('a', store), b = device('b', store);
   let recoveryKey;
   let tablet; // the device paired below; kept running for the removal tests
@@ -126,20 +134,20 @@ try {
     const device = await a.host.device();
     assert.ok(!deviceFile.includes(device.signPriv) && !deviceFile.includes(device.boxPriv), 'no plaintext private key on disk');
     assert.ok(!keysFile.includes(recoveryKey.replace(/-/g, '')), 'no recovery key on disk');
-    for (const f of ['neuron-sync.json', `devices/${device.deviceId}.json`]) assert.ok(fs.existsSync(join(store, f)), f);
+    for (const f of ['neuron-sync.json', `devices/${device.deviceId}.json`]) assert.ok(fs.existsSync(join(storeDir,f)), f);
     a.config = made.config;
   });
 
   await test('a note written on one device reaches the other through the store, never in plaintext', async () => {
     a.write('notes/hello.md', '# Hello from A, a secret phrase');
     await a.pass();
-    const config = await b.host.join(store, recoveryKey, 'Desktop');
+    const config = await b.host.join(storeDir,recoveryKey, 'Desktop');
     assert.equal(config.workspaceId, a.config.workspaceId);
     await b.host.start(config);
     await b.pass();
     assert.equal(b.read('notes/hello.md'), '# Hello from A, a secret phrase');
-    const everything = fs.readdirSync(store, { recursive: true }).filter((p) => fs.statSync(join(store, p)).isFile())
-      .map((p) => fs.readFileSync(join(store, p)).toString('latin1')).join('\n');
+    const everything = fs.readdirSync(storeDir,{ recursive: true }).filter((p) => fs.statSync(join(storeDir,p)).isFile())
+      .map((p) => fs.readFileSync(join(storeDir,p)).toString('latin1')).join('\n');
     assert.ok(!everything.includes('secret phrase') && !everything.includes('hello.md'), 'store holds no file names or content in plaintext');
   });
 
@@ -210,10 +218,10 @@ try {
   });
 
   await test('turning sync off and joining the same folder again resumes this device, writing nothing', async () => {
-    const files = () => (fs.readdirSync(store, { recursive: true })).filter((p) => fs.statSync(join(store, p)).isFile()).sort();
+    const files = () => (fs.readdirSync(storeDir,{ recursive: true })).filter((p) => fs.statSync(join(storeDir,p)).isFile()).sort();
     b.host.stop();
     const before = files();
-    const config = await b.host.join(store, recoveryKey, 'Desktop');
+    const config = await b.host.join(storeDir,recoveryKey, 'Desktop');
     assert.deepEqual(files(), before, 'rejoining writes nothing to the store');
     await b.host.start(config);
     a.write('notes/after-rejoin.md', 'still syncing'); await a.pass(); await b.pass();
@@ -238,7 +246,7 @@ try {
     assert.equal(added.state, 'added');
     assert.equal(added.config.workspaceId, a.config.workspaceId);
     assert.equal((await a.host.pairRequests()).some((r) => r.sid === request.sid), false, 'request gone');
-    assert.equal(fs.readdirSync(join(store, 'mailbox')).length, 0, 'the mailbox is emptied');
+    assert.equal(fs.readdirSync(join(storeDir,'mailbox')).length, 0, 'the mailbox is emptied');
     await e.host.start(added.config); await e.pass();
     assert.equal(e.read('notes/hello.md'), a.read('notes/hello.md'), 'the paired device has the workspace');
     e.write('notes/from-tablet.md', 'paired'); await e.pass(); await a.pass();
@@ -247,7 +255,7 @@ try {
   });
 
   await test('pairing refuses a duplicated message, a reveal that does not open its commitment, and a swapped nonce', async () => {
-    const mailbox = (msg) => { fs.mkdirSync(join(store, 'mailbox'), { recursive: true }); fs.writeFileSync(join(store, 'mailbox', `${'f'.repeat(31)}${Math.floor(Math.random() * 9)}.m`), JSON.stringify(msg)); };
+    const mailbox = (msg) => { fs.mkdirSync(join(storeDir,'mailbox'), { recursive: true }); fs.writeFileSync(join(storeDir,'mailbox', `${'f'.repeat(31)}${Math.floor(Math.random() * 9)}.m`), JSON.stringify(msg)); };
     // A second hello in one session.
     const f = device('f', store);
     await f.host.pairNewStart(store, 'Phone');
@@ -255,7 +263,7 @@ try {
     mailbox({ v: 1, sid: req.sid, step: 'hello', commit: 'ab'.repeat(32), label: 'Phone' });
     await assert.rejects(a.host.pairAddAccept(req.sid), /tampered/);
     await f.host.pairNewCancel();
-    for (const n of fs.readdirSync(join(store, 'mailbox'))) fs.rmSync(join(store, 'mailbox', n));
+    for (const n of fs.readdirSync(join(storeDir,'mailbox'))) fs.rmSync(join(storeDir,'mailbox', n));
     // A reveal for keys other than the committed ones.
     const g = device('g', store);
     await g.host.pairNewStart(store, 'Laptop 2');
@@ -265,14 +273,14 @@ try {
     await assert.rejects(a.host.pairAddPoll(req2.sid), /tampered/);
     await assert.rejects(a.host.pairAddApprove(req2.sid), /tampered/);
     await g.host.pairNewCancel();
-    for (const n of fs.readdirSync(join(store, 'mailbox'))) fs.rmSync(join(store, 'mailbox', n));
+    for (const n of fs.readdirSync(join(storeDir,'mailbox'))) fs.rmSync(join(storeDir,'mailbox', n));
     // The folder swaps the old device's nonce for its own: the old device notices.
     const k = device('k', store);
     await k.host.pairNewStart(store, 'Kiosk');
     const [req3] = (await a.host.pairRequests()).filter((r) => r.label === 'Kiosk');
     await a.host.pairAddAccept(req3.sid);
-    for (const n of fs.readdirSync(join(store, 'mailbox'))) {
-      if (JSON.parse(fs.readFileSync(join(store, 'mailbox', n), 'utf8')).step === 'nonce') fs.rmSync(join(store, 'mailbox', n));
+    for (const n of fs.readdirSync(join(storeDir,'mailbox'))) {
+      if (JSON.parse(fs.readFileSync(join(storeDir,'mailbox', n), 'utf8')).step === 'nonce') fs.rmSync(join(storeDir,'mailbox', n));
     }
     mailbox({ v: 1, sid: req3.sid, step: 'nonce', nonce: '34'.repeat(32), deviceId: (await a.host.device()).deviceId });
     await assert.rejects(a.host.pairAddPoll(req3.sid), /tampered/);
@@ -308,11 +316,11 @@ try {
     const bId = (await b.host.device()).deviceId, aId = (await a.host.device()).deviceId, tId = (await tablet.host.device()).deviceId;
     const before = (await a.host.devices()).epoch;
     await assert.rejects(a.host.removeDevice(bId, 'not a recovery key'));
-    assert.equal(fs.existsSync(join(store, 'keys', String(before + 1))), false, 'a wrong key writes nothing');
+    assert.equal(fs.existsSync(join(storeDir,'keys', String(before + 1))), false, 'a wrong key writes nothing');
     await a.host.removeDevice(bId, recoveryKey);
     const next = before + 1;
-    for (const id of [aId, tId, 'recovery']) assert.ok(fs.existsSync(join(store, 'keys', String(next), `${id}.env`)), `envelope for ${id}`);
-    assert.equal(fs.existsSync(join(store, 'keys', String(next), `${bId}.env`)), false, 'none for the removed device');
+    for (const id of [aId, tId, 'recovery']) assert.ok(fs.existsSync(join(storeDir,'keys', String(next), `${id}.env`)), `envelope for ${id}`);
+    assert.equal(fs.existsSync(join(storeDir,'keys', String(next), `${bId}.env`)), false, 'none for the removed device');
     assert.equal((await a.host.devices()).epoch, next);
 
     const removed = await b.host.pass();
@@ -337,7 +345,7 @@ try {
     await a.host.pairAddCancel(again.sid); await b.host.pairNewCancel();
     // A new device joins with the recovery key: it opens every epoch.
     const r = device('r', store);
-    const config = await r.host.join(store, recoveryKey, 'Rescue');
+    const config = await r.host.join(storeDir,recoveryKey, 'Rescue');
     await r.host.start(config); await r.pass();
     assert.equal(r.read('notes/after-removal.md'), 'only for the devices that stay');
     // And a new device pairs: the old device writes it an envelope for every epoch.
@@ -375,7 +383,7 @@ try {
   await test('an unreadable ignore file pauses the pass instead of syncing what was meant to stay', async () => {
     const c = device('c', store);
     c.host.deps.readIgnore = async () => { throw new Error('EACCES'); };
-    const config = await c.host.join(store, recoveryKey, 'Third');
+    const config = await c.host.join(storeDir,recoveryKey, 'Third');
     await c.host.start(config);
     const status = await c.host.pass();
     assert.equal(status.state, 'paused');
@@ -385,7 +393,7 @@ try {
 
   await test('no keychain: sync refuses to set up, with the existing message', async () => {
     const d = device('d', store, { keychain: false });
-    await assert.rejects(d.host.join(store, recoveryKey, 'No keychain'), /keychain/i);
+    await assert.rejects(d.host.join(storeDir,recoveryKey, 'No keychain'), /keychain/i);
     assert.equal(fs.existsSync(join(d.userData, 'sync', 'device.json')), false);
     d.host.stop();
   });
@@ -430,8 +438,9 @@ try {
   });
 
   a.host.stop(); b.host.stop(); tablet?.host.stop();
-  console.log(`sync-wiring: ${passed} checks passed`);
+  console.log(`sync-wiring (${STORE} store): ${passed} checks passed`);
 } finally {
   for (const child of children) child.kill();
+  await fake?.close();
   fs.rmSync(scratch, { recursive: true, force: true });
 }
