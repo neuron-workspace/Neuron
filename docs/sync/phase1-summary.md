@@ -36,6 +36,7 @@
 
 ## Limits and next work
 
+- [S3 setup guide](s3-setup.md) covers bucket permissions and connection settings.
 - Phase 1 is limited to a local folder and hard-link-capable file systems; FAT/exFAT and unsupported shares are refused. One computer cannot use two local folders for the same sync folder. A removed device retains data it already held; removal protects subsequent sync. Rotation does not deduplicate across epochs.
 - The engine cannot detect rollback of its entire local state without an independent trust anchor. FastCDC can change more than four chunks for inserts near a cut. Transfers are sequential; 100 MiB/file and 20,000-path limits apply, with retained tombstones counting toward the latter. Packing, GC, rename tracking, a history browser and three-way merge remain later work.
 - **T-080d:** freeze format v1 before user data is written; add the standalone decrypt script and Semgrep rules; complete applicable security tests, crash-kill and decoder fuzz targets, ASVS V2/V5/V11/V14 review, and Windows/macOS/Linux runs. The handoff says C1 onward had not run on Linux or macOS because OSV blocked those jobs. The experimental gate stays until these gates pass; independent review is still required before default-on sync.

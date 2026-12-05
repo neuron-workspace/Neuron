@@ -10,8 +10,9 @@ import * as fs from 'fs';
 import * as os from 'os';
 import { folderKey, listedWorkspaces } from '../recentRepos';
 import type { WriteJournal } from '../journal';
-import { SyncHost, type SyncConfig } from '../sync/host';
+import { SyncHost, type SyncConfig, type StoreLocation } from '../sync/host';
 import { IGNORE_FILE } from '../sync/ignore';
+import { describeS3, parseS3Credentials, parseS3Target, S3CredentialStore } from '../sync/s3-setup';
 import { createWorkspaceIO } from '../sync/workspace-io';
 import { openSafe } from '../safe-fs';
 import {
@@ -46,8 +47,21 @@ function syncConfigOf(dir: string): SyncConfig | null {
   const entry = workspaces && typeof workspaces === 'object' && Object.hasOwn(workspaces, key) ? (workspaces as Record<string, unknown>)[key] : undefined;
   if (!entry || typeof entry !== 'object') return null;
   const { workspaceId, store, label } = entry as Record<string, unknown>;
-  return typeof workspaceId === 'string' && typeof store === 'string' && typeof label === 'string' ? { workspaceId, store, label } : null;
+  const location = storeOf(store);
+  return typeof workspaceId === 'string' && location && typeof label === 'string' ? { workspaceId, store: location, label } : null;
 }
+
+/** Saved as `{kind:'folder', path}` or `{kind:'s3', ...}`; a bare path (Phase 1) is a folder. Anything else: no sync. */
+function storeOf(saved: unknown): StoreLocation | null {
+  if (typeof saved === 'string') return saved;
+  const kind = saved && typeof saved === 'object' ? (saved as { kind?: unknown }).kind : undefined;
+  if (kind === 'folder') { const folder = (saved as { path?: unknown }).path; return typeof folder === 'string' ? folder : null; }
+  if (kind !== 's3') return null;
+  try { return parseS3Target(saved); } catch { return null; }
+}
+
+/** The S3 access keys, keychain-wrapped in <userData>/sync/credentials.json. */
+const s3Keys = () => new S3CredentialStore(app.getPath('userData'), secretCodec());
 
 /** `.neuron/sync-ignore`, or '' when there is none. Unreadable stops the pass: never sync what was meant to stay. */
 async function readSyncIgnore(dir: string): Promise<string> {
@@ -78,6 +92,8 @@ function newSyncHost(dir: string, journal: WriteJournal): SyncHost {
     readIgnore: () => readSyncIgnore(dir),
     userData: app.getPath('userData'),
     codec: secretCodec(),
+    // In memory to the sync process only. A workspace that syncs gets them only for the store setup saved.
+    s3Credentials: async (config) => s3Keys().forStore(folderKey(dir), config, syncConfigOf(dir) !== null),
     // Q19: warn, do not block.
     warning: CLOUD_HINTS.some((hint) => lower.includes(hint))
       ? 'This workspace is inside a folder another service already syncs (such as OneDrive or Dropbox). Two services changing the same files can conflict; choose one.'
@@ -94,10 +110,16 @@ function newSyncHost(dir: string, journal: WriteJournal): SyncHost {
 function saveSyncConfig(dir: string, config: SyncConfig | null): boolean {
   const settings = readSettings();
   const all = settings.sync && typeof settings.sync === 'object' ? settings.sync as { workspaces?: Record<string, SyncConfig> } : {};
-  const workspaces: Record<string, SyncConfig> = { ...(all.workspaces && typeof all.workspaces === 'object' ? all.workspaces : {}) };
-  if (config) workspaces[folderKey(dir)] = config; else delete workspaces[folderKey(dir)];
+  const workspaces: Record<string, unknown> = { ...(all.workspaces && typeof all.workspaces === 'object' ? all.workspaces : {}) };
+  if (config) workspaces[folderKey(dir)] = { ...config, store: typeof config.store === 'string' ? { kind: 'folder', path: config.store } : config.store };
+  else delete workspaces[folderKey(dir)];
   settings.sync = { ...all, workspaces };
-  return writeSettings(settings);
+  if (!writeSettings(settings)) return false;
+  // From now on the saved S3 key goes to this store only.
+  if (config && typeof config.store !== 'string') {
+    try { s3Keys().bind(folderKey(dir), config.store); } catch { /* a damaged credentials file: start refuses, with its message */ }
+  }
+  return true;
 }
 
 /**
@@ -169,6 +191,22 @@ async function chooseSyncFolder(entry: AppWindow, dir: string, purpose: 'create'
   }
 }
 
+/** Where setup, join or pairing goes: the S3 location Settings sent, or else a folder main asks for. */
+async function chooseStore(entry: AppWindow, dir: string, purpose: 'create' | 'join', target: unknown): Promise<{ store?: StoreLocation; error?: string }> {
+  if (target === undefined) return chooseSyncFolder(entry, dir, purpose);
+  try { return { store: parseS3Target(target) }; }
+  catch (error) { return { error: error instanceof Error ? error.message : String(error) }; }
+}
+
+/** A running host was given the old S3 key: start it again with the new one. */
+function restartSync(dir: string): void {
+  const running = syncHosts.get(folderKey(dir));
+  if (!running) return;
+  running.host.stop();
+  syncHosts.delete(folderKey(dir));
+  reconcileSync();
+}
+
 // Pairing, this device joining (design §2.3). Its host lives for the whole
 // exchange: the nonce stays in main between the person's steps.
 const pairingHosts = new Map<string, SyncHost>();
@@ -208,6 +246,13 @@ export function reconcileSync(): void {
 }
 
 export function registerSyncIpc(): void {
+  // D45: focus starts a short burst of passes for an S3 store (a folder store ignores it).
+  app.on('browser-window-focus', (_event, window) => {
+    for (const entry of appWindows.values()) {
+      if (entry.window === window && entry.kind === 'workspace' && entry.repo) syncHosts.get(folderKey(entry.repo))?.host.focus();
+    }
+  });
+
   // A workspace window's own sync state, for its status bar: state and reason only.
   ipcMain.handle('sync:status', (event) => {
     const entry = entryOf(event);
@@ -227,19 +272,24 @@ export function registerSyncIpc(): void {
     return listedWorkspaces(recent, null, null).map(({ dir }) => {
       const key = folderKey(dir);
       const config = syncConfigOf(dir);
+      const store = config?.store;
       return {
         ...repoInfo(dir), missing: !isFolder(dir), open: shown.has(key),
-        store: config?.store ?? null, pending: pendingSyncSetup.get(key)?.recoveryKey ?? null,
+        store: store === undefined ? null : typeof store === 'string' ? store : describeS3(store),
+        storeKind: store === undefined ? null : typeof store === 'string' ? 'folder' : 's3',
+        // Whether an S3 key is saved; the key itself never leaves main.
+        s3Key: s3Keys().has(key),
+        pending: pendingSyncSetup.get(key)?.recoveryKey ?? null,
         status: syncHosts.get(key)?.host.current() ?? null,
       };
     });
   });
 
-  ipcMain.handle('sync:setup', async (event, dir: unknown) => {
+  ipcMain.handle('sync:setup', async (event, dir: unknown, s3?: unknown) => {
     const target = syncTarget(event, dir);
     if (!target) return { success: false, error: 'Sync can only be set up from Settings, for a workspace Neuron knows.' };
     if (syncConfigOf(target.dir)) return { success: false, error: 'This workspace already syncs.' };
-    const chosen = await chooseSyncFolder(target.entry, target.dir, 'create');
+    const chosen = await chooseStore(target.entry, target.dir, 'create', s3);
     if (!chosen.store) return { success: false, error: chosen.error };
     try {
       const made = await withSyncHost(target.dir, (host) => host.create(chosen.store!, deviceLabel()));
@@ -272,12 +322,12 @@ export function registerSyncIpc(): void {
     return { success: true };
   });
 
-  ipcMain.handle('sync:join', async (event, dir: unknown, recoveryKey: unknown) => {
+  ipcMain.handle('sync:join', async (event, dir: unknown, recoveryKey: unknown, s3?: unknown) => {
     const target = syncTarget(event, dir);
     if (!target) return { success: false, error: 'Sync can only be set up from Settings, for a workspace Neuron knows.' };
     if (typeof recoveryKey !== 'string' || recoveryKey.length > 200) return { success: false, error: 'Enter the recovery key.' };
     if (syncConfigOf(target.dir)) return { success: false, error: 'This workspace already syncs.' };
-    const chosen = await chooseSyncFolder(target.entry, target.dir, 'join');
+    const chosen = await chooseStore(target.entry, target.dir, 'join', s3);
     if (!chosen.store) return { success: false, error: chosen.error };
     try {
       const config = await withSyncHost(target.dir, (host) => host.join(chosen.store!, recoveryKey, deviceLabel()));
@@ -292,7 +342,7 @@ export function registerSyncIpc(): void {
     }
   });
 
-  ipcMain.handle('sync:pair-new', async (event, dir: unknown, action: unknown) => {
+  ipcMain.handle('sync:pair-new', async (event, dir: unknown, action: unknown, s3?: unknown) => {
     const target = syncTarget(event, dir);
     if (!target || typeof action !== 'string') return { success: false, error: 'Not available here.' };
     const key = folderKey(target.dir);
@@ -300,7 +350,7 @@ export function registerSyncIpc(): void {
       if (action === 'start') {
         if (syncConfigOf(target.dir)) return { success: false, error: 'This workspace already syncs.' };
         if (!writeJournal) return { success: false, error: 'Sync is not ready yet.' };
-        const chosen = await chooseSyncFolder(target.entry, target.dir, 'join');
+        const chosen = await chooseStore(target.entry, target.dir, 'join', s3);
         if (!chosen.store) return { success: false, error: chosen.error };
         // A new start replaces an old one: its request leaves the mailbox first.
         const previous = pairingHosts.get(key);
@@ -363,6 +413,43 @@ export function registerSyncIpc(): void {
     if (typeof recoveryKey !== 'string' || recoveryKey.length > 200) return { success: false, error: 'Enter the recovery key.' };
     try { await host.removeDevice(deviceId, recoveryKey); notifySyncChanged(); return { success: true }; }
     catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) }; }
+  });
+
+  // S3 access key: write-only. Settings learns "saved / not saved" from sync:list, never the key.
+  ipcMain.handle('sync:s3-save-key', (event, dir: unknown, credentials: unknown) => {
+    const target = syncTarget(event, dir);
+    if (!target) return { success: false, error: 'Not available here.' };
+    const parsed = parseS3Credentials(credentials);
+    if (!parsed) return { success: false, error: 'Enter the access key ID and the secret access key.' };
+    try {
+      s3Keys().save(folderKey(target.dir), parsed);
+      const config = syncConfigOf(target.dir);
+      // A workspace that already syncs: the new key is for its store, and a running sync restarts with it.
+      if (config && typeof config.store !== 'string') s3Keys().bind(folderKey(target.dir), config.store);
+      restartSync(target.dir);
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    } finally { notifySyncChanged(); }
+  });
+  ipcMain.handle('sync:s3-clear-key', (event, dir: unknown) => {
+    const target = syncTarget(event, dir);
+    if (!target) return { success: false, error: 'Not available here.' };
+    try { s3Keys().clear(folderKey(target.dir)); restartSync(target.dir); return { success: true }; }
+    catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) }; }
+    finally { notifySyncChanged(); }
+  });
+  // "Test connection": the setup check (conditional writes honoured) with the saved key; the exact refusal comes back.
+  ipcMain.handle('sync:s3-test', async (event, dir: unknown, s3: unknown) => {
+    const target = syncTarget(event, dir);
+    if (!target) return { success: false, error: 'Not available here.' };
+    try {
+      const config = parseS3Target(s3);
+      await withSyncHost(target.dir, (host) => host.probe(config));
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
   });
 
   ipcMain.handle('sync:now', syncAction((host) => host.pass()));

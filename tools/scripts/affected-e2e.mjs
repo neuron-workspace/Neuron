@@ -28,7 +28,7 @@ export const areas = [
   [/^(features\/graph\/((FloatingGraph|GraphCanvas|SigmaGraph)\.tsx|(graph-layout|graph-fit|knowledge-graph)\.ts)|plugins\/builtin\/graph\.tsx)$/, ['graph']],
   [/^(shell\/(TitleBar|NeuronMark)\.tsx|lib\/(platform|theme)\.ts)$/, ['window-chrome']],
   [/^lib\/theme\.ts$/, ['workspace']],
-  [/^features\/settings\/(SyncPage|SyncNotice)\.tsx$/, ['sync']],
+  [/^features\/settings\/(SyncPage|SyncNotice|SyncS3)\.tsx$/, ['sync', 'sync-s3']],
 ];
 
 // Paths are relative to src/main. Main-process modules used by one area only;
@@ -42,11 +42,11 @@ export const mainAreas = [
   [/^workspace-rename\.ts$/, ['links']],
   [/^(workspace-windows|recentRepos|templates)\.ts$/, ['workspace']],
   [/^menu\.ts$/, ['window-chrome']],
-  [/^sync\/.*$/, ['sync']],
+  [/^sync\/.*$/, ['sync', 'sync-s3']],
   // IPC modules (RF2) that serve one feature. The rest of ipc/ (context,
   // notes, settings, workspace, window, ai) serves many, so it runs all.
   [/^ipc\/terminal\.ts$/, ['terminal']],
-  [/^ipc\/sync\.ts$/, ['sync']],
+  [/^ipc\/sync\.ts$/, ['sync', 'sync-s3']],
 ];
 
 // A detailed spec (the full suite) belongs to a feature: a change to it on dev

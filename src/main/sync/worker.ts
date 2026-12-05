@@ -118,6 +118,12 @@ export function serve(port: Port): void {
       return { report, newKeys: engine.takeNewKeys().map(([e, k]) => [e, toHex(k)] as [number, string]) };
     },
     async devices() { if (!engine) throw new SyncError('state', 'Sync is not open'); return engine.devices(); },
+    /** Settings' "Test connection": the setup check alone, nothing written that a listing sees. */
+    async probe({ store }: { store: StoreSpec }) {
+      if (typeof store === 'string') throw new SyncError('workspace', 'Only an S3 store can be tested.');
+      await probeS3Store(s3(store));
+      return true;
+    },
     async 'new-key'() { return toHex(generateWorkspaceKey()); },
     async 'remove-device'({ deviceId, recoveryKey, epoch, key }: { deviceId: string; recoveryKey: string; epoch: number; key: string }) {
       if (!engine) throw new SyncError('state', 'Sync is not open');

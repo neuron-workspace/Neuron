@@ -41,6 +41,14 @@ export interface HostDeps {
 
 export const SCHEDULE = { quietMs: 30_000, maxDelayMs: 5 * 60_000, rescanMs: 10 * 60_000 } as const;
 
+/**
+ * D45: LIST requests on S3 are billed, so an S3 store is never polled on a short
+ * fixed timer. After window focus or a local edit the next passes come quickly,
+ * doubling from burstMs, then settle at idleMs. A folder store keeps the plain rescan.
+ */
+export const S3_POLL = { burstMs: 15_000, idleMs: 5 * 60_000 } as const;
+export const s3PollDelay = (step: number): number => Math.min(S3_POLL.idleMs, S3_POLL.burstMs * 2 ** Math.max(0, step));
+
 const isHex = (v: unknown, chars: number) => typeof v === 'string' && new RegExp(`^[0-9a-f]{${chars}}$`).test(v);
 
 const open = (secret: unknown, codec: SecretCodec): string => {
@@ -59,6 +67,9 @@ export class SyncHost {
   private quiet: ReturnType<typeof setTimeout> | null = null;
   private rescan: ReturnType<typeof setTimeout> | null = null;
   private firstTouch: number | null = null;
+  /** S3 only: passes since the last focus or edit, for the back-off. */
+  private pollStep = 0;
+  private lastPassAt: number | null = null;
   private stopped = false;
   /** What open needs; re-sent to a worker that was started after a crash. */
   private openArgs: OpenArgs | null = null;
@@ -198,6 +209,11 @@ export class SyncHost {
     return { workspaceId: joined.workspaceId, store, label };
   }
 
+  /** Settings' "Test connection": the S3 setup check alone, with the saved key. Throws the exact refusal. */
+  async probe(store: S3StoreConfig): Promise<void> {
+    await this.call('probe', { store: await this.spec(store) });
+  }
+
   // --- pairing (design §2.3). Nonces stay here in main between calls, so a
   // restarted worker cannot lose or leak them; the worker itself is stateless.
 
@@ -327,10 +343,36 @@ export class SyncHost {
   touch(): void {
     if (this.stopped) return;
     const t = this.timers();
+    this.pollStep = 0;
     this.firstTouch ??= this.now();
     if (this.quiet) t.clearTimeout(this.quiet);
     const wait = Math.max(0, Math.min(SCHEDULE.quietMs, this.firstTouch + SCHEDULE.maxDelayMs - this.now()));
     this.quiet = t.setTimeout(() => { this.quiet = null; void this.pass(); }, wait);
+  }
+
+  /** An S3 store: polled through a remote listing (billed), so on the D45 schedule. */
+  private remote(): boolean { return !!this.openArgs && typeof this.openArgs.store !== 'string'; }
+
+  /**
+   * A window showing this workspace got focus: for an S3 store, a pass now and a new
+   * burst. Focus within burstMs of the last pass only restarts the burst, so
+   * switching windows back and forth does not multiply LIST requests.
+   */
+  focus(): void {
+    if (this.stopped || !this.remote()) return;
+    this.pollStep = 0;
+    if (this.lastPassAt !== null && this.now() - this.lastPassAt < S3_POLL.burstMs) { this.schedule(); return; }
+    void this.pass();
+  }
+
+  /** The next unprompted pass: the S3 back-off, or a folder store's rescan (the watcher can stop, design §3.5). */
+  private schedule(): void {
+    const t = this.timers();
+    if (this.rescan) t.clearTimeout(this.rescan);
+    this.rescan = null;
+    if (this.stopped) return;
+    const delay = this.remote() ? s3PollDelay(this.pollStep++) : SCHEDULE.rescanMs;
+    this.rescan = t.setTimeout(() => void this.pass(), delay);
   }
 
   /** One pass now. Asked for while one runs, it runs once right after, and resolves with that one. */
@@ -343,6 +385,7 @@ export class SyncHost {
 
   private async run(): Promise<SyncStatus> {
     this.firstTouch = null;
+    this.lastPassAt = this.now();
     this.setStatus({ state: 'syncing' });
     try {
       await this.ensureOpen();
@@ -356,10 +399,7 @@ export class SyncHost {
     } catch (error) {
       this.setStatus({ state: 'paused', reason: error instanceof Error ? error.message : String(error), lastPass: this.now() });
     } finally {
-      const t = this.timers();
-      if (this.rescan) t.clearTimeout(this.rescan);
-      // The watcher can stop (design §3.5): a full rescan every 10 minutes anyway.
-      if (!this.stopped) this.rescan = t.setTimeout(() => void this.pass(), SCHEDULE.rescanMs);
+      this.schedule();
     }
     return this.status;
   }

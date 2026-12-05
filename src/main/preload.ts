@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer } from 'electron';
 
 interface RepositoryInfo { path: string; name: string; cloud: boolean }
 interface AiMessage { role: 'user' | 'assistant'; content: string }
+/** Where an S3 store is; main checks every field. Nothing secret. */
+interface S3Target { kind: 's3'; endpoint: string; region: string; bucket: string; prefix?: string; spkiPin?: string }
 let fileBase: string | undefined;
 
 contextBridge.exposeInMainWorld('electronAPI', {
@@ -60,15 +62,19 @@ contextBridge.exposeInMainWorld('electronAPI', {
     available: () => ipcRenderer.invoke('sync:available'),
     status: () => ipcRenderer.invoke('sync:status'),
     list: () => ipcRenderer.invoke('sync:list'),
-    setup: (dir: string) => ipcRenderer.invoke('sync:setup', dir),
+    setup: (dir: string, s3?: S3Target) => ipcRenderer.invoke('sync:setup', dir, s3),
     confirm: (dir: string, typed: string) => ipcRenderer.invoke('sync:confirm', dir, typed),
     cancel: (dir: string) => ipcRenderer.invoke('sync:cancel', dir),
-    join: (dir: string, recoveryKey: string) => ipcRenderer.invoke('sync:join', dir, recoveryKey),
+    join: (dir: string, recoveryKey: string, s3?: S3Target) => ipcRenderer.invoke('sync:join', dir, recoveryKey, s3),
     now: (dir: string) => ipcRenderer.invoke('sync:now', dir),
     approve: (dir: string, token: string) => ipcRenderer.invoke('sync:approve', dir, token),
     clearAlarm: (dir: string) => ipcRenderer.invoke('sync:clear-alarm', dir),
     disable: (dir: string) => ipcRenderer.invoke('sync:disable', dir),
-    pairNew: (dir: string, action: 'start' | 'poll' | 'confirm' | 'cancel') => ipcRenderer.invoke('sync:pair-new', dir, action),
+    pairNew: (dir: string, action: 'start' | 'poll' | 'confirm' | 'cancel', s3?: S3Target) => ipcRenderer.invoke('sync:pair-new', dir, action, s3),
+    // The S3 key goes one way: main keeps it, nothing reads it back.
+    s3SaveKey: (dir: string, credentials: { accessKeyId: string; secretAccessKey: string }) => ipcRenderer.invoke('sync:s3-save-key', dir, credentials),
+    s3ClearKey: (dir: string) => ipcRenderer.invoke('sync:s3-clear-key', dir),
+    s3Test: (dir: string, s3: S3Target) => ipcRenderer.invoke('sync:s3-test', dir, s3),
     devices: (dir: string) => ipcRenderer.invoke('sync:devices', dir),
     removeDevice: (dir: string, deviceId: string, recoveryKey: string) => ipcRenderer.invoke('sync:remove-device', dir, deviceId, recoveryKey),
     pairAdd: (dir: string, action: 'list' | 'accept' | 'poll' | 'approve' | 'cancel', sid?: string) => ipcRenderer.invoke('sync:pair-add', dir, action, sid),
