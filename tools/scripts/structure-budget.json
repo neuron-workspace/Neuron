@@ -3,6 +3,7 @@
   "mainLines": 470,
   "appLines": 1650,
   "unusedUiFiles": 18,
+  "unreferencedSourceFiles": 0,
   "filesOver600Lines": 12,
   "toolsEntries": 5,
   "mainEntries": 32,

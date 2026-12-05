@@ -32,6 +32,40 @@ for (const file of renderer) {
   };
   visit(ast);
 }
+// Unreferenced source files: a file under src/ that no source, unit test,
+// script or e2e file imports, and whose path no test names (the unit tests
+// bundle src/ through esbuild stdin strings such as `./src/main/sync/worker`).
+// The entry points are the roots: main and preload (package.json, BrowserWindow),
+// the sync worker (utilityProcess.fork by path) and the renderer's main.tsx
+// (index.html).
+const entries = new Set(['src/main/main.ts', 'src/main/preload.ts', 'src/main/sync/worker.ts', 'src/renderer/main.tsx'].map(path.normalize));
+const scanned = [...source, ...walk('tools'), ...walk('e2e')].filter(file => /\.[cm]?[jt]sx?$/.test(file));
+const resolveSource = target => {
+  const base = target.replace(/\.[cm]?js$/, '');
+  return [target, ...['.ts', '.tsx', '.js', '.mjs', '.cjs'].flatMap(ext => [base + ext, path.join(target, 'index' + ext)])]
+    .map(candidate => path.relative(process.cwd(), path.resolve(candidate)))
+    .find(candidate => source.includes(candidate));
+};
+const imported = new Set();
+const allText = [];
+for (const file of scanned) {
+  const text = readFileSync(file, 'utf8');
+  allText.push(text);
+  const ast = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const visit = node => {
+    if (ts.isStringLiteralLike(node) && /^(\.{1,2}\/|@\/)/.test(node.text)) {
+      const spec = node.text;
+      const target = spec.startsWith('@/') ? path.join('src', 'renderer', spec.slice(2)) : path.join(path.dirname(file), spec);
+      const hit = resolveSource(target);
+      if (hit && hit !== file) imported.add(hit);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(ast);
+}
+const corpus = allText.join('\n');
+const unreferenced = source.filter(file => !file.endsWith('.d.ts') && !entries.has(file) && !imported.has(file)
+  && !corpus.includes(file.split(path.sep).join('/').replace(/\.[cm]?[jt]sx?$/, '')));
 const lines = file => {
   const text = readFileSync(file, 'utf8');
   return text ? text.split(/\r?\n/).length - Number(text.endsWith('\n')) : 0;
@@ -43,6 +77,7 @@ const actual = {
   mainLines: lines('src/main/main.ts'),
   appLines: lines('src/renderer/shell/App.tsx'),
   unusedUiFiles: unusedUi.length,
+  unreferencedSourceFiles: unreferenced.length,
   filesOver600Lines: largeFiles.length,
   toolsEntries: readdirSync('tools').length,
   mainEntries: readdirSync('src/main').length,
@@ -50,6 +85,7 @@ const actual = {
 };
 const budget = JSON.parse(readFileSync('tools/scripts/structure-budget.json', 'utf8'));
 console.log('Unused UI files:', unusedUi.join(', ') || 'none');
+console.log('Unreferenced source files:', unreferenced.join(', ') || 'none');
 console.log('Files over 600 lines:', largeFiles.join(', ') || 'none');
 for (const [name, value] of Object.entries(actual)) {
   console.log(`${name}: ${value} (budget: ${budget[name]})`);

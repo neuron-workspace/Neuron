@@ -1,7 +1,7 @@
 # Dependencies and generated application output
 node_modules/
 dist/
-release/
+/release/
 coverage/
 out/
 
