@@ -14,7 +14,7 @@ export const s3Target = (f: S3Fields): S3Target => ({ kind: 's3', endpoint: f.en
 const api = () => window.electronAPI.sync;
 const inputClass = 'mt-1 block w-full rounded-md border border-[var(--divider)] bg-transparent px-2 py-1 font-mono text-[13px]';
 
-function Field({ label, value, onChange, placeholder, type = 'text' }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string; type?: string }) {
+export function Field({ label, value, onChange, placeholder, type = 'text' }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string; type?: string }) {
   return (
     <label className="block text-xs text-[var(--ink-secondary)]">
       {label}

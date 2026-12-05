@@ -12,7 +12,11 @@ import { folderKey, listedWorkspaces } from '../recentRepos';
 import type { WriteJournal } from '../journal';
 import { SyncHost, type SyncConfig, type StoreLocation } from '../sync/host';
 import { IGNORE_FILE } from '../sync/ignore';
-import { describeS3, parseS3Credentials, parseS3Target, S3CredentialStore } from '../sync/s3-setup';
+import { parseS3Credentials, parseS3Target, S3CredentialStore } from '../sync/s3-setup';
+import {
+  describeStore, OAuthTokens, oauthAccess, parseNeuronTarget, parseOAuthOverrides, parseStoreTarget, providerFor,
+  sameOAuthStore, signIn, signOut, storeOf, STORE_NAMES, tokenStoreFor, type OAuthOverrides,
+} from '../sync/store-setup';
 import { createWorkspaceIO } from '../sync/workspace-io';
 import { openSafe } from '../safe-fs';
 import {
@@ -51,17 +55,14 @@ function syncConfigOf(dir: string): SyncConfig | null {
   return typeof workspaceId === 'string' && location && typeof label === 'string' ? { workspaceId, store: location, label } : null;
 }
 
-/** Saved as `{kind:'folder', path}` or `{kind:'s3', ...}`; a bare path (Phase 1) is a folder. Anything else: no sync. */
-function storeOf(saved: unknown): StoreLocation | null {
-  if (typeof saved === 'string') return saved;
-  const kind = saved && typeof saved === 'object' ? (saved as { kind?: unknown }).kind : undefined;
-  if (kind === 'folder') { const folder = (saved as { path?: unknown }).path; return typeof folder === 'string' ? folder : null; }
-  if (kind !== 's3') return null;
-  try { return parseS3Target(saved); } catch { return null; }
-}
-
 /** The S3 access keys, keychain-wrapped in <userData>/sync/credentials.json. */
 const s3Keys = () => new S3CredentialStore(app.getPath('userData'), secretCodec());
+
+/** Dev builds only: the e2e points the OAuth token endpoints and API at loopback fakes (each checked loopback http). */
+function testOAuth(): OAuthOverrides | undefined {
+  const text = process.env.NEURON_SYNC_TEST_OAUTH;
+  return text && !app.isPackaged ? parseOAuthOverrides(text) : undefined;
+}
 
 /** `.neuron/sync-ignore`, or '' when there is none. Unreadable stops the pass: never sync what was meant to stay. */
 async function readSyncIgnore(dir: string): Promise<string> {
@@ -94,6 +95,8 @@ function newSyncHost(dir: string, journal: WriteJournal): SyncHost {
     codec: secretCodec(),
     // In memory to the sync process only. A workspace that syncs gets them only for the store setup saved.
     s3Credentials: async (config) => s3Keys().forStore(folderKey(dir), config, syncConfigOf(dir) !== null),
+    // OneDrive/Dropbox: an access token for the store this workspace signed in to, nothing else.
+    oauthToken: (config, stale) => oauthAccess(app.getPath('userData'), secretCodec(), folderKey(dir), config, stale, testOAuth()),
     // Q19: warn, do not block.
     warning: CLOUD_HINTS.some((hint) => lower.includes(hint))
       ? 'This workspace is inside a folder another service already syncs (such as OneDrive or Dropbox). Two services changing the same files can conflict; choose one.'
@@ -191,11 +194,17 @@ async function chooseSyncFolder(entry: AppWindow, dir: string, purpose: 'create'
   }
 }
 
-/** Where setup, join or pairing goes: the S3 location Settings sent, or else a folder main asks for. */
+/** Where setup, join or pairing goes: the store Settings sent (S3, OneDrive, Dropbox, Neuron Server), or else a folder main asks for. */
 async function chooseStore(entry: AppWindow, dir: string, purpose: 'create' | 'join', target: unknown): Promise<{ store?: StoreLocation; error?: string }> {
   if (target === undefined) return chooseSyncFolder(entry, dir, purpose);
-  try { return { store: parseS3Target(target) }; }
-  catch (error) { return { error: error instanceof Error ? error.message : String(error) }; }
+  try {
+    const store = parseStoreTarget(target, testOAuth());
+    if (store.kind === 'graph' || store.kind === 'dropbox') {
+      const signed = OAuthTokens.signedIn(app.getPath('userData'), folderKey(dir));
+      if (!signed || !sameOAuthStore(signed, store)) return { error: `Sign in to ${STORE_NAMES[store.kind]} with this client ID first.` };
+    }
+    return { store };
+  } catch (error) { return { error: error instanceof Error ? error.message : String(error) }; }
 }
 
 /** A running host was given the old S3 key: start it again with the new one. */
@@ -275,10 +284,11 @@ export function registerSyncIpc(): void {
       const store = config?.store;
       return {
         ...repoInfo(dir), missing: !isFolder(dir), open: shown.has(key),
-        store: store === undefined ? null : typeof store === 'string' ? store : store.kind === 's3' ? describeS3(store) : store.kind === 'neuron' ? store.endpoint : store.kind,
-        storeKind: store === undefined ? null : typeof store === 'string' ? 'folder' : 's3',
-        // Whether an S3 key is saved; the key itself never leaves main.
+        store: store === undefined ? null : typeof store === 'string' ? store : describeStore(store),
+        storeKind: store === undefined ? null : typeof store === 'string' ? 'folder' : store.kind,
+        // Whether an S3 key is saved, and which OneDrive/Dropbox app is signed in; no key or token leaves main.
         s3Key: s3Keys().has(key),
+        oauth: ((s) => s && { kind: s.kind, clientId: s.clientId ?? '' })(OAuthTokens.signedIn(app.getPath('userData'), key)),
         pending: pendingSyncSetup.get(key)?.recoveryKey ?? null,
         status: syncHosts.get(key)?.host.current() ?? null,
       };
@@ -445,6 +455,59 @@ export function registerSyncIpc(): void {
     if (!target) return { success: false, error: 'Not available here.' };
     try {
       const config = parseS3Target(s3);
+      await withSyncHost(target.dir, (host) => host.probe(config));
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
+  // OneDrive / Dropbox: sign in through the system browser with the client id typed in Settings.
+  // The tokens stay in main (keychain-wrapped); Settings learns only "signed in" from sync:list.
+  ipcMain.handle('sync:oauth-sign-in', async (event, dir: unknown, oauth: unknown) => {
+    const target = syncTarget(event, dir);
+    if (!target) return { success: false, error: 'Not available here.' };
+    try {
+      const config = parseStoreTarget(oauth, testOAuth());
+      if (config.kind !== 'graph' && config.kind !== 'dropbox') return { success: false, error: 'Not a OneDrive or Dropbox store configuration.' };
+      const userData = app.getPath('userData'), key = folderKey(target.dir);
+      // A new sign-in replaces the old one, which is revoked first.
+      if (OAuthTokens.signedIn(userData, key)) await signOut(userData, secretCodec(), key, testOAuth());
+      await signIn(providerFor(config, testOAuth()), tokenStoreFor(userData, secretCodec(), key, config), (url) => shell.openExternal(url));
+      restartSync(target.dir);
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    } finally { notifySyncChanged(); }
+  });
+  ipcMain.handle('sync:oauth-sign-out', async (event, dir: unknown) => {
+    const target = syncTarget(event, dir);
+    if (!target) return { success: false, error: 'Not available here.' };
+    try {
+      const revoked = await signOut(app.getPath('userData'), secretCodec(), folderKey(target.dir), testOAuth());
+      restartSync(target.dir);
+      return { success: true, ...(revoked ? {} : { error: 'Signed out here. The provider could not be told; remove Neuron\'s access in your account settings.' }) };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    } finally { notifySyncChanged(); }
+  });
+  // Neuron Server: enrol this device with a one-time token (used once, never kept), and "Test connection".
+  ipcMain.handle('sync:neuron-enroll', async (event, dir: unknown, server: unknown, token: unknown) => {
+    const target = syncTarget(event, dir);
+    if (!target) return { success: false, error: 'Not available here.' };
+    if (typeof token !== 'string' || !token.trim() || token.length > 200) return { success: false, error: 'Enter the enrolment token from the server.' };
+    try {
+      const config = parseNeuronTarget(server);
+      return { success: true, enrolled: await withSyncHost(target.dir, (host) => host.enroll(config, token.trim())) };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+  ipcMain.handle('sync:store-test', async (event, dir: unknown, store: unknown) => {
+    const target = syncTarget(event, dir);
+    if (!target) return { success: false, error: 'Not available here.' };
+    try {
+      const config = parseStoreTarget(store, testOAuth());
       await withSyncHost(target.dir, (host) => host.probe(config));
       return { success: true };
     } catch (error) {

@@ -35,7 +35,7 @@ export interface HostDeps {
   timers?: Pick<typeof globalThis, 'setTimeout' | 'clearTimeout'>;
   /** The keys for an S3 store, from main's credential storage (S2b). Sent to the worker in memory only. */
   s3Credentials?: (config: S3StoreConfig) => Promise<S3Credentials | null>;
-  /** An OAuth store's access token (oauth.ts `accessToken`); `stale` asks for a refresh. Null: not signed in. */
+  /** An OAuth store's access token; `stale` (rpc.ts staleTag of a refused token) asks for a refresh. Null: not signed in. */
   oauthToken?: (config: OAuthStoreConfig, stale?: string) => Promise<string | null>;
 }
 
@@ -210,9 +210,16 @@ export class SyncHost {
     return { workspaceId: joined.workspaceId, store, label };
   }
 
-  /** Settings' "Test connection": the S3 setup check alone, with the saved key. Throws the exact refusal. */
-  async probe(store: S3StoreConfig): Promise<void> {
-    await this.call('probe', { store: await this.spec(store) });
+  /** Settings' "Test connection": the S3 setup check with the saved key, or one listing of another store. Throws the exact refusal. */
+  async probe(store: Exclude<StoreLocation, string>): Promise<void> {
+    // A Neuron Server's requests are signed with this device's key; S3 needs none.
+    const device = store.kind === 'neuron' ? await this.device() : undefined;
+    await this.call('probe', { store: await this.spec(store), device });
+  }
+
+  /** Enrol this device with a Neuron Server, spending its one-time token. */
+  async enroll(store: NeuronServerStoreConfig, token: string): Promise<'enrolled' | 'already'> {
+    return this.call('enroll', { config: store, token, device: await this.device() });
   }
 
   // --- pairing (design §2.3). Nonces stay here in main between calls, so a
@@ -351,7 +358,7 @@ export class SyncHost {
     this.quiet = t.setTimeout(() => { this.quiet = null; void this.pass(); }, wait);
   }
 
-  /** An S3 store: polled through a remote listing (billed), so on the D45 schedule. */
+  /** An S3, OneDrive, Dropbox or Neuron Server store: polled through a remote listing (billed or rate limited), so on the D45 schedule. */
   private remote(): boolean { return !!this.openArgs && typeof this.openArgs.store !== 'string'; }
 
   /**

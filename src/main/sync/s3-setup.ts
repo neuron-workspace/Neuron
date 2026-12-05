@@ -55,19 +55,25 @@ export function parseS3Credentials(raw: unknown): S3Credentials | null {
 }
 
 interface Entry { accessKeyId: EncryptedSecret; secretAccessKey: EncryptedSecret; bound?: string }
-type CredentialFile = { v: 1; entries: Record<string, Entry> };
+/** `entries`: S3 keys. Other sections (OAuth tokens, store-setup.ts) are kept as they are. */
+export type CredentialFile = { v: 1; entries: Record<string, Entry>; [section: string]: unknown };
 
-const fileOf = (userData: string) => path.join(userData, 'sync', 'credentials.json');
+export const credentialsFileOf = (userData: string) => path.join(userData, 'sync', 'credentials.json');
+const fileOf = credentialsFileOf;
 /** Entries are named by a hash of the workspace folder's key: the file holds no paths. */
-const idOf = (workspaceKey: string) => createHash('sha256').update(`neuron-sync-credentials:${workspaceKey}`).digest('hex').slice(0, 32);
+export const credentialIdOf = (workspaceKey: string) => createHash('sha256').update(`neuron-sync-credentials:${workspaceKey}`).digest('hex').slice(0, 32);
+const idOf = credentialIdOf;
 const bindingOf = (config: S3StoreConfig) => createHash('sha256').update(JSON.stringify([config.endpoint, config.bucket, config.prefix ?? ''])).digest('hex');
 
-function load(userData: string): CredentialFile {
+export function loadCredentialFile(userData: string): CredentialFile {
   const saved = readPrivate(fileOf(userData)) as Partial<CredentialFile> | null;
   if (!saved) return { v: 1, entries: {} };
-  if (saved.v !== 1 || !saved.entries || typeof saved.entries !== 'object' || Array.isArray(saved.entries)) throw new SyncError('state', 'The sync credentials file is damaged');
-  return { v: 1, entries: { ...saved.entries } };
+  if (typeof saved !== 'object' || Array.isArray(saved) || saved.v !== 1 || !saved.entries || typeof saved.entries !== 'object' || Array.isArray(saved.entries)) {
+    throw new SyncError('state', 'The sync credentials file is damaged');
+  }
+  return { ...saved, v: 1, entries: { ...saved.entries } };
 }
+const load = loadCredentialFile;
 
 export class S3CredentialStore {
   constructor(private readonly userData: string, private readonly codec: SecretCodec) {}

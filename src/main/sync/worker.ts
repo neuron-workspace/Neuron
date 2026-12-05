@@ -10,11 +10,11 @@ import { parseIgnore } from './ignore';
 import { formatRecoveryKey, generateDeviceKeys, generateRecoveryKey, generateWorkspaceKey, parseRecoveryKey, type DeviceKeys } from './keys';
 import { cancelPairing, existingDeviceAccept, existingDeviceApprove, existingDeviceStep, newDeviceHello, newDeviceStep, pairRequests } from './pairing';
 import { createRemote, joinWithRecoveryKey, type Credentials } from './remote';
-import type { DeviceHex, FromWorker, IoOp, OpenArgs, Port, ToWorker } from './rpc';
-import { createNeuronServerStore, deviceSigner } from './neuron-server-store';
+import { staleTag, type DeviceHex, type FromWorker, type IoOp, type OpenArgs, type Port, type ToWorker } from './rpc';
+import { createNeuronServerStore, deviceSigner, enrollNeuronServer } from './neuron-server-store';
 import { createS3Store, probeS3Store, type S3Store } from './s3-store';
 import { createOAuthStore, type AccessToken } from './rest-stores';
-import type { OAuthStoreConfig, ObjectStore, StoreSpec } from './types';
+import type { NeuronServerStoreConfig, OAuthStoreConfig, ObjectStore, StoreSpec } from './types';
 import { initSodium } from './sodium';
 import { StateStore } from './state-store';
 import { SyncError, type WorkspaceIO } from './types';
@@ -74,7 +74,7 @@ export function serve(port: Port): void {
     write: (p, bytes, label) => io('write', p, bytes, label) as ReturnType<WorkspaceIO['write']>,
     remove: (p) => io('remove', p) as ReturnType<WorkspaceIO['remove']>,
   };
-  const token: TokenSource = (config) => (stale) => io('token', config, stale) as Promise<string>;
+  const token: TokenSource = (config) => (stale) => io('token', config, stale === undefined ? undefined : staleTag(stale)) as Promise<string>;
   const openStore = (spec: StoreSpec, device?: DeviceKeys) => openStoreWith(spec, token, device);
   const setupStore = (spec: StoreSpec, device: DeviceKeys) => setupStoreWith(spec, token, device);
 
@@ -131,12 +131,22 @@ export function serve(port: Port): void {
       return { report, newKeys: engine.takeNewKeys().map(([e, k]) => [e, toHex(k)] as [number, string]) };
     },
     async devices() { if (!engine) throw new SyncError('state', 'Sync is not open'); return engine.devices(); },
-    /** Settings' "Test connection": the setup check alone, nothing written that a listing sees. */
-    async probe({ store }: { store: StoreSpec }) {
-      if (typeof store === 'string' || store.kind !== 's3') throw new SyncError('workspace', 'Only an S3 store can be tested.');
+    /**
+     * Settings' "Test connection": for S3 the setup check alone, nothing written that a listing
+     * sees; for OneDrive, Dropbox or a Neuron Server one authorised (or signed) listing.
+     * The store's exact refusal comes back.
+     */
+    async probe({ store, device }: { store: StoreSpec; device?: DeviceHex }) {
+      if (typeof store === 'string') throw new SyncError('workspace', 'A folder cannot be tested.');
+      if (store.kind !== 's3') { await openStore(store, device ? deviceFromHex(device) : undefined).list('devices/'); return true; }
       const probed = createS3Store(store.config, store.credentials);
       try { await probeS3Store(probed); } finally { probed.destroy(); }
       return true;
+    },
+    /** Enrol this device with a Neuron Server's one-time token. Only the public key goes. */
+    async enroll({ config, token, device }: { config: NeuronServerStoreConfig; token: string; device: DeviceHex }) {
+      const keys = deviceFromHex(device);
+      return enrollNeuronServer(config, token, { deviceId: keys.deviceId, signPublicKey: keys.signPublicKey });
     },
     async 'new-key'() { return toHex(generateWorkspaceKey()); },
     async 'remove-device'({ deviceId, recoveryKey, epoch, key }: { deviceId: string; recoveryKey: string; epoch: number; key: string }) {

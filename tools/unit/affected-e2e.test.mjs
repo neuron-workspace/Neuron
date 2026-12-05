@@ -18,8 +18,8 @@ check('a detailed spec change selects its feature\'s integration spec, not itsel
 });
 check('a fixture change runs all integration specs', () => assert.equal(select('e2e/fixtures.ts'), 'all'));
 check('sync code and its Settings page select the sync spec', () => {
-  for (const p of ['src/main/sync/engine.ts', 'src/main/sync/worker.ts', 'src/main/ipc/sync.ts', 'src/renderer/features/settings/SyncPage.tsx', 'src/renderer/features/settings/SyncNotice.tsx', 'src/renderer/features/settings/SyncS3.tsx']) {
-    assert.deepEqual(select(p), expected('sync', 'sync-s3'), p);
+  for (const p of ['src/main/sync/engine.ts', 'src/main/sync/worker.ts', 'src/main/ipc/sync.ts', 'src/renderer/features/settings/SyncPage.tsx', 'src/renderer/features/settings/SyncNotice.tsx', 'src/renderer/features/settings/SyncS3.tsx', 'src/renderer/features/settings/SyncOAuth.tsx', 'src/renderer/features/settings/SyncNeuron.tsx']) {
+    assert.deepEqual(select(p), expected('sync', 'sync-s3', 'sync-oauth'), p);
   }
 });
 check('the demo workspace every spec copies runs all integration specs', () => assert.equal(select('examples/demo-repo/Planner.db'), 'all'));
@@ -83,7 +83,7 @@ check('the view server and the view surface select HTML views and security', () 
 });
 check('the terminal and sync IPC modules select their feature; the shared IPC modules run all', () => {
   assert.deepEqual(select('src/main/ipc/terminal.ts'), expected('terminal'));
-  assert.deepEqual(select('src/main/ipc/sync.ts'), expected('sync', 'sync-s3'));
+  assert.deepEqual(select('src/main/ipc/sync.ts'), expected('sync', 'sync-s3', 'sync-oauth'));
   for (const p of ['src/main/ipc/context.ts', 'src/main/ipc/notes.ts', 'src/main/ipc/settings.ts', 'src/main/ipc/workspace.ts', 'src/main/ipc/window.ts', 'src/main/ipc/ai.ts']) assert.equal(select(p), 'all', p);
 });
 check('an unmapped main file still runs all, even beside a mapped one', () => assert.equal(select('src/main/terminal-shell.ts', 'src/main/main.ts'), 'all'));

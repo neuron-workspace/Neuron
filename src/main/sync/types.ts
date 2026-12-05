@@ -43,7 +43,12 @@ export interface S3StoreConfig {
 export interface S3Credentials { accessKeyId: string; secretAccessKey: string; sessionToken?: string }
 
 /** A OneDrive (Graph) or Dropbox app folder. Origin overrides: loopback http only (tests). Nothing secret. */
-export interface OAuthStoreConfig { kind: 'graph' | 'dropbox'; apiOrigin?: string; contentOrigin?: string }
+export interface OAuthStoreConfig {
+  kind: 'graph' | 'dropbox';
+  /** The app registration's public client id the person entered (no default). Main signs in with it. */
+  clientId?: string;
+  apiOrigin?: string; contentOrigin?: string;
+}
 
 /** A self-hosted Neuron Server (server/). Nothing secret: the device's own key signs requests. */
 export interface NeuronServerStoreConfig {

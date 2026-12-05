@@ -189,6 +189,10 @@ const contracts = {
   // S3 (S2b): the key is write-only; the location is checked in main.
   'sync:s3-save-key': ['/recent', { accessKeyId: 'AKIAEXAMPLE', secretAccessKey: 'secret' }], 'sync:s3-clear-key': ['/recent'],
   'sync:s3-test': ['/recent', { kind: 's3', endpoint: 'https://s3.example.test', region: 'us-east-1', bucket: 'bucket' }],
+  // OneDrive/Dropbox (P3c): tokens never cross IPC; a Neuron Server's enrolment token goes one way.
+  'sync:oauth-sign-in': ['/recent', { kind: 'graph', clientId: '11111111-2222-3333-4444-555555555555' }], 'sync:oauth-sign-out': ['/recent'],
+  'sync:neuron-enroll': ['/recent', { kind: 'neuron', endpoint: 'https://neuron.example.test' }, 'a'.repeat(96)],
+  'sync:store-test': ['/recent', { kind: 'neuron', endpoint: 'https://neuron.example.test' }],
 };
 assert.deepEqual([...handlers.keys()].sort(), Object.keys(contracts).sort(), 'new handlers need a security contract');
 assert.equal(context.checkEntry({ sender, senderFrame: mainFrame }), entry);

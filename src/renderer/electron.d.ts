@@ -24,9 +24,11 @@ export interface SyncWorkspace extends RepositoryInfo {
   open: boolean;
   /** The sync folder, or a description of the S3 store, once set up. */
   store: string | null;
-  storeKind: 'folder' | 's3' | null;
+  storeKind: 'folder' | 's3' | 'graph' | 'dropbox' | 'neuron' | null;
   /** An S3 access key is saved for this workspace. The key itself never comes back. */
   s3Key: boolean;
+  /** The OneDrive or Dropbox app this workspace is signed in to. No token ever comes back. */
+  oauth: { kind: 'graph' | 'dropbox'; clientId: string } | null;
   /** Setup made a recovery key that has not been confirmed yet. */
   pending: string | null;
   status: import('../shared/sync-status').SyncStatus | null;
@@ -34,6 +36,11 @@ export interface SyncWorkspace extends RepositoryInfo {
 export type SyncResult = { success: boolean; error?: string };
 /** Where an S3-compatible store is. A blank endpoint means AWS, for the region typed. */
 export interface S3Target { kind: 's3'; endpoint: string; region: string; bucket: string; prefix?: string; spkiPin?: string }
+/** A OneDrive or Dropbox app folder, signed in with the app's public client id (never defaulted). */
+export interface OAuthTarget { kind: 'graph' | 'dropbox'; clientId: string }
+/** A self-hosted Neuron Server: https (http only on this computer), optional certificate pin. */
+export interface NeuronTarget { kind: 'neuron'; endpoint: string; spkiPin?: string }
+export type StoreTarget = S3Target | OAuthTarget | NeuronTarget;
 
 /**
  * A workspace template: a folder that gets copied into wherever the user picks.
@@ -161,21 +168,29 @@ export interface ElectronAPI {
     status: () => Promise<{ state: import('../shared/sync-status').SyncState; reason: string | null; conflicts: number } | null>;
     list: () => Promise<SyncWorkspace[]>;
     /** Main asks for the folder; the recovery key comes back once, to be typed back. */
-    setup: (dir: string, s3?: S3Target) => Promise<SyncResult & { recoveryKey?: string }>;
+    setup: (dir: string, store?: StoreTarget) => Promise<SyncResult & { recoveryKey?: string }>;
     confirm: (dir: string, typed: string) => Promise<SyncResult>;
     cancel: (dir: string) => Promise<SyncResult>;
-    join: (dir: string, recoveryKey: string, s3?: S3Target) => Promise<SyncResult>;
+    join: (dir: string, recoveryKey: string, store?: StoreTarget) => Promise<SyncResult>;
     /** Write-only: main keeps the key in the keychain-wrapped credentials file. */
     s3SaveKey: (dir: string, credentials: { accessKeyId: string; secretAccessKey: string }) => Promise<SyncResult>;
     s3ClearKey: (dir: string) => Promise<SyncResult>;
     /** The setup check with the saved key; the exact refusal comes back as the error. */
     s3Test: (dir: string, s3: S3Target) => Promise<SyncResult>;
+    /** Sign in through the system browser; main keeps the tokens. */
+    oauthSignIn: (dir: string, oauth: OAuthTarget) => Promise<SyncResult>;
+    /** Revoke (when the provider can) and forget the tokens. An `error` with success: the provider was not told. */
+    oauthSignOut: (dir: string) => Promise<SyncResult>;
+    /** Enrol this device with a one-time token from the server. */
+    neuronEnroll: (dir: string, server: NeuronTarget, token: string) => Promise<SyncResult & { enrolled?: 'enrolled' | 'already' }>;
+    /** One listing of a OneDrive, Dropbox or Neuron Server store; the exact refusal comes back as the error. */
+    storeTest: (dir: string, store: OAuthTarget | NeuronTarget) => Promise<SyncResult>;
     now: (dir: string) => Promise<SyncResult>;
     approve: (dir: string, token: string) => Promise<SyncResult>;
     clearAlarm: (dir: string) => Promise<SyncResult>;
     disable: (dir: string) => Promise<SyncResult>;
     /** This device joins by comparing a code with a device that already syncs. */
-    pairNew: (dir: string, action: 'start' | 'poll' | 'confirm' | 'cancel', s3?: S3Target) => Promise<SyncResult & { state?: 'waiting' | 'cancelled' | 'compare' | 'added'; code?: string }>;
+    pairNew: (dir: string, action: 'start' | 'poll' | 'confirm' | 'cancel', store?: StoreTarget) => Promise<SyncResult & { state?: 'waiting' | 'cancelled' | 'compare' | 'added'; code?: string }>;
     /** The workspace's devices, from the verified registry. */
     devices: (dir: string) => Promise<SyncResult & { epoch?: number; devices?: Array<{ deviceId: string; label: string; active: boolean; self: boolean }> }>;
     /** Remove a device; every other device moves to a new key. The recovery key is checked first. */
