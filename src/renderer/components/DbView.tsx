@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Database } from 'lucide-react';
 import { Checkbox } from './ui/checkbox';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from './ui/context-menu';
-import { boardColumns, MAX_CARDS, moveRow, parseDb, resolveView, serializeDb, updateDbTable, visibleRows, type BoardColumn, type DbFile, type DbProperty, type DbRow, type DbTable, type DbViewMode } from '../lib/db';
+import { boardColumns, MAX_CARDS, moveRow, parseDb, resolveView, serializeDb, updateDbTable, visibleRows, type BoardColumn, type DbFile, type DbProperty, type DbRow, type DbTable, type DbViewMode } from '../../shared/db';
 import { BoardColumnHeader, CardLimitNote, Chip, columnLabel, DbCard } from './db/DbCards';
 import { SelectCell, useFileWriter } from './db/table-kit';
 import { ExternalChangeBar } from './FileNotices';

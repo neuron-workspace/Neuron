@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { ChevronDown, Database, FileCode2, FilePlus2, FileText, Folder, FolderPlus, Frame, GitBranch, Image as ImageIcon, Table2 } from 'lucide-react';
 import { breadcrumbs, describeCounts, formatSize, listFolder, parentFolder, type RecentEntry } from '../lib/workspace-explorer';
-import { fileKind } from '../../main/file-kinds';
+import { fileKind } from '../../shared/file-kinds';
 import { nextUntitled } from '../lib/untitled';
 import { NEW_FILE_KINDS, startingCompanions, startingContent, type NewFileKind } from '../lib/new-file';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../components/ui/dropdown-menu';

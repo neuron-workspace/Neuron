@@ -1,7 +1,7 @@
 import { forwardRef, useId, type HTMLAttributes, type ReactNode } from 'react';
 import { Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { MAX_CARDS, type BoardColumn, type DbOption, type DbProperty, type DbRow, type DbTable, type ResolvedView } from '@/lib/db';
+import { MAX_CARDS, type BoardColumn, type DbOption, type DbProperty, type DbRow, type DbTable, type ResolvedView } from '../../../shared/db';
 
 // Presentational pieces shared by the database editor (DbSurface) and the
 // read-only embed (DbView), so a card looks the same in both places.

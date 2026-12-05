@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { fileKind } from '../../main/file-kinds';
+import { fileKind } from '../../shared/file-kinds';
 import { formatSize } from '../lib/workspace-explorer';
 import { registerKindSurface, type SurfaceProps } from './index';
 

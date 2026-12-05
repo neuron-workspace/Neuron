@@ -4,7 +4,7 @@ import { languages } from '@codemirror/language-data';
 import type { ReactCodeMirrorRef } from '@uiw/react-codemirror';
 import Editor from '../components/Editor';
 import { cursorToLine, useReveal } from '../lib/reveal';
-import { extensionOf } from '../../main/file-kinds';
+import { extensionOf } from '../../shared/file-kinds';
 import { registerKindSurface, type SurfaceProps } from './index';
 
 /** Matches main's TEXT_READ_LIMIT: past it main sends only this much, so the file must not be saved. */

@@ -1,6 +1,6 @@
-import { parseDb, serializeDb } from './db';
+import { parseDb, serializeDb } from '../../shared/db';
 import { serializeCanvas } from '../canvas/model';
-import { NEW_TABLE_DIALECT, serializeCsv } from './csv';
+import { NEW_TABLE_DIALECT, serializeCsv } from '../../shared/csv';
 import { inferTableMeta, serializeTableMeta, tableMetaPath } from './csv-table';
 
 /** What "New ..." can make. HTML views are offered by their own command only. */

@@ -13,13 +13,13 @@ const bundle = await build({ stdin: { contents: `
   export * from './src/main/repoPath';
   export * from './src/main/htmx/pathPolicy';
   export { folderKey, withName } from './src/main/recentRepos';
-  export { settingsSectionOf } from './src/main/workspace-windows';
+  export { settingsSectionOf } from './src/shared/workspace-windows';
   export { createSaveQueue, saveKey, writeAtomically, isOutsideChange, SAVE_CONFLICT, saveConflict, textHash } from './src/main/save-file';
-  export { NOTE_READ_LIMIT, TOO_LARGE_TO_OPEN, TOO_LARGE_TO_SAVE } from './src/main/file-limits';
+  export { NOTE_READ_LIMIT, TOO_LARGE_TO_OPEN, TOO_LARGE_TO_SAVE } from './src/shared/file-limits';
   export { decodeSecret, hasStoredSecret, carriesApiKey, rendererSettingsValue } from './src/main/secret-storage';
   export { checkRendererSetting } from './src/main/settings-schema';
   export * from './src/main/workspace-rename';
-  export { fileKind } from './src/main/file-kinds';
+  export { fileKind } from './src/shared/file-kinds';
   export * from './src/main/safe-fs';
 `, resolveDir: process.cwd(), loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', write: false });
 const policy = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'));

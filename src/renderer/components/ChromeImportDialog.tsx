@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { normalizeCookieDomain } from '../../main/cookie-domain';
+import { normalizeCookieDomain } from '../../shared/cookie-domain';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog';
 import { Button } from './ui/button';
 import { Input } from './ui/input';

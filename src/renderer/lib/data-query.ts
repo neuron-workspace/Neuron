@@ -4,8 +4,8 @@
 // .db table or a CSV into one shape, and filters, measures and groups it. It is
 // Reading and writing use callbacks supplied by the caller; watching stays there.
 
-import { parseDb, serializeDb, type DbFile, type DbOption, type DbTable } from './db';
-import { csvReadOnlyReason, parseCsv, serializeCsv, type CsvParseResult } from './csv';
+import { parseDb, serializeDb, type DbFile, type DbOption, type DbTable } from '../../shared/db';
+import { csvReadOnlyReason, parseCsv, serializeCsv, type CsvParseResult } from '../../shared/csv';
 import { checkboxValue, columnMeta, isChecked, isIsoDate, isNumberText, parseTableMeta, tableMetaPath, type CsvTableMeta } from './csv-table';
 
 export type ColumnType = 'text' | 'number' | 'checkbox' | 'date' | 'url' | 'select' | 'multiselect';

@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { BarChart3, Columns2, Columns3, Database, Hash, Info, Minus, SquarePen, type LucideIcon } from 'lucide-react';
-import { parseDb } from '../lib/db';
+import { parseDb } from '../../shared/db';
 
 // The menu `/` opens on an empty line in Live: blocks to build a page with.
 // A data block starts out pointed at the workspace's first database, so it

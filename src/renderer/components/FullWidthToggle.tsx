@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { MoveHorizontal } from 'lucide-react';
-import { isFullWidth, parseFrontmatter, serializeFrontmatter } from '../lib/frontmatter';
+import { isFullWidth, parseFrontmatter, serializeFrontmatter } from '../../shared/frontmatter';
 
 /**
  * The note header's "Full width" button. It writes `fullWidth: true` into the

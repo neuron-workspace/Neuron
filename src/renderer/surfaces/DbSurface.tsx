@@ -6,7 +6,7 @@ import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator,
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { BoardColumnHeader, CardLimitNote, Chip, DbCard, cardTitle, columnLabel } from '@/components/db/DbCards';
-import { addDbTable, boardColumns, displayValue, drawableRelations, MAX_CARDS, moveRow, OPTION_COLORS as PALETTE, parseDb, resolveView, serializeDb, updateDbTable, visibleRows as savedViewRows, type BoardColumn, type DbFile, type DbOption, type DbProperty, type DbRow, type DbTable, type DbViewMode, type PropType } from '@/lib/db';
+import { addDbTable, boardColumns, displayValue, drawableRelations, MAX_CARDS, moveRow, OPTION_COLORS as PALETTE, parseDb, resolveView, serializeDb, updateDbTable, visibleRows as savedViewRows, type BoardColumn, type DbFile, type DbOption, type DbProperty, type DbRow, type DbTable, type DbViewMode, type PropType } from '../../shared/db';
 import { HEADER_BUTTON, OptionListEditor, SaveNotice, SelectCell, TOOL_FIELD, TOOL_FIELD_BASE, UrlCell, useFileWriter, useRowVirtualizer } from '@/components/db/table-kit';
 import { Segmented } from '@/components/ui/segmented';
 import { ExternalChangeBar } from '@/components/FileNotices';

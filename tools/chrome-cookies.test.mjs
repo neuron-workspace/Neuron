@@ -13,7 +13,7 @@ const realRequire = createRequire(import.meta.url);
 const module = { exports: {} };
 // sql.js is only used by the import itself, not by decryption.
 const require = (name) => name === 'sql.js' ? () => assert.fail('decryption must not load sql.js')
-  : name === './cookie-domain' ? {} : realRequire(name);
+  : name === '../shared/cookie-domain' ? {} : realRequire(name);
 new Function('exports', 'require', 'module', outputText)(module.exports, require, module);
 const { decryptValue } = module.exports;
 assert.equal(typeof decryptValue, 'function', 'chrome-cookies.ts exports decryptValue');

@@ -38,8 +38,8 @@ function measure(fn) {
 try {
   const { searchNotes } = require(await load('src/renderer/lib/search.ts'));
   const { KnowledgeGraph } = require(await load('src/renderer/lib/knowledge-graph.ts'));
-  const { parseFrontmatter } = require(await load('src/renderer/lib/frontmatter/parse.ts'));
-  const { parseDb } = require(await load('src/renderer/lib/db.ts'));
+  const { parseFrontmatter } = require(await load('src/shared/frontmatter/parse.ts'));
+  const { parseDb } = require(await load('src/shared/db.ts'));
   const { parseCanvas } = require(await load('src/renderer/canvas/model.ts'));
   const queries = ['Note-00042', 'architecture', 'review evidence', '#tag-7', 'zzzz-no-match'];
   console.log('Node ' + process.version + '; ' + platform() + ' ' + release() + '; ' + cpus()[0].model);

@@ -1,4 +1,4 @@
-// Runnable check for src/main/file-kinds.ts and src/main/file-protocol.ts:
+// Runnable check for src/shared/file-kinds.ts and src/main/file-protocol.ts:
 // bundle with esbuild, then assert against real temporary folders.
 // Run: node tools/file-kinds.test.mjs
 import { build } from 'esbuild';
@@ -23,8 +23,8 @@ const load = async (entry) => {
 };
 
 try {
-  const { fileKind, needsSniff, looksLikeText, extensionOf, isListedFile, isUnlistedText } = await load('src/main/file-kinds.ts');
-  const { NOTE_READ_LIMIT, tooLargeToOpen, TOO_LARGE_TO_OPEN } = await load('src/main/file-limits.ts');
+  const { fileKind, needsSniff, looksLikeText, extensionOf, isListedFile, isUnlistedText } = await load('src/shared/file-kinds.ts');
+  const { NOTE_READ_LIMIT, tooLargeToOpen, TOO_LARGE_TO_OPEN } = await load('src/shared/file-limits.ts');
 
   check('the 25 MB ceiling: past it a note is listed but not read; an unknown size is left to the read', () => {
     assert.equal(NOTE_READ_LIMIT, 25 * 1024 * 1024);

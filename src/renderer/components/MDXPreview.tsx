@@ -1,7 +1,7 @@
 import { Fragment, useState, useEffect, useLayoutEffect, useMemo, useRef, type ReactElement } from 'react';
 import { AlertCircle, ArrowUpRight, Link2, FileWarning } from 'lucide-react';
 import { Badge, Callout, numericColumns, parseBadgeType, parseSemanticType } from './mdx-components';
-import { buildWikiIndex, parseWikiLink, resolveMarkdownLink, resolveWikiLink, type WikiIndex } from '../lib/wikilinks';
+import { buildWikiIndex, parseWikiLink, resolveMarkdownLink, resolveWikiLink, type WikiIndex } from '../../shared/wikilinks';
 import { LiveWikiCompletion, WikiCompletionContext, type LiveWikiCompletionHandle } from './wiki-completion';
 
 const NO_NOTES: string[] = [];
@@ -12,7 +12,7 @@ import { moveColumn, resolveWidths, splitColumns, writeColumnWidths } from '../l
 import { Chart, DataForm, DataStat } from './mdx-data';
 import InsertMenu, { firstDatabase, snippetFor, type InsertKind } from './InsertMenu';
 import DocumentProperties, { FULL_WIDTH_KEY } from './properties/DocumentProperties';
-import { applyFrontmatter, isFullWidth, parseFrontmatter } from '../lib/frontmatter';
+import { applyFrontmatter, isFullWidth, parseFrontmatter } from '../../shared/frontmatter';
 import { sanitizeHtmlToReact } from '../lib/sanitize-html';
 import { safeUrl } from '../lib/view-security';
 import MermaidDiagram from './MermaidDiagram';

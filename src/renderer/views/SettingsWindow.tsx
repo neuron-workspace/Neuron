@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { FolderGit2, FolderSync, Info, Keyboard, Palette, PencilLine, Plug, Settings } from 'lucide-react';
 import type { RecentWorkspace } from '../electron.d';
-import { settingsSectionOf, type SettingsSection } from '../../main/workspace-windows';
+import { settingsSectionOf, type SettingsSection } from '../../shared/workspace-windows';
 import type { Appearance } from '../lib/theme';
 import type { Bindings } from '../lib/keybindings';
 import { cn } from '../lib/utils';

@@ -12,7 +12,7 @@
 // replacement is an inverted index (MiniSearch) or ripgrep in the main process.
 // The shape of `searchNotes` is what those would slot behind.
 
-import { TOO_LARGE_TO_OPEN } from '../../main/file-limits';
+import { TOO_LARGE_TO_OPEN } from '../../shared/file-limits';
 
 export interface SearchMatch {
   /** 1-based, so it can be shown to a person. */

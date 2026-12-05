@@ -9,7 +9,7 @@ import {
   type DocumentProperty,
   type PropertyType,
   type FrontmatterEntry,
-} from '../../lib/frontmatter';
+} from '../../../shared/frontmatter';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from '../ui/dropdown-menu';
 
 export interface DocumentPropertiesProps {

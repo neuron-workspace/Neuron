@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 const out = mkdtempSync(join(tmpdir(), 'neuron-wiki-'));
 const file = join(out, 'wikilinks.mjs');
 await build({
-  stdin: { contents: "export * from './src/renderer/lib/wikilinks'; export * from './src/renderer/lib/link-rewrite';", resolveDir: process.cwd(), loader: 'ts' },
+  stdin: { contents: "export * from './src/shared/wikilinks'; export * from './src/renderer/lib/link-rewrite';", resolveDir: process.cwd(), loader: 'ts' },
   outfile: file,
   format: 'esm',
   bundle: true,

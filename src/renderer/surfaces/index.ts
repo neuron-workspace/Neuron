@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import type { FileKind } from '../../main/file-kinds';
+import type { FileKind } from '../../shared/file-kinds';
 
 /** A note in memory: repo-relative path + raw file content. */
 export interface NoteData {

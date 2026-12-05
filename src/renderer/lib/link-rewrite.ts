@@ -5,7 +5,7 @@
  */
 import {
   linkName, parseWikiLink, relativeLinkPath, resolveMarkdownLink, resolveWikiLink, shortestTarget, type WikiIndex,
-} from './wikilinks';
+} from '../../shared/wikilinks';
 
 export interface LinkMatch {
   kind: 'wiki' | 'markdown';

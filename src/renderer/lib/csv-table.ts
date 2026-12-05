@@ -6,7 +6,7 @@
 // Cell values are always the CSV's text; a column's type only changes how a
 // cell is shown and edited.
 
-import { OPTION_COLORS, type DbOption } from './db';
+import { OPTION_COLORS, type DbOption } from '../../shared/db';
 
 export { OPTION_COLORS };
 

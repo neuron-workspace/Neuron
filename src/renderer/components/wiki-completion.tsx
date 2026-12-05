@@ -1,7 +1,7 @@
 import { createContext, forwardRef, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { EditorView } from '@codemirror/view';
-import { folderOf, linkName, wikiLinkText, type WikiIndex } from '../lib/wikilinks';
+import { folderOf, linkName, wikiLinkText, type WikiIndex } from '../../shared/wikilinks';
 
 /**
  * What `[[` autocomplete needs in a note's source editor: the link index and

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, ChevronDown, ExternalLink, Plus, Settings2, Trash2 } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Chip } from '@/components/db/DbCards';
-import type { DbOption } from '@/lib/db';
+import type { DbOption } from '../../../shared/db';
 import { rowWindow } from '@/lib/row-window';
 import { decideExternalChange, sendSave } from '@/lib/external-change';
 import type { SaveResult } from '@/surfaces';

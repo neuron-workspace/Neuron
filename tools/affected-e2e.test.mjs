@@ -24,7 +24,8 @@ check('the demo workspace every spec copies runs all integration specs', () => a
 check('unmapped main and preload changes run all integration specs', () => {
   for (const p of ['src/main/main.ts', 'src/main/preload.ts', 'src/main/safe-fs.ts', 'src/preload/index.ts', 'src/shared/types.ts']) assert.equal(select(p), 'all', p);
 });
-check('a mapped renderer file selects its feature', () => assert.deepEqual(select('src/renderer/lib/db.ts'), expected('tables')));
+check('a mapped renderer file selects its feature', () => assert.deepEqual(select('src/renderer/lib/csv-table.ts'), expected('tables')));
+check('a shared parser runs all integration specs', () => assert.equal(select('src/shared/db.ts'), 'all'));
 check('an unmapped renderer file runs all integration specs', () => {
   for (const p of ['src/renderer/App.tsx', 'src/renderer/components/ui/button.tsx', 'src/renderer/index.css']) assert.equal(select(p), 'all', p);
 });
@@ -32,7 +33,7 @@ check('docs only selects nothing', () => assert.deepEqual(select('docs/distribut
 check('tools only selects nothing', () => assert.deepEqual(select('tools/publish-gate.test.mjs'), []));
 check('the process helper the e2e fixtures import runs all integration specs', () => assert.equal(select('tools/procs.mjs'), 'all'));
 check('the shared table pieces select both tables and MDX pages', () => assert.deepEqual(select('src/renderer/components/DbView.tsx'), expected('mdx', 'tables')));
-check('two features are unioned', () => assert.deepEqual(select('src/renderer/lib/db.ts', 'src/renderer/lib/graph-layout.ts'), expected('graph', 'tables')));
+check('two features are unioned', () => assert.deepEqual(select('src/renderer/lib/csv-table.ts', 'src/renderer/lib/graph-layout.ts'), expected('graph', 'tables')));
 check('package and shared config changes run all integration specs', () => {
   for (const p of ['package.json', 'package-lock.json', 'tsconfig.main.json', 'vite.config.ts', 'playwright.config.ts']) assert.equal(select(p), 'all');
 });
@@ -41,7 +42,7 @@ check('benchmarks are never selected', () => {
   assert.deepEqual(select('e2e/graph-benchmark.spec.ts', 'src/renderer/components/SigmaGraph.tsx'), expected('graph'));
 });
 check('only integration specs are ever selected', () => {
-  for (const p of ['src/renderer/lib/db.ts', 'src/main/htmx/server.ts', 'e2e/terminal.spec.ts', 'e2e/integration/files.spec.ts']) {
+  for (const p of ['src/renderer/lib/csv-table.ts', 'src/main/htmx/server.ts', 'e2e/terminal.spec.ts', 'e2e/integration/files.spec.ts']) {
     const picked = select(p);
     assert.ok(Array.isArray(picked) && picked.length > 0, p);
     for (const path of picked) assert.match(path, /^e2e\/integration\/[^/]+\.spec\.ts$/, p);
@@ -79,7 +80,7 @@ check('the view server and the view surface select HTML views and security', () 
   assert.deepEqual(select('src/renderer/surfaces/HtmxViewSurface.tsx'), expected('html-views', 'security'));
 });
 check('an unmapped main file still runs all, even beside a mapped one', () => assert.equal(select('src/main/terminal-shell.ts', 'src/main/main.ts'), 'all'));
-check('all wins over a feature selection', () => assert.equal(select('src/renderer/lib/db.ts', 'e2e/fixtures.ts'), 'all'));
+check('all wins over a feature selection', () => assert.equal(select('src/renderer/lib/csv-table.ts', 'e2e/fixtures.ts'), 'all'));
 check('the surface registry selects every surface it routes to', () => assert.deepEqual(select('src/renderer/surfaces/index.ts'), expected('html-views', 'surfaces', 'tables')));
 check('unrelated files and workflow changes select nothing', () => assert.deepEqual(select('.github/workflows/ci.yml', 'build/icon.png', 'CHANGELOG.md'), []));
 check('a deleted integration spec does not turn into a nonexistent test filter', () => assert.deepEqual(select('e2e/integration/deleted.spec.ts'), []));

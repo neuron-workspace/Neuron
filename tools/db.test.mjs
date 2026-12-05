@@ -10,7 +10,7 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const outfile = join(root, 'tools', '.db.tmp.mjs');
 
 await build({
-  stdin: { contents: `export * from './src/renderer/lib/db';`, resolveDir: root, loader: 'ts' },
+  stdin: { contents: `export * from './src/shared/db';`, resolveDir: root, loader: 'ts' },
   bundle: true,
   platform: 'node',
   format: 'esm',

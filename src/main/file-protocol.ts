@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import { Readable } from 'node:stream';
 import { openSafe } from './safe-fs';
 import { resolveInside, realpathInside } from './repoPath';
-import { extensionOf, fileKind, MEDIA_KINDS } from './file-kinds';
+import { extensionOf, fileKind, MEDIA_KINDS } from '../shared/file-kinds';
 
 // neuron-file:// serves workspace images, video and audio to the app's own
 // windows, so <img>, <video> and <audio> can stream them (with seeking)

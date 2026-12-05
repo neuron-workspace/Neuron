@@ -5,13 +5,13 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { HEADER_BUTTON, OptionListEditor, SaveNotice, SelectCell, TOOL_FIELD, TOOL_FIELD_BASE, UrlCell, useFileWriter, useRowVirtualizer } from '@/components/db/table-kit';
-import { csvReadOnlyReason, parseCsv, serializeCsv, type CsvDialect } from '@/lib/csv';
+import { csvReadOnlyReason, parseCsv, serializeCsv, type CsvDialect } from '../../shared/csv';
 import {
   checkboxValue, columnMeta, CSV_COLUMN_TYPES, defaultView, emptyColumns, inferTableMeta, isChecked, isIsoDate, OPTION_COLORS,
   optionsFromValues, parseTableMeta, serializeTableMeta, tableMetaPath, visibleRowIndices,
   type CsvColumnMeta, type CsvColumnType, type CsvTableMeta, type CsvViewState,
 } from '@/lib/csv-table';
-import type { DbOption } from '@/lib/db';
+import type { DbOption } from '../../shared/db';
 import { ExternalChangeBar } from '@/components/FileNotices';
 import { registerSurface, type SurfaceProps } from './index';
 

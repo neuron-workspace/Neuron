@@ -1,5 +1,5 @@
 import { File, FileArchive, FileAudio, FileCode, FileImage, FileSpreadsheet, FileText, FileVideo, type LucideProps } from 'lucide-react';
-import { extensionOf, fileKind, type FileKind } from '../../main/file-kinds';
+import { extensionOf, fileKind, type FileKind } from '../../shared/file-kinds';
 
 const KINDS: Record<string, typeof File> = {
   png: FileImage, jpg: FileImage, jpeg: FileImage, gif: FileImage, svg: FileImage, webp: FileImage, bmp: FileImage, ico: FileImage, avif: FileImage, heic: FileImage,

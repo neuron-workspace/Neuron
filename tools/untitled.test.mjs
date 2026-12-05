@@ -29,7 +29,7 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const outfile = join(root, 'tools', '.untitled.tmp.mjs');
 await build({
   stdin: {
-    contents: `export * from './src/renderer/lib/new-file'; export { parseDb } from './src/renderer/lib/db'; export { parseCanvas } from './src/renderer/canvas/model';`,
+    contents: `export * from './src/renderer/lib/new-file'; export { parseDb } from './src/shared/db'; export { parseCanvas } from './src/renderer/canvas/model';`,
     resolveDir: root,
     loader: 'ts',
   },

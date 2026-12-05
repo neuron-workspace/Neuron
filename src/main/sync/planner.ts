@@ -1,5 +1,5 @@
 import { checkPortablePath, findCaseCollisions, portableFoldKey } from '../portable-path';
-import { fileKind } from '../file-kinds';
+import { fileKind } from '../../shared/file-kinds';
 import { hasGitSegment } from '../repoPath';
 import { commitHash, CommitChange, LIMITS, TreeVersion } from './format';
 import { utf8 } from './codec';

@@ -1,5 +1,5 @@
 import { MultiDirectedGraph } from 'graphology';
-import { aliasesOf, buildWikiIndex, parseWikiLink, relativeLinkPath, resolveMarkdownLink, resolveWikiLink } from './wikilinks';
+import { aliasesOf, buildWikiIndex, parseWikiLink, relativeLinkPath, resolveMarkdownLink, resolveWikiLink } from '../../shared/wikilinks';
 import { findLinks } from './link-rewrite';
 
 export interface NoteData { path: string; content: string }

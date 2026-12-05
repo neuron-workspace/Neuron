@@ -15,7 +15,7 @@ import {
   canSplit, closeGroup, closeInGroup, dropPreviews, EMPTY_GROUPS, focusGroup, keepEverywhere, keepTab, mapGroup, moveTab, openInGroup,
   removeMissingAll, renameInGroups, restoreGroups, serializeGroups, splitGroup, type GroupsState, type SplitDirection,
 } from './lib/tabs';
-import { aliasesOf, buildWikiIndex, linkName } from './lib/wikilinks';
+import { aliasesOf, buildWikiIndex, linkName } from '../shared/wikilinks';
 import { linkNotice, movedPath, planLinkRewrites, type LinkRewritePlan } from './lib/link-rewrite';
 import FileActionDialog, { type FileAction } from './components/FileActionDialog';
 import { noteTags } from './lib/note-tags';
@@ -24,7 +24,7 @@ import ChromeImportDialog from './components/ChromeImportDialog';
 import EditorGroups, { EditorGroupHeader, ShellSplitZones, type GroupContext, type SaveState } from './components/EditorGroup';
 import SettingsWindow from './views/SettingsWindow';
 import WorkspaceSettingsDialog, { type WorkspaceSettingsSection } from './views/WorkspaceSettingsDialog';
-import type { SettingsSection } from '../main/workspace-windows';
+import type { SettingsSection } from '../shared/workspace-windows';
 import ComponentGallery from './views/ComponentGallery';
 import { TooltipProvider } from './components/ui/tooltip';
 import { PluginProvider, usePlugins } from './plugins/host';
@@ -34,8 +34,8 @@ import LayoutSurface from './surfaces/LayoutSurface';
 import './surfaces/ImageSurface'; // registers the image surface
 import './surfaces/MediaSurface'; // registers the video and audio surface
 import './surfaces/TextSurface'; // registers the plain text surface
-import { fileKind, isListedFile, MEDIA_KINDS, OPENS_AS_FILE, type FileKind } from '../main/file-kinds';
-import { TOO_LARGE_TO_OPEN, tooLargeToOpen } from '../main/file-limits';
+import { fileKind, isListedFile, MEDIA_KINDS, OPENS_AS_FILE, type FileKind } from '../shared/file-kinds';
+import { TOO_LARGE_TO_OPEN, tooLargeToOpen } from '../shared/file-limits';
 import { decideExternalChange, sendSave } from './lib/external-change';
 import './surfaces/HtmxViewSurface'; // registers the .html view surface
 import './surfaces/DbSurface'; // registers the .db database surface

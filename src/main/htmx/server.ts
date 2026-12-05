@@ -654,7 +654,7 @@ export function createViewServer(sessions: SessionManager, htmxJsPath: string): 
    * .db is a file the view could already fetch, so a second gate over the same
    * access would only let a manifest look more restricted than it is.
    *
-   * This is a READER, not the model. src/renderer/lib/db.ts owns the format:
+   * This is a READER, not the model. src/shared/db.ts owns the format:
    * version detection, read-only v1 migration, unknown-field preservation.
    * Those are all write concerns and main never writes a .db. Keep it that way
    * -- the moment this function needs to serialize, it is the wrong function.

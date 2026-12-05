@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactCodeMirrorRef } from '@uiw/react-codemirror';
 import { cursorToLine, useReveal } from '../lib/reveal';
-import { aliasesOf, buildWikiIndex } from '../lib/wikilinks';
+import { aliasesOf, buildWikiIndex } from '../../shared/wikilinks';
 import { WikiCompletionContext } from '../components/wiki-completion';
 import { createPortal } from 'react-dom';
 import { Eye, PenLine, SplitSquareHorizontal } from 'lucide-react';
@@ -14,7 +14,7 @@ import { useExplorer, type ExplorerState } from '../lib/explorer-state';
 import type { SurfaceProps } from './index';
 import type { PanelSpec } from './layout';
 import { TooLargeMessage } from '../components/FileNotices';
-import { TOO_LARGE_TO_OPEN } from '../../main/file-limits';
+import { TOO_LARGE_TO_OPEN } from '../../shared/file-limits';
 // The shell layout renders its own previews, so a workspace with a
 // .neuron/layout.json never reaches the editor groups' task toggle. It shares
 // the one in lib/task-line rather than keeping a copy: two copies is exactly

@@ -15,11 +15,11 @@ import { toggleTaskLine } from '../lib/task-line';
 import { SurfaceBoundary } from '../surfaces/SurfaceBoundary';
 import { EDIT_MODES, EDITOR_MODE_SLOT, type EditMode } from '../surfaces/panels';
 import type { NoteData, SaveResult, Surface } from '../surfaces';
-import { fileKind, MEDIA_KINDS } from '../../main/file-kinds';
-import { TOO_LARGE_TO_OPEN } from '../../main/file-limits';
+import { fileKind, MEDIA_KINDS } from '../../shared/file-kinds';
+import { TOO_LARGE_TO_OPEN } from '../../shared/file-limits';
 import { ExternalChangeBar, TooLargeMessage } from './FileNotices';
 import { WikiCompletionContext } from './wiki-completion';
-import type { WikiIndex } from '../lib/wikilinks';
+import type { WikiIndex } from '../../shared/wikilinks';
 import { cursorToLine, useReveal } from '../lib/reveal';
 
 export type SaveState = 'idle' | 'saving' | 'saved' | 'error';

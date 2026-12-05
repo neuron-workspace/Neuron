@@ -9,7 +9,7 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const outfile = join(root, 'tools', '.csv.tmp.mjs');
 await build({
   stdin: {
-    contents: `export * from './src/renderer/lib/csv'; export * from './src/renderer/lib/csv-table'; export * from './src/renderer/lib/new-file'; export { listFolder } from './src/renderer/lib/workspace-explorer'; export { SURFACE_EXTENSIONS, isSurfaceFile } from './src/renderer/surfaces/index';`,
+    contents: `export * from './src/shared/csv'; export * from './src/renderer/lib/csv-table'; export * from './src/renderer/lib/new-file'; export { listFolder } from './src/renderer/lib/workspace-explorer'; export { SURFACE_EXTENSIONS, isSurfaceFile } from './src/renderer/surfaces/index';`,
     resolveDir: root,
     loader: 'ts',
   },

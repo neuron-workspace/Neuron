@@ -4,7 +4,7 @@ import { Button } from './ui/button';
 import { Checkbox } from './ui/checkbox';
 import { Stat } from './mdx-layout';
 import { useFileWriter } from './db/table-kit';
-import { csvReadOnlyReason } from '../lib/csv';
+import { csvReadOnlyReason } from '../../shared/csv';
 import { tableMetaPath } from '../lib/csv-table';
 import {
   appendSourceRow, filterRows, findColumn, formatNumber, groupByDate, groupRows, measureFrom, measureRows, parseSource,

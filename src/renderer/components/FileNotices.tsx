@@ -1,4 +1,4 @@
-import { TOO_LARGE_TO_OPEN } from '../../main/file-limits';
+import { TOO_LARGE_TO_OPEN } from '../../shared/file-limits';
 
 /**
  * Shown on a file that changed outside Neuron while an edit made here was not

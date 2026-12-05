@@ -9,7 +9,7 @@ import { SIDEBAR_MIME } from '../lib/layout';
 import { cn } from '../lib/utils';
 import { searchNotes, type SearchHit } from '../lib/search';
 import { useTextSearch } from '../lib/use-text-search';
-import { fileKind, isListedFile } from '../../main/file-kinds';
+import { fileKind, isListedFile } from '../../shared/file-kinds';
 import type { FileAction } from './FileActionDialog';
 
 type View = 'notes' | 'gallery';

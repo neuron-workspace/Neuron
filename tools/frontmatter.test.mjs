@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import assert from 'node:assert/strict';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const entry = join(root, 'src/renderer/lib/frontmatter/index.ts');
+const entry = join(root, 'src/shared/frontmatter/index.ts');
 const tmp = join(root, 'tools/.frontmatter.tmp.cjs');
 // Bundle so the `yaml` dependency + local imports resolve in one file. CJS
 // output because `yaml` ships CommonJS and uses require() internally.
