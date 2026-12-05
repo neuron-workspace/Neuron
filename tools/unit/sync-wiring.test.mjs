@@ -4,6 +4,7 @@
 // process (a Node fork standing in for Electron's utilityProcess) and reaches
 // the workspace only through the host's WorkspaceIO.
 // Run: node tools/unit/sync-wiring.test.mjs
+import './helpers/fixed-node.mjs';
 import { build } from 'esbuild';
 import { fork } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -442,7 +443,8 @@ try {
   a.host.stop(); b.host.stop(); tablet?.host.stop();
   console.log(`sync-wiring (${STORE} store): ${passed} checks passed`);
 } finally {
-  for (const child of children) child.kill();
+  // A killed worker can hold files under scratch for a moment on Windows: wait for it.
+  await Promise.all([...children].map((child) => new Promise((resolve) => { child.once('exit', resolve); child.kill(); })));
   await fake?.close();
-  fs.rmSync(scratch, { recursive: true, force: true });
+  fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
 }

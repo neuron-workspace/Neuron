@@ -116,7 +116,7 @@ function saveSyncConfig(dir: string, config: SyncConfig | null): boolean {
   settings.sync = { ...all, workspaces };
   if (!writeSettings(settings)) return false;
   // From now on the saved S3 key goes to this store only.
-  if (config && typeof config.store !== 'string') {
+  if (config && typeof config.store !== 'string' && config.store.kind === 's3') {
     try { s3Keys().bind(folderKey(dir), config.store); } catch { /* a damaged credentials file: start refuses, with its message */ }
   }
   return true;
@@ -275,7 +275,7 @@ export function registerSyncIpc(): void {
       const store = config?.store;
       return {
         ...repoInfo(dir), missing: !isFolder(dir), open: shown.has(key),
-        store: store === undefined ? null : typeof store === 'string' ? store : describeS3(store),
+        store: store === undefined ? null : typeof store === 'string' ? store : store.kind === 's3' ? describeS3(store) : store.kind,
         storeKind: store === undefined ? null : typeof store === 'string' ? 'folder' : 's3',
         // Whether an S3 key is saved; the key itself never leaves main.
         s3Key: s3Keys().has(key),
@@ -425,7 +425,7 @@ export function registerSyncIpc(): void {
       s3Keys().save(folderKey(target.dir), parsed);
       const config = syncConfigOf(target.dir);
       // A workspace that already syncs: the new key is for its store, and a running sync restarts with it.
-      if (config && typeof config.store !== 'string') s3Keys().bind(folderKey(target.dir), config.store);
+      if (config && typeof config.store !== 'string' && config.store.kind === 's3') s3Keys().bind(folderKey(target.dir), config.store);
       restartSync(target.dir);
       return { success: true };
     } catch (error) {

@@ -2,6 +2,7 @@
 // paging, faults (429 with Retry-After, 500, truncated bodies, upload sessions), and
 // the 401 -> one refresh -> retry path through the real OAuth core (oauth.ts).
 // The engine and wiring scenarios run against both with --store=graph|dropbox.
+import './helpers/fixed-node.mjs';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import path from 'node:path';

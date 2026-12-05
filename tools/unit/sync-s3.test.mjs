@@ -5,6 +5,7 @@
 // conditional writes, paging, faults and retries, append-only keys, TLS/DNS rules
 // and the SDK never reading credentials or settings from this computer.
 // Run: node tools/unit/sync-s3.test.mjs
+import './helpers/fixed-node.mjs';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import path from 'node:path';
@@ -14,7 +15,7 @@ import { loadSync, root } from './sync-test-helpers.mjs';
 import { startFakeS3 } from './helpers/fake-s3.mjs';
 
 const s = { ...(await loadSync('sync-s3')) };
-// Keep-alive sockets still open at exit can abort Node on Windows (0xC0000409): destroy every store.
+// Every store is destroyed at the end so no keep-alive socket outlives the fake server.
 const stores = [];
 const createS3Store = s.createS3Store;
 s.createS3Store = (...args) => { const made = createS3Store(...args); stores.push(made); return made; };

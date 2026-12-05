@@ -4,6 +4,7 @@
 // sync process sends back, any status, its output, the files main writes or the
 // requests the store receives. Main hands the key to the worker in memory only.
 // Run: node tools/unit/sync-s3-setup.test.mjs
+import './helpers/fixed-node.mjs';
 import { build } from 'esbuild';
 import { fork } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -216,7 +217,8 @@ try {
 
   console.log(`sync-s3-setup: ${passed} checks passed`);
 } finally {
-  for (const child of children) child.kill();
+  // A killed worker can hold files under scratch for a moment on Windows: wait for it.
+  await Promise.all([...children].map((child) => new Promise((resolve) => { child.once('exit', resolve); child.kill(); })));
   await fake.close();
-  fs.rmSync(scratch, { recursive: true, force: true });
+  fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
 }

@@ -1,3 +1,4 @@
+import './helpers/fixed-node.mjs';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { build } from 'esbuild';
