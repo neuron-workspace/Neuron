@@ -22,13 +22,18 @@ export interface SyncWorkspace extends RepositoryInfo {
   missing: boolean;
   /** A window shows it now: sync runs only then. */
   open: boolean;
-  /** The sync folder, once set up. */
+  /** The sync folder, or a description of the S3 store, once set up. */
   store: string | null;
+  storeKind: 'folder' | 's3' | null;
+  /** An S3 access key is saved for this workspace. The key itself never comes back. */
+  s3Key: boolean;
   /** Setup made a recovery key that has not been confirmed yet. */
   pending: string | null;
   status: import('../shared/sync-status').SyncStatus | null;
 }
 export type SyncResult = { success: boolean; error?: string };
+/** Where an S3-compatible store is. A blank endpoint means AWS, for the region typed. */
+export interface S3Target { kind: 's3'; endpoint: string; region: string; bucket: string; prefix?: string; spkiPin?: string }
 
 /**
  * A workspace template: a folder that gets copied into wherever the user picks.
@@ -156,16 +161,21 @@ export interface ElectronAPI {
     status: () => Promise<{ state: import('../shared/sync-status').SyncState; reason: string | null; conflicts: number } | null>;
     list: () => Promise<SyncWorkspace[]>;
     /** Main asks for the folder; the recovery key comes back once, to be typed back. */
-    setup: (dir: string) => Promise<SyncResult & { recoveryKey?: string }>;
+    setup: (dir: string, s3?: S3Target) => Promise<SyncResult & { recoveryKey?: string }>;
     confirm: (dir: string, typed: string) => Promise<SyncResult>;
     cancel: (dir: string) => Promise<SyncResult>;
-    join: (dir: string, recoveryKey: string) => Promise<SyncResult>;
+    join: (dir: string, recoveryKey: string, s3?: S3Target) => Promise<SyncResult>;
+    /** Write-only: main keeps the key in the keychain-wrapped credentials file. */
+    s3SaveKey: (dir: string, credentials: { accessKeyId: string; secretAccessKey: string }) => Promise<SyncResult>;
+    s3ClearKey: (dir: string) => Promise<SyncResult>;
+    /** The setup check with the saved key; the exact refusal comes back as the error. */
+    s3Test: (dir: string, s3: S3Target) => Promise<SyncResult>;
     now: (dir: string) => Promise<SyncResult>;
     approve: (dir: string, token: string) => Promise<SyncResult>;
     clearAlarm: (dir: string) => Promise<SyncResult>;
     disable: (dir: string) => Promise<SyncResult>;
     /** This device joins by comparing a code with a device that already syncs. */
-    pairNew: (dir: string, action: 'start' | 'poll' | 'confirm' | 'cancel') => Promise<SyncResult & { state?: 'waiting' | 'cancelled' | 'compare' | 'added'; code?: string }>;
+    pairNew: (dir: string, action: 'start' | 'poll' | 'confirm' | 'cancel', s3?: S3Target) => Promise<SyncResult & { state?: 'waiting' | 'cancelled' | 'compare' | 'added'; code?: string }>;
     /** The workspace's devices, from the verified registry. */
     devices: (dir: string) => Promise<SyncResult & { epoch?: number; devices?: Array<{ deviceId: string; label: string; active: boolean; self: boolean }> }>;
     /** Remove a device; every other device moves to a new key. The recovery key is checked first. */

@@ -186,6 +186,9 @@ const contracts = {
   'sync:clear-alarm': ['/recent'], 'sync:disable': ['/recent'],
   'sync:pair-new': ['/recent', 'start'], 'sync:pair-add': ['/recent', 'accept', 'a'.repeat(32)],
   'sync:devices': ['/recent'], 'sync:remove-device': ['/recent', 'b'.repeat(32), 'recovery key'],
+  // S3 (S2b): the key is write-only; the location is checked in main.
+  'sync:s3-save-key': ['/recent', { accessKeyId: 'AKIAEXAMPLE', secretAccessKey: 'secret' }], 'sync:s3-clear-key': ['/recent'],
+  'sync:s3-test': ['/recent', { kind: 's3', endpoint: 'https://s3.example.test', region: 'us-east-1', bucket: 'bucket' }],
 };
 assert.deepEqual([...handlers.keys()].sort(), Object.keys(contracts).sort(), 'new handlers need a security contract');
 assert.equal(context.checkEntry({ sender, senderFrame: mainFrame }), entry);

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, FolderSync, KeyRound } from 'lucide-react';
-import type { SyncResult, SyncWorkspace } from '../../electron.d';
+import type { S3Target, SyncResult, SyncWorkspace } from '../../electron.d';
 import { Button } from '../../components/ui/button';
 import { cn } from '../../lib/utils';
+import { EMPTY_S3, S3Setup, s3Target, type S3Fields } from './SyncS3';
 
 // The Sync section of the Settings window. Only this window may set sync up:
 // it loads no plugins, so the recovery key it shows once is never visible to
@@ -195,7 +196,7 @@ function Devices({ row, onClose }: { row: SyncWorkspace; onClose: () => void }) 
   );
 }
 
-function Join({ row, run, onClose }: { row: SyncWorkspace; run: (task: () => Promise<SyncResult>) => void; onClose: () => void }) {
+function Join({ row, run, onClose, s3 }: { row: SyncWorkspace; run: (task: () => Promise<SyncResult>) => void; onClose: () => void; s3?: S3Target }) {
   const [key, setKey] = useState('');
   const [pair, setPair] = useState(false);
   const [pairError, setPairError] = useState('');
@@ -208,11 +209,11 @@ function Join({ row, run, onClose }: { row: SyncWorkspace; run: (task: () => Pro
           className="mt-1 block w-full rounded-md border border-[var(--divider)] bg-transparent px-2 py-1 font-mono text-[13px]" />
       </label>
       <div className="mt-2 flex flex-wrap gap-2">
-        <Button size="sm" onClick={() => run(() => api().join(row.path, key))}>Choose the sync folder and join</Button>
+        <Button size="sm" onClick={() => run(() => api().join(row.path, key, s3))}>{s3 ? 'Join through this S3 store' : 'Choose the sync folder and join'}</Button>
         <Button size="sm" variant="outline" onClick={() => {
-          // Started here, once per click (never on mount): main asks for the folder and posts the request.
+          // Started here, once per click (never on mount): main asks for the folder (or takes the S3 store) and posts the request.
           setPairError('');
-          void api().pairNew(row.path, 'start').then((r) => { if (r.success) setPair(true); else if (r.error) setPairError(r.error); });
+          void api().pairNew(row.path, 'start', s3).then((r) => { if (r.success) setPair(true); else if (r.error) setPairError(r.error); });
         }}>Pair with a device that already syncs</Button>
         <Button size="sm" variant="outline" onClick={onClose}>Cancel</Button>
       </div>
@@ -262,6 +263,8 @@ export default function SyncPage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [joining, setJoining] = useState<string | null>(null);
   const [listing, setListing] = useState<string | null>(null);
+  // Per workspace: a folder, or S3 with the location typed so far (never prefilled).
+  const [s3Fields, setS3Fields] = useState<Record<string, S3Fields | undefined>>({});
   const reload = useCallback(() => { void api().list().then(setRows); }, []);
   useEffect(() => { reload(); return api().onChanged(reload); }, [reload]);
 
@@ -278,13 +281,16 @@ export default function SyncPage() {
   return (
     <div>
       <p className="mb-4 text-[13px] leading-5 text-[var(--ink-secondary)]">
-        Sync a workspace through a folder you choose — a USB or network drive, or a Dropbox or OneDrive folder. Everything there is end-to-end encrypted:
-        it holds no file names and no readable content.
+        Sync a workspace through a folder you choose — a USB or network drive, or a Dropbox or OneDrive folder — or an S3-compatible bucket
+        (AWS S3, Cloudflare R2, a self-hosted server). Everything there is end-to-end encrypted: it holds no file names and no readable content.
       </p>
       <ul aria-label="Sync" className="divide-y divide-[var(--divider)] overflow-hidden rounded-md border border-[var(--divider)]">
         {rows.map((row) => {
           const run = runFor(row.path);
           const line = statusLine(row);
+          const fields = s3Fields[row.path];
+          const target = fields && s3Target(fields);
+          const choosing = !row.store && !row.pending && !row.missing;
           return (
             <li key={row.path} data-sync-row={row.path} data-sync-state={row.store ? row.status?.state ?? 'closed' : row.pending ? 'pending' : 'off'} className="px-3 py-2.5">
               <div className="flex min-h-[36px] items-center gap-3">
@@ -305,15 +311,23 @@ export default function SyncPage() {
                     </>
                   ) : !row.pending && !row.missing && (
                     <>
-                      <Button size="sm" variant="outline" onClick={() => run(() => api().setup(row.path))}>Set up sync…</Button>
+                      <Button size="sm" variant="outline" onClick={() => run(() => api().setup(row.path, target))}>Set up sync…</Button>
                       <Button size="sm" variant="outline" onClick={() => setJoining(row.path)}>Join…</Button>
                     </>
                   )}
                 </div>
               </div>
               {row.status?.warning && <p className="mt-1 flex items-center gap-1 text-xs text-[var(--ink-secondary)]"><AlertTriangle className="h-3 w-3 shrink-0" />{row.status.warning}</p>}
+              {choosing && (
+                <div role="radiogroup" aria-label="Sync through" className="mt-2 flex gap-4 text-xs text-[var(--ink-secondary)]">
+                  <label className="flex items-center gap-1"><input type="radio" checked={!fields} onChange={() => setS3Fields((s) => ({ ...s, [row.path]: undefined }))} />Folder</label>
+                  <label className="flex items-center gap-1"><input type="radio" checked={!!fields} onChange={() => setS3Fields((s) => ({ ...s, [row.path]: EMPTY_S3 }))} />S3-compatible</label>
+                </div>
+              )}
+              {choosing && fields && <S3Setup row={row} fields={fields} onFields={(f) => setS3Fields((s) => ({ ...s, [row.path]: f }))} />}
+              {row.storeKind === 's3' && <S3Setup row={row} />}
               {row.pending && <RecoveryKey row={row} run={run} />}
-              {joining === row.path && !row.store && <Join row={row} run={run} onClose={() => setJoining(null)} />}
+              {joining === row.path && !row.store && <Join row={row} run={run} s3={target} onClose={() => setJoining(null)} />}
               {listing === row.path && row.store && row.open && <Devices row={row} onClose={() => setListing(null)} />}
               {row.store && <Details row={row} run={run} />}
               {errors[row.path] && <p role="alert" className="mt-2 text-xs text-[var(--danger)]">{errors[row.path]}</p>}
