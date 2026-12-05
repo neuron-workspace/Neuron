@@ -150,8 +150,11 @@ try {
   const openssl = spawnSync('openssl', ['version'], { encoding: 'utf8' });
   if (openssl.status === 0 && typeof tls.setDefaultCACertificates === 'function') await test('TLS: https with the SPKI pin; a wrong pin is refused', async () => {
     const cert = path.join(tmp, 'cert.pem'), key = path.join(tmp, 'key.pem');
+    // Windows builds of openssl look for a config at a build-time path; give it a minimal one.
+    const conf = path.join(tmp, 'openssl.cnf');
+    fs.writeFileSync(conf, '[req]\ndistinguished_name = dn\n[dn]\n');
     const made = spawnSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-keyout', key, '-out', cert,
-      '-days', '1', '-subj', '/CN=localhost', '-addext', 'subjectAltName=IP:127.0.0.1,DNS:localhost'], { encoding: 'utf8' });
+      '-days', '1', '-subj', '/CN=localhost', '-addext', 'subjectAltName=IP:127.0.0.1,DNS:localhost'], { encoding: 'utf8', env: { ...process.env, OPENSSL_CONF: conf } });
     assert.equal(made.status, 0, made.stderr);
     const pem = fs.readFileSync(cert, 'utf8');
     const original = tls.getCACertificates('default');
