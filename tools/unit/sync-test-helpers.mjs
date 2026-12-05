@@ -25,10 +25,11 @@ export async function storeUnderTest() {
   return { STORE, fake: await (await import(`./helpers/${file}`))[start]() };
 }
 
-export async function loadSync(tag) {
+/** `extra`: more modules to re-export, as paths relative to src/main/sync (for example 'oauth-callback'). */
+export async function loadSync(tag, extra = []) {
   const { outputFiles } = await build({
     stdin: {
-      contents: ['sodium', 'codec', 'keys', 'format', 'chunker', 'types', 'folder-store', 'state-store', 'planner', 'remote', 'engine', 'pairing', 'sync-network', 's3-store', 'rest-stores', 'oauth', 'neuron-server-store'].map((m) => `export * from './src/main/sync/${m}';`).join('\n'),
+      contents: ['sodium', 'codec', 'keys', 'format', 'chunker', 'types', 'folder-store', 'state-store', 'planner', 'remote', 'engine', 'pairing', 'sync-network', 's3-store', 'rest-stores', 'oauth', 'neuron-server-store', ...extra].map((m) => `export * from './src/main/sync/${m}';`).join('\n'),
       resolveDir: root,
       loader: 'ts',
     },

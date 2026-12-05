@@ -32,6 +32,9 @@ const messageSchema = z.discriminatedUnion('step', [
 ]);
 type Message = z.infer<typeof messageSchema>;
 type Step<S extends Message['step']> = Extract<Message, { step: S }>;
+export function parsePairingMessage(bytes: Uint8Array): Message {
+  return messageSchema.parse(JSON.parse(decodeUtf8(bytes)));
+}
 interface Session { names: string[]; hello?: Step<'hello'>; nonce?: Step<'nonce'>; reveal?: Step<'reveal'>; done?: Step<'done'> }
 
 /** Both sides on one computer share one device identity: nothing to add. */
@@ -62,7 +65,7 @@ async function readAll(store: ObjectStore): Promise<Array<{ name: string; messag
   for (const name of names) {
     const bytes = await store.get(name, MESSAGE_MAX);
     if (!bytes) continue;
-    try { out.push({ name, message: messageSchema.parse(JSON.parse(decodeUtf8(bytes))) }); } catch { /* not ours to read */ }
+    try { out.push({ name, message: parsePairingMessage(bytes) }); } catch { /* not ours to read */ }
   }
   return out;
 }
