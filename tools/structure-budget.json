@@ -1,0 +1,10 @@
+{
+  "rendererImportsFromMain": 18,
+  "mainLines": 2033,
+  "appLines": 1650,
+  "unusedUiFiles": 18,
+  "filesOver600Lines": 12,
+  "toolsEntries": 111,
+  "mainEntries": 32,
+  "rendererLibEntries": 42
+}
