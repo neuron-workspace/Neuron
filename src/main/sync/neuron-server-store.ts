@@ -6,14 +6,20 @@
 import { createHash, randomBytes } from 'node:crypto';
 import * as http from 'node:http';
 import * as https from 'node:https';
-import { parseEndpoint, pinnedAgents, withRetries, type NetworkOptions, type RetryOptions } from './sync-network';
+import { parseEndpoint, pinnedAgents, withRetries, type NetworkOptions, type PinnedAgents, type RetryOptions } from './sync-network';
 import { checkListPrefix, checkObjectName, SyncError, validObjectName, type ObjectStore } from './types';
 import { sodium } from './sodium';
 import type { DeviceKeys } from './keys';
 
 export interface NeuronServerEndpoint { endpoint: string; spkiPin?: string }
 export interface NeuronDeviceSigner { deviceId: string; sign(message: Uint8Array): Uint8Array }
-export interface NeuronServerOptions extends NetworkOptions { retry?: RetryOptions }
+export interface NeuronServerOptions extends NetworkOptions {
+  retry?: RetryOptions;
+  /** Connections made elsewhere (a LAN peer's pin-only TLS, sync-network.ts peerAgents). */
+  agents?: PinnedAgents;
+  /** A listing longer than this is refused: a hostile server could page forever. */
+  maxListNames?: number;
+}
 
 export function deviceSigner(device: DeviceKeys): NeuronDeviceSigner {
   return { deviceId: device.deviceId, sign: (message) => sodium().crypto_sign_detached(message, device.signPrivateKey) };
@@ -37,7 +43,7 @@ type Send = (method: string, path: string, body: Uint8Array, maxBytes: number, s
 /** One endpoint's pinned connections and a request function with deadlines and retries. */
 function connect(config: NeuronServerEndpoint, options: NeuronServerOptions): Send {
   const endpoint = parseEndpoint(config.endpoint);
-  const agents = pinnedAgents(endpoint, { ...options, spkiPin: options.spkiPin ?? config.spkiPin });
+  const agents = options.agents ?? pinnedAgents(endpoint, { ...options, spkiPin: options.spkiPin ?? config.spkiPin });
   const secure = endpoint.protocol === 'https:';
   return (method, path, body, maxBytes, signer) => withRetries((signal, attempt) => new Promise<Reply>((resolve, reject) => {
     const headers: Record<string, string | number> = { 'content-length': body.length };
@@ -145,6 +151,7 @@ export function createNeuronServerStore(config: NeuronServerEndpoint, signer: Ne
         if (reply.status !== 200) throw new NeuronServerError(reply.status);
         const page = parseListingPage(reply.bytes, prefix, after, out.at(-1));
         out.push(...page.names);
+        if (out.length > (options.maxListNames ?? 2_000_000)) throw new SyncError('size', 'The Neuron server sent a listing that is too long.');
         if (page.next === null) return out;
         after = page.next;
       }

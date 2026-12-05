@@ -30,7 +30,7 @@ async function test(name, fn) {
 }
 /** A store over `dir`: the directory itself, or a bucket or app folder the fake serves from it. */
 async function openStore(dir) {
-  if (STORE === 'folder') return new s.FolderStore(dir);
+  if (STORE === 'folder' || STORE === 'peer') return new s.FolderStore(dir); // a peer store's replica is a folder
   if (STORE === 'server') {
     const server = await startTestServer({ dataDir: `${dir}.server`, objectsDir: dir });
     servers.push(server);

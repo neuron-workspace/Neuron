@@ -24,7 +24,7 @@ export interface SyncWorkspace extends RepositoryInfo {
   open: boolean;
   /** The sync folder, or a description of the S3 store, once set up. */
   store: string | null;
-  storeKind: 'folder' | 's3' | 'graph' | 'dropbox' | 'drive' | 'neuron' | null;
+  storeKind: 'folder' | 's3' | 'graph' | 'dropbox' | 'drive' | 'neuron' | 'peer' | null;
   /** An S3 access key is saved for this workspace. The key itself never comes back. */
   s3Key: boolean;
   /** The OneDrive, Dropbox or Google Drive app this workspace is signed in to. No token ever comes back. */

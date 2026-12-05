@@ -10,12 +10,12 @@ import { decodeSecret, encodeSecret, noKeychainError, type EncryptedSecret, type
 import { isConflictCopy, type SyncReport, type SyncStatus } from './status';
 import type { DeviceHex, FromWorker, IoOp, OpenArgs, Port, ToWorker, WorkerMethod } from './rpc';
 import { readPrivate, writePrivate } from './state-store';
-import { SyncError, type NeuronServerStoreConfig, type OAuthStoreConfig, type S3Credentials, type S3StoreConfig, type StoreSpec, type WorkspaceIO } from './types';
+import { SyncError, type NeuronServerStoreConfig, type OAuthStoreConfig, type PeerStoreConfig, type S3Credentials, type S3StoreConfig, type StoreSpec, type WorkspaceIO } from './types';
 
 export interface WorkerProcess { port: Port; kill(): void; onExit(listener: () => void): void }
 
-/** A folder path, or where an S3, OneDrive, Dropbox or Neuron Server store is. Nothing secret. */
-export type StoreLocation = string | S3StoreConfig | OAuthStoreConfig | NeuronServerStoreConfig;
+/** A folder path, or where an S3, OneDrive, Dropbox, Neuron Server or peer replica store is. Nothing secret. */
+export type StoreLocation = string | S3StoreConfig | OAuthStoreConfig | NeuronServerStoreConfig | PeerStoreConfig;
 
 /** Saved in the main-only `sync` settings key, per workspace folder. Nothing secret. */
 export interface SyncConfig { workspaceId: string; store: StoreLocation; label: string }
@@ -48,6 +48,9 @@ export const SCHEDULE = { quietMs: 30_000, maxDelayMs: 5 * 60_000, rescanMs: 10 
  */
 export const S3_POLL = { burstMs: 15_000, idleMs: 5 * 60_000 } as const;
 export const s3PollDelay = (step: number): number => Math.min(S3_POLL.idleMs, S3_POLL.burstMs * 2 ** Math.max(0, step));
+
+/** A peer store replicates with its peers in every pass; the pass itself only reads a local folder. */
+export const PEER_POLL_MS = 60_000;
 
 const isHex = (v: unknown, chars: number) => typeof v === 'string' && new RegExp(`^[0-9a-f]{${chars}}$`).test(v);
 
@@ -85,6 +88,7 @@ export class SyncHost {
   private async spec(store: StoreLocation): Promise<StoreSpec> {
     if (typeof store === 'string') return store;
     if (store.kind === 'neuron') return { kind: 'neuron', config: store };
+    if (store.kind === 'peer') return { kind: 'peer', config: store };
     if (store.kind !== 's3') {
       if (!this.deps.oauthToken) throw new SyncError('state', 'Sign in to the sync store first.');
       return { kind: store.kind, config: store };
@@ -309,6 +313,11 @@ export class SyncHost {
     return this.exclusive(async () => { await this.ensureOpen(); return this.call('devices'); });
   }
 
+  /** A peer listener's allowed devices: the verified registry's active devices and signing keys. */
+  async peerDevices(): Promise<Array<{ deviceId: string; signPub: string }>> {
+    return this.exclusive(async () => { await this.ensureOpen(); return this.call('peer-devices'); });
+  }
+
   /**
    * Remove a device and rotate the key (owner option (a): the recovery key is typed).
    * The new key is saved here before the worker writes any envelope, and reused if a
@@ -379,7 +388,8 @@ export class SyncHost {
     if (this.rescan) t.clearTimeout(this.rescan);
     this.rescan = null;
     if (this.stopped) return;
-    const delay = this.remote() ? s3PollDelay(this.pollStep++) : SCHEDULE.rescanMs;
+    const store = this.openArgs?.store;
+    const delay = typeof store !== 'string' && store?.kind === 'peer' ? PEER_POLL_MS : this.remote() ? s3PollDelay(this.pollStep++) : SCHEDULE.rescanMs;
     this.rescan = t.setTimeout(() => void this.pass(), delay);
   }
 

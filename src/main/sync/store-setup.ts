@@ -13,7 +13,9 @@ import { credentialIdOf, credentialsFileOf, describeS3, loadCredentialFile, pars
 import { staleTag } from './rpc';
 import { writePrivate } from './state-store';
 import { isLoopbackAddress } from './sync-network';
-import { SyncError, type NeuronServerStoreConfig, type OAuthStoreConfig } from './types';
+import { SyncError, type NeuronServerStoreConfig, type OAuthStoreConfig, type PeerConfig, type PeerStoreConfig } from './types';
+import { isIP } from 'node:net';
+import * as path from 'node:path';
 import type { StoreLocation } from './host';
 
 const PIN = /^[A-Za-z0-9+/]{43}=$/;
@@ -74,6 +76,21 @@ export function parseNeuronTarget(raw: unknown): NeuronServerStoreConfig {
   return { kind: 'neuron', endpoint: url.origin, ...(spkiPin ? { spkiPin } : {}) };
 }
 
+/** A saved peer store (P4a, no Settings UI yet): an absolute replica folder and pinned peers. */
+export function parsePeerTarget(raw: unknown): PeerStoreConfig {
+  const t = record(raw);
+  if (!t || t.kind !== 'peer' || !onlyKeys(t, ['kind', 'replica', 'peers']) || typeof t.replica !== 'string' || !path.isAbsolute(t.replica)
+    || !Array.isArray(t.peers) || t.peers.length > 16) throw bad('Not a peer sync configuration.');
+  const peers = t.peers.map((raw): PeerConfig => {
+    const p = record(raw);
+    if (!p || !onlyKeys(p, ['host', 'port', 'deviceId', 'spki']) || typeof p.host !== 'string' || !(isIP(p.host) || /^[a-z0-9.-]{1,253}$/i.test(p.host))
+      || !Number.isInteger(p.port) || (p.port as number) < 1 || (p.port as number) > 65535
+      || typeof p.deviceId !== 'string' || !/^[0-9a-f]{32}$/.test(p.deviceId) || typeof p.spki !== 'string' || !PIN.test(p.spki)) throw bad('Not a peer sync configuration.');
+    return { host: p.host, port: p.port as number, deviceId: p.deviceId, spki: p.spki };
+  });
+  return { kind: 'peer', replica: path.resolve(t.replica), peers };
+}
+
 /** Dev builds only (main decides): loopback stand-ins for the token endpoints and the API, for the e2e tests. */
 export interface OAuthOverrides { tokenUrl?: string; revokeUrl?: string; apiOrigin?: string; contentOrigin?: string }
 export function parseOAuthOverrides(text: string): OAuthOverrides {
@@ -108,6 +125,7 @@ export function storeOf(saved: unknown): StoreLocation | null {
     if (t?.kind === 's3') return parseS3Target(t);
     if (t?.kind === 'graph' || t?.kind === 'dropbox' || t?.kind === 'drive') return parseOAuthTarget(t, true);
     if (t?.kind === 'neuron') return parseNeuronTarget(t);
+    if (t?.kind === 'peer') return parsePeerTarget(t);
   } catch { /* damaged: not synced, never guessed */ }
   return null;
 }
@@ -238,5 +256,6 @@ export async function oauthAccess(userData: string, codec: SecretCodec, workspac
 export function describeStore(store: Exclude<StoreLocation, string>): string {
   if (store.kind === 's3') return describeS3(store);
   if (store.kind === 'neuron') return `Neuron Server · ${new URL(store.endpoint).host}`;
+  if (store.kind === 'peer') return `Peer-to-peer · ${store.peers.length} device${store.peers.length === 1 ? '' : 's'}`;
   return store.kind === 'drive' ? 'Google Drive (Neuron Sync folder)' : `${STORE_NAMES[store.kind]} (app folder)`;
 }
