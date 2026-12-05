@@ -6,7 +6,8 @@ import type { StoreSpec } from './types';
 export type WorkerMethod = 'new-device' | 'create' | 'join' | 'open' | 'sync' | 'approve' | 'clear-alarm'
   | 'pair-hello' | 'pair-new-step' | 'pair-requests' | 'pair-accept' | 'pair-add-step' | 'pair-approve' | 'pair-cancel'
   | 'devices' | 'new-key' | 'remove-device';
-export type IoOp = 'list' | 'read' | 'write' | 'remove';
+/** `token`: an OAuth store's access token from main (args: config, stale token to replace). */
+export type IoOp = 'list' | 'read' | 'write' | 'remove' | 'token';
 
 export type ToWorker =
   | { kind: 'call'; id: number; method: WorkerMethod; args: unknown }

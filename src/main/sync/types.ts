@@ -42,8 +42,12 @@ export interface S3StoreConfig {
 /** Static keys only. Passed in memory to the sync process; never logged or saved here. */
 export interface S3Credentials { accessKeyId: string; secretAccessKey: string; sessionToken?: string }
 
-/** A folder path, or an S3 store with its keys. */
-export type StoreSpec = string | { kind: 's3'; config: S3StoreConfig; credentials: S3Credentials };
+/** A OneDrive (Graph) or Dropbox app folder. Origin overrides: loopback http only (tests). Nothing secret. */
+export interface OAuthStoreConfig { kind: 'graph' | 'dropbox'; apiOrigin?: string; contentOrigin?: string }
+
+/** A folder path, an S3 store with its keys, or an OAuth store (tokens come from main on demand). */
+export type StoreSpec = string | { kind: 's3'; config: S3StoreConfig; credentials: S3Credentials }
+  | { kind: 'graph' | 'dropbox'; config: OAuthStoreConfig };
 
 export class SyncError extends Error {
   constructor(public readonly code: 'name' | 'symlink' | 'size' | 'no-hard-links' | 'no-conditional-writes' | 'state' | 'alarm' | 'workspace' | 'wait' | 'busy', message: string) {
@@ -62,6 +66,9 @@ export const OBJECT_NAMES = {
   blob: /^blobs\/[0-9a-f]{2}\/[0-9a-f]{64}$/,
   mailbox: /^mailbox\/[0-9a-f]{32}\.m$/,
 } as const;
+
+/** The directories of the object grammar: the only ones a store listing descends into. */
+export const STORE_DIRS = /^(?:devices|keys|log|checkpoints|blobs|mailbox|keys\/[1-9][0-9]{0,9}|log\/[0-9a-f]{32}|blobs\/[0-9a-f]{2})$/;
 
 export function validObjectName(name: string): boolean {
   if (!Object.values(OBJECT_NAMES).some((re) => re.test(name))) return false;

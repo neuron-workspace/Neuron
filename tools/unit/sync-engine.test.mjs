@@ -2,21 +2,19 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { loadSync, makeHelpers, root } from './sync-test-helpers.mjs';
-import { startFakeS3 } from './helpers/fake-s3.mjs';
+import { loadSync, makeHelpers, root, storeUnderTest } from './sync-test-helpers.mjs';
 
-// `--store=s3` runs every store-backed scenario against S3Store (a fake S3 server
-// serving the same directory layout) instead of FolderStore. The in-memory model
-// runs and the seeded convergence runs do not depend on the store; they run once,
-// in the folder pass.
-const STORE = process.argv.includes('--store=s3') ? 's3' : 'folder';
+// `--store=s3|graph|dropbox` runs every store-backed scenario against that store (a
+// fake server serving the same directory layout) instead of FolderStore. The
+// in-memory model runs and the seeded convergence runs do not depend on the store;
+// they run once, in the folder pass.
+const { STORE, fake } = await storeUnderTest();
 const start = performance.now();
 const s = await loadSync(`sync-engine-${STORE}`);
 const helpers = makeHelpers(s);
 const enc = new TextEncoder();
 const text = (b) => b === null ? null : new TextDecoder().decode(b);
 const tmp = fs.mkdtempSync(path.join(root, 'tools', `.sync-engine-${STORE}-`));
-const fake = STORE === 's3' ? await startFakeS3() : null;
 let fixtureId = 0, tests = 0, skipped = 0;
 const counts = {};
 const SKIP = Symbol('model-only');
@@ -26,10 +24,12 @@ async function test(name, fn) {
   tests++; counts[name] = (counts[name] ?? 0) + 1;
   if (!name.startsWith('seed ')) process.stdout.write(`ok ${name}\n`);
 }
-/** A store over `dir`: the directory itself, or an S3 bucket the fake serves from it. */
+/** A store over `dir`: the directory itself, or a bucket or app folder the fake serves from it. */
 async function openStore(dir) {
   if (STORE === 'folder') return new s.FolderStore(dir);
-  const store = s.createS3Store(fake.bucket(`bucket-${++fixtureId}`, dir), fake.credentials, { retry: { backoffMs: 1 } });
+  const name = `bucket-${++fixtureId}`;
+  if (STORE !== 's3') return s.createOAuthStore(fake.store(name, dir), async () => name, { retry: { backoffMs: 1 } });
+  const store = s.createS3Store(fake.bucket(name, dir), fake.credentials, { retry: { backoffMs: 1 } });
   await s.probeS3Store(store);
   return store;
 }

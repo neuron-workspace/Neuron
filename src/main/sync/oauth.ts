@@ -59,6 +59,19 @@ export function refresh(provider: ProviderConfig, store: TokenStore): Promise<To
   void flight.finally(() => { if (flights.get(store) === flight) flights.delete(store); }).catch(() => {});
   return flight;
 }
+/**
+ * An OAuth store's `accessToken`: the stored token, or, given the token a 401
+ * answered, a refreshed one (single flight). A caller that still holds an older
+ * token gets the newer one without a second refresh.
+ */
+export function accessToken(provider: ProviderConfig, store: TokenStore): (stale?: string) => Promise<string> {
+  return async (stale) => {
+    const tokens = await store.get();
+    if (!tokens) throw new Error('OAuth refresh token is unavailable.');
+    if (stale === undefined || tokens.accessToken !== stale) return tokens.accessToken;
+    return (await refresh(provider, store)).accessToken;
+  };
+}
 export async function revoke(provider: ProviderConfig, store: TokenStore): Promise<void> {
   try {
     const tokens = await store.get();

@@ -10,12 +10,12 @@ import { decodeSecret, encodeSecret, noKeychainError, type EncryptedSecret, type
 import { isConflictCopy, type SyncReport, type SyncStatus } from './status';
 import type { DeviceHex, FromWorker, IoOp, OpenArgs, Port, ToWorker, WorkerMethod } from './rpc';
 import { readPrivate, writePrivate } from './state-store';
-import { SyncError, type S3Credentials, type S3StoreConfig, type StoreSpec, type WorkspaceIO } from './types';
+import { SyncError, type OAuthStoreConfig, type S3Credentials, type S3StoreConfig, type StoreSpec, type WorkspaceIO } from './types';
 
 export interface WorkerProcess { port: Port; kill(): void; onExit(listener: () => void): void }
 
-/** A folder path, or where an S3 store is. Nothing secret. */
-export type StoreLocation = string | S3StoreConfig;
+/** A folder path, or where an S3, OneDrive or Dropbox store is. Nothing secret. */
+export type StoreLocation = string | S3StoreConfig | OAuthStoreConfig;
 
 /** Saved in the main-only `sync` settings key, per workspace folder. Nothing secret. */
 export interface SyncConfig { workspaceId: string; store: StoreLocation; label: string }
@@ -35,6 +35,8 @@ export interface HostDeps {
   timers?: Pick<typeof globalThis, 'setTimeout' | 'clearTimeout'>;
   /** The keys for an S3 store, from main's credential storage (S2b). Sent to the worker in memory only. */
   s3Credentials?: (config: S3StoreConfig) => Promise<S3Credentials | null>;
+  /** An OAuth store's access token (oauth.ts `accessToken`); `stale` asks for a refresh. Null: not signed in. */
+  oauthToken?: (config: OAuthStoreConfig, stale?: string) => Promise<string | null>;
 }
 
 export const SCHEDULE = { quietMs: 30_000, maxDelayMs: 5 * 60_000, rescanMs: 10 * 60_000 } as const;
@@ -71,6 +73,10 @@ export class SyncHost {
   /** What the worker opens: the folder, or the S3 location with its keys. No keys, no store. */
   private async spec(store: StoreLocation): Promise<StoreSpec> {
     if (typeof store === 'string') return store;
+    if (store.kind !== 's3') {
+      if (!this.deps.oauthToken) throw new SyncError('state', 'Sign in to the sync store first.');
+      return { kind: store.kind, config: store };
+    }
     const credentials = await this.deps.s3Credentials?.(store);
     if (!credentials) throw new SyncError('state', 'The S3 access key is missing. Sync never falls back to other credentials on this computer.');
     return { kind: 's3', config: store, credentials };
@@ -107,6 +113,12 @@ export class SyncHost {
       read: (p, max) => this.deps.io.read(p, max),
       write: (p, bytes, label) => this.deps.io.write(p, bytes, label),
       remove: (p) => this.deps.io.remove(p),
+      token: async (config: OAuthStoreConfig, stale?: unknown) => {
+        if (!config || (config.kind !== 'graph' && config.kind !== 'dropbox')) throw new SyncError('state', 'Unknown sync store');
+        const token = await this.deps.oauthToken?.(config, typeof stale === 'string' ? stale : undefined);
+        if (!token) throw new SyncError('state', 'Sign in to the sync store first.');
+        return token;
+      },
     };
     if (!Object.hasOwn(ops, message.op) || !Array.isArray(message.args)) { reply({ ok: false, error: 'Unknown workspace operation', code: 'name' }); return; }
     try { reply({ ok: true, value: await ops[message.op](...message.args) }); }

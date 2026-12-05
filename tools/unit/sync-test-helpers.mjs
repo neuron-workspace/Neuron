@@ -12,10 +12,20 @@ import assert from 'node:assert/strict';
 export const root = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 export const fixturesDir = join(root, 'tools', 'unit', 'fixtures', 'sync-v1');
 
+/** `--store=s3|graph|dropbox`: that store's fake server (serving a directory), or the folder store. */
+export async function storeUnderTest() {
+  const fakes = { s3: 'fake-s3.mjs#startFakeS3', graph: 'fake-graph.mjs#startFakeGraph', dropbox: 'fake-dropbox.mjs#startFakeDropbox' };
+  const STORE = process.argv.find((a) => a.startsWith('--store='))?.slice('--store='.length) ?? 'folder';
+  if (STORE === 'folder') return { STORE, fake: null };
+  if (!Object.hasOwn(fakes, STORE)) throw new Error(`Unknown --store=${STORE}`);
+  const [file, start] = fakes[STORE].split('#');
+  return { STORE, fake: await (await import(`./helpers/${file}`))[start]() };
+}
+
 export async function loadSync(tag) {
   const { outputFiles } = await build({
     stdin: {
-      contents: ['sodium', 'codec', 'keys', 'format', 'chunker', 'types', 'folder-store', 'state-store', 'planner', 'remote', 'engine', 'pairing', 'sync-network', 's3-store'].map((m) => `export * from './src/main/sync/${m}';`).join('\n'),
+      contents: ['sodium', 'codec', 'keys', 'format', 'chunker', 'types', 'folder-store', 'state-store', 'planner', 'remote', 'engine', 'pairing', 'sync-network', 's3-store', 'rest-stores', 'oauth'].map((m) => `export * from './src/main/sync/${m}';`).join('\n'),
       resolveDir: root,
       loader: 'ts',
     },

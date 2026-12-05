@@ -10,13 +10,13 @@ import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { root } from './sync-test-helpers.mjs';
-import { startFakeS3 } from './helpers/fake-s3.mjs';
+import { root, storeUnderTest } from './sync-test-helpers.mjs';
 
-// `--store=s3`: the same scenarios with the devices' worker talking to a fake S3
-// server (over loopback http) that serves the store directory as a bucket.
-const STORE = process.argv.includes('--store=s3') ? 's3' : 'folder';
-const fake = STORE === 's3' ? await startFakeS3() : null;
+// `--store=s3|graph|dropbox`: the same scenarios with the devices' worker talking to
+// a fake server (over loopback http) that serves the store directory as a bucket or
+// app folder. OAuth tokens reach the worker from the host on demand.
+const { STORE, fake } = await storeUnderTest();
+const TOKEN = 'wiring-store';
 const scratch = fs.mkdtempSync(join(root, 'tools', `.sync-wiring-${STORE}-`));
 const bundle = async (contents, file) => {
   const out = join(scratch, file);
@@ -81,6 +81,7 @@ function device(name, store, options = {}) {
     timers: options.timers,
     now: options.now,
     s3Credentials: async () => fake?.credentials ?? null,
+    oauthToken: async () => TOKEN,
   });
   const file = (p) => join(ws, ...p.split('/'));
   return {
@@ -116,10 +117,10 @@ try {
     }
   });
 
-  // The same directory either way: the folder itself, or the fake S3 bucket's backing directory.
+  // The same directory either way: the folder itself, or the fake's bucket or app folder.
   const storeDir = join(scratch, 'store');
   fs.mkdirSync(storeDir);
-  const store = fake ? fake.bucket('wiring-store', storeDir) : storeDir;
+  const store = !fake ? storeDir : STORE === 's3' ? fake.bucket(TOKEN, storeDir) : fake.store(TOKEN, storeDir);
   const a = device('a', store), b = device('b', store);
   let recoveryKey;
   let tablet; // the device paired below; kept running for the removal tests
@@ -437,6 +438,7 @@ try {
     assert.equal(passes, after, 'stopped: no more passes');
   });
 
+  if (fake && STORE !== 's3') assert.ok(fake.requests.some((r) => r.authorization === `Bearer ${TOKEN}`), 'the worker used the OAuth store, with the host\'s token');
   a.host.stop(); b.host.stop(); tablet?.host.stop();
   console.log(`sync-wiring (${STORE} store): ${passed} checks passed`);
 } finally {

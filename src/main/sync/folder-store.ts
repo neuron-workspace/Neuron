@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { resolveInside, realpathInside } from '../repoPath';
 import { openSafeSync } from '../safe-fs';
-import { checkListPrefix, checkObjectName, ObjectStore, SyncError, validObjectName } from './types';
+import { checkListPrefix, checkObjectName, ObjectStore, STORE_DIRS, SyncError, validObjectName } from './types';
 
 const errno = (e: unknown) => (e as NodeJS.ErrnoException).code;
 const noLinks = new Set(['EPERM', 'ENOTSUP', 'EXDEV', 'ENOSYS']);
@@ -109,7 +109,7 @@ export class FolderStore implements ObjectStore {
         const name = rel + entry.name;
         if (entry.isDirectory()) {
           // Only descend through directories in the protocol grammar.
-          if (/^(?:devices|keys|log|checkpoints|blobs|mailbox|keys\/[1-9][0-9]{0,9}|log\/[0-9a-f]{32}|blobs\/[0-9a-f]{2})$/.test(name)) walk(path.join(dir, entry.name), `${name}/`);
+          if (STORE_DIRS.test(name)) walk(path.join(dir, entry.name), `${name}/`);
         } else if (entry.isFile() && validObjectName(name) && name.startsWith(prefix) && (startAfter === undefined || name > startAfter)) out.push(name);
       }
     };

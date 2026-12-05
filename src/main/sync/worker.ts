@@ -11,27 +11,29 @@ import { formatRecoveryKey, generateDeviceKeys, generateRecoveryKey, generateWor
 import { cancelPairing, existingDeviceAccept, existingDeviceApprove, existingDeviceStep, newDeviceHello, newDeviceStep, pairRequests } from './pairing';
 import { createRemote, joinWithRecoveryKey, type Credentials } from './remote';
 import type { DeviceHex, FromWorker, IoOp, OpenArgs, Port, ToWorker } from './rpc';
-import { createS3Store, probeS3Store } from './s3-store';
-import type { ObjectStore, StoreSpec } from './types';
+import { createS3Store, probeS3Store, type S3Store } from './s3-store';
+import { createOAuthStore, type AccessToken } from './rest-stores';
+import type { OAuthStoreConfig, ObjectStore, StoreSpec } from './types';
 import { initSodium } from './sodium';
 import { StateStore } from './state-store';
 import { SyncError, type WorkspaceIO } from './types';
 
-/** One factory for every store the worker opens: a folder, or S3 (the SDK loads only here, D40). */
-// The last S3 store is kept, so repeated calls (pairing polls) reuse one DNS answer and its connections.
-let lastS3: { key: string; store: ReturnType<typeof createS3Store> } | null = null;
-function s3(spec: Exclude<StoreSpec, string>) {
+/** OAuth stores ask main for their access token (memory only here); `stale` asks for a refresh. */
+type TokenSource = (config: OAuthStoreConfig) => AccessToken;
+// The last remote store is kept, so repeated calls (pairing polls) reuse one DNS answer and its connections.
+let lastRemote: { key: string; store: ObjectStore } | null = null;
+function remote(spec: Exclude<StoreSpec, string>, token: TokenSource): ObjectStore {
   const key = JSON.stringify(spec);
   // Not destroyed when replaced: an open engine may still be using it.
-  if (lastS3?.key !== key) lastS3 = { key, store: createS3Store(spec.config, spec.credentials) };
-  return lastS3.store;
+  if (lastRemote?.key !== key) lastRemote = { key, store: spec.kind === 's3' ? createS3Store(spec.config, spec.credentials) : createOAuthStore(spec.config, token(spec.config)) };
+  return lastRemote.store;
 }
-const openStore = (spec: StoreSpec): ObjectStore => typeof spec === 'string' ? new FolderStore(spec) : s3(spec);
+/** One factory for every store the worker opens: a folder, S3 (the SDK loads only here, D40), OneDrive or Dropbox. */
+const openStoreWith = (spec: StoreSpec, token: TokenSource): ObjectStore => typeof spec === 'string' ? new FolderStore(spec) : remote(spec, token);
 /** For a new or joined store: S3 must honour conditional writes before anything is written. */
-async function setupStore(spec: StoreSpec): Promise<ObjectStore> {
-  if (typeof spec === 'string') return new FolderStore(spec);
-  const store = s3(spec);
-  await probeS3Store(store);
+async function setupStoreWith(spec: StoreSpec, token: TokenSource): Promise<ObjectStore> {
+  const store = openStoreWith(spec, token);
+  if (typeof spec !== 'string' && spec.kind === 's3') await probeS3Store(store as S3Store);
   return store;
 }
 
@@ -62,6 +64,9 @@ export function serve(port: Port): void {
     write: (p, bytes, label) => io('write', p, bytes, label) as ReturnType<WorkspaceIO['write']>,
     remove: (p) => io('remove', p) as ReturnType<WorkspaceIO['remove']>,
   };
+  const token: TokenSource = (config) => (stale) => io('token', config, stale) as Promise<string>;
+  const openStore = (spec: StoreSpec) => openStoreWith(spec, token);
+  const setupStore = (spec: StoreSpec) => setupStoreWith(spec, token);
 
   const methods: Record<string, (args: any) => Promise<unknown>> = {
     'new-device': async () => deviceToHex(generateDeviceKeys()),
