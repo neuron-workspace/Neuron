@@ -178,7 +178,7 @@ for (const key of Object.values(writeSites)) assert.ok(ruleOf(key), `${key} has 
 const host = readFileSync(path.join(root, 'src/renderer/plugins/host.tsx'), 'utf8');
 assert.match(host, /const LEGACY_WORKSPACES_KEY = 'pluginsLegacyWorkspaces';/);
 assert.match(host, /const CONNECTORS_KEY = 'connectors';/);
-assert.match(readFileSync(path.join(root, 'src/renderer/shell/App.tsx'), 'utf8'), /const GROUPS_KEY = 'editorGroups:';/);
+assert.match(readFileSync(path.join(root, 'src/renderer/shell/useEditorGroups.ts'), 'utf8'), /const GROUPS_KEY = 'editorGroups:';/);
 assert.match(readFileSync(path.join(root, 'src/renderer/shell/Automations.tsx'), 'utf8'), /const STORE_KEY = 'automations';/);
 assert.match(readFileSync(path.join(root, 'src/renderer/features/graph/SigmaGraph.tsx'), 'utf8'), /const storageKey = `graph:v1:\$\{repo \?\? ''\}`;/);
 // And main refuses through this table, after its own reserved-key and apiKey checks.

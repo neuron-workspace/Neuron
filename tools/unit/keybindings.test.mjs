@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 
 const source = readFileSync(new URL('../../src/renderer/features/editor/keybindings.ts', import.meta.url), 'utf8');
-const app = readFileSync(new URL('../../src/renderer/shell/App.tsx', import.meta.url), 'utf8');
+const app = readFileSync(new URL('../../src/renderer/shell/useKeybindings.ts', import.meta.url), 'utf8');
 
 /** The module as one platform sees it: lib/platform asks main, so the answer is given here. */
 async function load(mac) {
@@ -53,8 +53,8 @@ for (const mac of [false, true]) {
   assert.deepEqual(resolveBindings({ nope: 'mod+q' }), DEFAULT_BINDINGS); checks++;
   assert.equal(resolveBindings({ palette: 'mod+p' }).palette, 'mod+p'); checks++;
 
-  // And the dispatcher in App.tsx handles every command.
-  for (const id of ids) { assert.ok(app.includes(`case '${id}':`), `App.tsx has no case for ${id}`); checks++; }
+  // And the dispatcher in useKeybindings.ts handles every command.
+  for (const id of ids) { assert.ok(app.includes(`case '${id}':`), `useKeybindings.ts has no case for ${id}`); checks++; }
 
   // Option chords. On macOS Option+letter types a symbol, so the physical key
   // names the letter; elsewhere, and without Option, `key` still decides.
