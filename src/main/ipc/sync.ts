@@ -1,0 +1,384 @@
+// ==========================================================================
+// Sync (Phase 1): one utility process per workspace that is both open and
+// configured (D41). Main stays the only workspace writer, through the save
+// queue and the journal's required-capture writes (D42).
+// ==========================================================================
+import { app, dialog, ipcMain, shell, utilityProcess } from 'electron';
+import type { IpcMainInvokeEvent } from 'electron';
+import * as path from 'path';
+import * as fs from 'fs';
+import * as os from 'os';
+import { folderKey, listedWorkspaces } from '../recentRepos';
+import type { WriteJournal } from '../journal';
+import { SyncHost, type SyncConfig } from '../sync/host';
+import { IGNORE_FILE } from '../sync/ignore';
+import { createWorkspaceIO } from '../sync/workspace-io';
+import { openSafe } from '../safe-fs';
+import {
+  appWindows, entryOf, diagnostics, readSettings, writeSettings, isInstallWorkspace, usableRepo, CLOUD_HINTS, repoInfo, isFolder,
+  type AppWindow, type Sender,
+} from './context';
+import { saveQueue } from './notes';
+import { secretCodec } from './settings';
+
+let writeJournal: WriteJournal | null = null;
+export const syncHosts = new Map<string, { dir: string; host: SyncHost }>();
+
+/** The journal sync writes through; set once the app is ready. */
+export function setWriteJournal(journal: WriteJournal): void {
+  writeJournal = journal;
+}
+
+/**
+ * D39: no sync phase ships before its security gates pass (T-080d). Until then
+ * sync runs in development builds only, or in a packaged build started with
+ * NEURON_EXPERIMENTAL_SYNC=1 by someone who means to try it.
+ */
+function syncEnabled(): boolean {
+  return !app.isPackaged || process.env.NEURON_EXPERIMENTAL_SYNC === '1';
+}
+
+/** A workspace folder's saved sync settings (the main-only `sync` key), or null. */
+function syncConfigOf(dir: string): SyncConfig | null {
+  const all = readSettings().sync;
+  const workspaces = all && typeof all === 'object' ? (all as { workspaces?: unknown }).workspaces : undefined;
+  const key = folderKey(dir);
+  const entry = workspaces && typeof workspaces === 'object' && Object.hasOwn(workspaces, key) ? (workspaces as Record<string, unknown>)[key] : undefined;
+  if (!entry || typeof entry !== 'object') return null;
+  const { workspaceId, store, label } = entry as Record<string, unknown>;
+  return typeof workspaceId === 'string' && typeof store === 'string' && typeof label === 'string' ? { workspaceId, store, label } : null;
+}
+
+/** `.neuron/sync-ignore`, or '' when there is none. Unreadable stops the pass: never sync what was meant to stay. */
+async function readSyncIgnore(dir: string): Promise<string> {
+  let handle: fs.promises.FileHandle;
+  try { handle = await openSafe(dir, path.join(dir, IGNORE_FILE)); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return '';
+    throw error;
+  }
+  try {
+    if ((await handle.stat()).size > 1024 * 1024) throw new Error(`${IGNORE_FILE} is larger than 1 MB`);
+    return await handle.readFile('utf-8');
+  } finally { await handle.close(); }
+}
+
+function newSyncHost(dir: string, journal: WriteJournal): SyncHost {
+  const lower = dir.toLowerCase();
+  return new SyncHost({
+    spawn: () => {
+      // dist/main/sync/worker.js, beside this module's folder.
+      const child = utilityProcess.fork(path.join(__dirname, '..', 'sync', 'worker.js'), [], { serviceName: 'Neuron Sync' });
+      return {
+        port: { postMessage: (message) => child.postMessage(message), onMessage: (listener) => child.on('message', listener) },
+        kill: () => { child.kill(); },
+        onExit: (listener) => { child.on('exit', listener); },
+      };
+    },
+    io: createWorkspaceIO({ root: dir, journal, queue: saveQueue, trash: (file) => shell.trashItem(file) }),
+    readIgnore: () => readSyncIgnore(dir),
+    userData: app.getPath('userData'),
+    codec: secretCodec(),
+    // Q19: warn, do not block.
+    warning: CLOUD_HINTS.some((hint) => lower.includes(hint))
+      ? 'This workspace is inside a folder another service already syncs (such as OneDrive or Dropbox). Two services changing the same files can conflict; choose one.'
+      : undefined,
+    onStatus: (status) => {
+      notifySyncChanged();
+      // No paths or content in the log (design §8.1 V16): the state and reason only.
+      if (status.state === 'alarm' || status.state === 'paused') void diagnostics.write({ level: 'warn', category: 'sync.status', message: `${status.state}: ${status.reason ?? ''}` });
+    },
+  });
+}
+
+/** Save or clear one workspace's sync settings in the main-only `sync` key. */
+function saveSyncConfig(dir: string, config: SyncConfig | null): boolean {
+  const settings = readSettings();
+  const all = settings.sync && typeof settings.sync === 'object' ? settings.sync as { workspaces?: Record<string, SyncConfig> } : {};
+  const workspaces: Record<string, SyncConfig> = { ...(all.workspaces && typeof all.workspaces === 'object' ? all.workspaces : {}) };
+  if (config) workspaces[folderKey(dir)] = config; else delete workspaces[folderKey(dir)];
+  settings.sync = { ...all, workspaces };
+  return writeSettings(settings);
+}
+
+/**
+ * Refuse a second folder on this computer for the same synced workspace: both
+ * would share one device log and one local state (userData/sync/<workspaceId>).
+ */
+function syncIdConflict(dir: string, workspaceId: string): string | null {
+  const all = readSettings().sync;
+  const workspaces = all && typeof all === 'object' ? (all as { workspaces?: Record<string, SyncConfig> }).workspaces : undefined;
+  if (!workspaces || typeof workspaces !== 'object') return null;
+  for (const [key, config] of Object.entries(workspaces)) {
+    if (key !== folderKey(dir) && config && config.workspaceId === workspaceId) {
+      return 'Another workspace folder on this computer already syncs with that sync folder. A workspace can sync to one folder per computer.';
+    }
+  }
+  return null;
+}
+
+/** The workspace's running host, or a short-lived one for setup; stopped afterwards if short-lived. */
+async function withSyncHost<T>(dir: string, task: (host: SyncHost) => Promise<T>): Promise<T> {
+  const running = syncHosts.get(folderKey(dir))?.host;
+  if (running) return task(running);
+  if (!writeJournal) throw new Error('Sync is not ready yet.');
+  const host = newSyncHost(dir, writeJournal);
+  try { return await task(host); } finally { host.stop(); }
+}
+
+/** Broadcast that some workspace's sync state changed; windows ask again. */
+function notifySyncChanged(): void {
+  for (const entry of appWindows.values()) if (!entry.window.isDestroyed()) entry.window.webContents.send('sync:changed');
+}
+
+/** Recovery keys made by setup, until the user types part of one back. Only main holds them. */
+const pendingSyncSetup = new Map<string, { config: SyncConfig; recoveryKey: string }>();
+const recoveryTail = (key: string) => key.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(-10);
+const deviceLabel = () => (os.hostname().replace(/[\p{Cc}]/gu, '').trim().slice(0, 48) || 'This computer');
+
+/**
+ * The Settings window's main frame, and a workspace Neuron already knows. Sync
+ * setup is only there: that window loads no plugins (P0-8), and a renderer
+ * plugin in a workspace window must never be able to point sync anywhere.
+ */
+function syncTarget(event: Sender, dir: unknown): { entry: AppWindow; dir: string } | null {
+  const entry = entryOf(event);
+  if (!entry || entry.kind !== 'settings' || typeof dir !== 'string' || !syncEnabled()) return null;
+  const known = readSettings().repositories.recent.find((p) => typeof p === 'string' && folderKey(p) === folderKey(dir));
+  return known && usableRepo(known) ? { entry, dir: known } : null;
+}
+
+/** A folder main asks the user for: empty for a new store, and never inside the workspace (or around it). */
+async function chooseSyncFolder(entry: AppWindow, dir: string, purpose: 'create' | 'join'): Promise<{ store?: string; error?: string }> {
+  const result = await dialog.showOpenDialog(entry.window, {
+    title: purpose === 'create' ? 'Choose an empty folder to keep the encrypted sync copy in' : 'Choose the sync folder your other device set up',
+    buttonLabel: purpose === 'create' ? 'Use this folder' : 'Join',
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  const store = result.canceled ? undefined : result.filePaths[0];
+  if (!store) return {};
+  const inside = (child: string, parent: string) => {
+    const rel = path.relative(parent, child);
+    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  };
+  try {
+    const realStore = fs.realpathSync(store), realDir = fs.realpathSync(dir);
+    if (inside(realStore, realDir) || inside(realDir, realStore)) return { error: 'The sync folder must be outside the workspace, and the workspace outside it.' };
+    return { store: realStore };
+  } catch {
+    return { error: 'That folder cannot be used.' };
+  }
+}
+
+// Pairing, this device joining (design §2.3). Its host lives for the whole
+// exchange: the nonce stays in main between the person's steps.
+const pairingHosts = new Map<string, SyncHost>();
+
+/** Actions on a running sync: the workspace must be configured and open in a window. */
+function runningSync(event: Sender, dir: unknown): SyncHost | null {
+  const target = syncTarget(event, dir);
+  return target ? syncHosts.get(folderKey(target.dir))?.host ?? null : null;
+}
+const syncAction = (run: (host: SyncHost, arg: unknown) => Promise<unknown>) => async (event: IpcMainInvokeEvent, dir: unknown, arg?: unknown) => {
+  const host = runningSync(event, dir);
+  if (!host) return { success: false, error: 'Open this workspace to sync it.' };
+  try { await run(host, arg); return { success: true }; }
+  catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) }; }
+  finally { notifySyncChanged(); }
+};
+
+/** Start sync for configured workspaces a window shows; stop it for the rest. */
+export function reconcileSync(): void {
+  const journal = writeJournal;
+  if (!journal || !syncEnabled()) return;
+  const shown = new Map<string, string>();
+  for (const entry of appWindows.values()) if (entry.kind === 'workspace' && entry.repo) shown.set(folderKey(entry.repo), entry.repo);
+  for (const [key, { dir, host }] of syncHosts) {
+    if (shown.has(key) && syncConfigOf(dir)) continue;
+    host.stop();
+    syncHosts.delete(key);
+  }
+  for (const [key, dir] of shown) {
+    if (syncHosts.has(key)) continue;
+    const config = syncConfigOf(dir);
+    if (!config) continue;
+    const host = newSyncHost(dir, journal);
+    syncHosts.set(key, { dir, host });
+    host.start(config).catch((error) => void diagnostics.write({ level: 'warn', category: 'sync.start', message: error instanceof Error ? error.message : String(error) }));
+  }
+}
+
+export function registerSyncIpc(): void {
+  // A workspace window's own sync state, for its status bar: state and reason only.
+  ipcMain.handle('sync:status', (event) => {
+    const entry = entryOf(event);
+    if (!entry || entry.kind !== 'workspace' || !entry.repo) return null;
+    const status = syncHosts.get(folderKey(entry.repo))?.host.current();
+    return status ? { state: status.state, reason: status.reason ?? null, conflicts: status.conflictFiles?.length ?? 0 } : null;
+  });
+
+  // Whether this build offers sync at all: Settings hides the section when not.
+  ipcMain.handle('sync:available', (event) => entryOf(event)?.kind === 'settings' && syncEnabled());
+
+  ipcMain.handle('sync:list', (event) => {
+    const entry = entryOf(event);
+    if (!entry || entry.kind !== 'settings' || !syncEnabled()) return [];
+    const shown = new Set([...appWindows.values()].filter((e) => e.kind === 'workspace' && e.repo).map((e) => folderKey(e.repo!)));
+    const recent = readSettings().repositories.recent.filter((p) => typeof p === 'string' && !isInstallWorkspace(p));
+    return listedWorkspaces(recent, null, null).map(({ dir }) => {
+      const key = folderKey(dir);
+      const config = syncConfigOf(dir);
+      return {
+        ...repoInfo(dir), missing: !isFolder(dir), open: shown.has(key),
+        store: config?.store ?? null, pending: pendingSyncSetup.get(key)?.recoveryKey ?? null,
+        status: syncHosts.get(key)?.host.current() ?? null,
+      };
+    });
+  });
+
+  ipcMain.handle('sync:setup', async (event, dir: unknown) => {
+    const target = syncTarget(event, dir);
+    if (!target) return { success: false, error: 'Sync can only be set up from Settings, for a workspace Neuron knows.' };
+    if (syncConfigOf(target.dir)) return { success: false, error: 'This workspace already syncs.' };
+    const chosen = await chooseSyncFolder(target.entry, target.dir, 'create');
+    if (!chosen.store) return { success: false, error: chosen.error };
+    try {
+      const made = await withSyncHost(target.dir, (host) => host.create(chosen.store!, deviceLabel()));
+      pendingSyncSetup.set(folderKey(target.dir), made);
+      notifySyncChanged();
+      // Shown once, here only. Main checks the typed-back part before anything is saved.
+      return { success: true, recoveryKey: made.recoveryKey };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
+  ipcMain.handle('sync:confirm', (event, dir: unknown, typed: unknown) => {
+    const target = syncTarget(event, dir);
+    const pending = target && pendingSyncSetup.get(folderKey(target.dir));
+    if (!target || !pending) return { success: false, error: 'Nothing is waiting to be confirmed.' };
+    if (typeof typed !== 'string' || recoveryTail(typed) !== recoveryTail(pending.recoveryKey)) return { success: false, error: 'That does not match the end of the recovery key.' };
+    if (!saveSyncConfig(target.dir, pending.config)) return { success: false, error: 'Settings could not be saved.' };
+    pendingSyncSetup.delete(folderKey(target.dir));
+    reconcileSync();
+    notifySyncChanged();
+    return { success: true };
+  });
+
+  ipcMain.handle('sync:cancel', (event, dir: unknown) => {
+    const target = syncTarget(event, dir);
+    if (!target) return { success: false };
+    pendingSyncSetup.delete(folderKey(target.dir));
+    notifySyncChanged();
+    return { success: true };
+  });
+
+  ipcMain.handle('sync:join', async (event, dir: unknown, recoveryKey: unknown) => {
+    const target = syncTarget(event, dir);
+    if (!target) return { success: false, error: 'Sync can only be set up from Settings, for a workspace Neuron knows.' };
+    if (typeof recoveryKey !== 'string' || recoveryKey.length > 200) return { success: false, error: 'Enter the recovery key.' };
+    if (syncConfigOf(target.dir)) return { success: false, error: 'This workspace already syncs.' };
+    const chosen = await chooseSyncFolder(target.entry, target.dir, 'join');
+    if (!chosen.store) return { success: false, error: chosen.error };
+    try {
+      const config = await withSyncHost(target.dir, (host) => host.join(chosen.store!, recoveryKey, deviceLabel()));
+      const conflict = syncIdConflict(target.dir, config.workspaceId);
+      if (conflict) return { success: false, error: conflict };
+      if (!saveSyncConfig(target.dir, config)) return { success: false, error: 'Settings could not be saved.' };
+      reconcileSync();
+      notifySyncChanged();
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
+  ipcMain.handle('sync:pair-new', async (event, dir: unknown, action: unknown) => {
+    const target = syncTarget(event, dir);
+    if (!target || typeof action !== 'string') return { success: false, error: 'Not available here.' };
+    const key = folderKey(target.dir);
+    try {
+      if (action === 'start') {
+        if (syncConfigOf(target.dir)) return { success: false, error: 'This workspace already syncs.' };
+        if (!writeJournal) return { success: false, error: 'Sync is not ready yet.' };
+        const chosen = await chooseSyncFolder(target.entry, target.dir, 'join');
+        if (!chosen.store) return { success: false, error: chosen.error };
+        // A new start replaces an old one: its request leaves the mailbox first.
+        const previous = pairingHosts.get(key);
+        if (previous) { pairingHosts.delete(key); await previous.pairNewCancel().catch(() => undefined); previous.stop(); }
+        const host = newSyncHost(target.dir, writeJournal);
+        pairingHosts.set(key, host);
+        await host.pairNewStart(chosen.store, deviceLabel());
+        return { success: true, state: 'waiting' };
+      }
+      const host = pairingHosts.get(key);
+      if (!host) return { success: false, error: 'No pairing is in progress.' };
+      if (action === 'confirm') { host.pairNewConfirm(); return { success: true }; }
+      if (action === 'cancel') { pairingHosts.delete(key); await host.pairNewCancel().finally(() => host.stop()); return { success: true }; }
+      if (action !== 'poll') return { success: false, error: 'Unknown action.' };
+      const step = await host.pairNewPoll();
+      if (step.state === 'added' && step.config) {
+        pairingHosts.delete(key);
+        host.stop();
+        const conflict = syncIdConflict(target.dir, step.config.workspaceId);
+        if (conflict) return { success: false, error: conflict };
+        if (!saveSyncConfig(target.dir, step.config)) return { success: false, error: 'Settings could not be saved.' };
+        reconcileSync();
+        notifySyncChanged();
+      }
+      if (step.state === 'cancelled') { pairingHosts.delete(key); host.stop(); }
+      return { success: true, state: step.state, code: step.code };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
+  // Pairing, a device that already syncs adding the new one.
+  ipcMain.handle('sync:pair-add', async (event, dir: unknown, action: unknown, sid?: unknown) => {
+    const host = runningSync(event, dir);
+    if (!host || typeof action !== 'string') return { success: false, error: 'Open this workspace to sync it.' };
+    if (action !== 'list' && (typeof sid !== 'string' || !/^[0-9a-f]{32}$/.test(sid))) return { success: false, error: 'Invalid request.' };
+    try {
+      if (action === 'list') return { success: true, requests: await host.pairRequests() };
+      if (action === 'accept') { await host.pairAddAccept(sid as string); return { success: true }; }
+      if (action === 'poll') return { success: true, ...(await host.pairAddPoll(sid as string)) };
+      if (action === 'approve') { await host.pairAddApprove(sid as string); notifySyncChanged(); return { success: true }; }
+      if (action === 'cancel') { await host.pairAddCancel(sid as string); return { success: true }; }
+      return { success: false, error: 'Unknown action.' };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
+  // The workspace's devices (verified registry), and removing one with key rotation.
+  ipcMain.handle('sync:devices', async (event, dir: unknown) => {
+    const host = runningSync(event, dir);
+    if (!host) return { success: false, error: 'Open this workspace to sync it.' };
+    try { return { success: true, ...(await host.devices()) }; }
+    catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) }; }
+  });
+  ipcMain.handle('sync:remove-device', async (event, dir: unknown, deviceId: unknown, recoveryKey: unknown) => {
+    const host = runningSync(event, dir);
+    if (!host) return { success: false, error: 'Open this workspace to sync it.' };
+    if (typeof deviceId !== 'string' || !/^[0-9a-f]{32}$/.test(deviceId)) return { success: false, error: 'Invalid device.' };
+    if (typeof recoveryKey !== 'string' || recoveryKey.length > 200) return { success: false, error: 'Enter the recovery key.' };
+    try { await host.removeDevice(deviceId, recoveryKey); notifySyncChanged(); return { success: true }; }
+    catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) }; }
+  });
+
+  ipcMain.handle('sync:now', syncAction((host) => host.pass()));
+  ipcMain.handle('sync:approve', syncAction((host, token) => {
+    if (typeof token !== 'string' || !/^[0-9a-f]{64}$/.test(token)) throw new Error('Invalid approval.');
+    return host.approve(token);
+  }));
+  ipcMain.handle('sync:clear-alarm', syncAction((host) => host.clearAlarm()));
+
+  ipcMain.handle('sync:disable', (event, dir: unknown) => {
+    const target = syncTarget(event, dir);
+    if (!target) return { success: false, error: 'Not available here.' };
+    pendingSyncSetup.delete(folderKey(target.dir));
+    const ok = saveSyncConfig(target.dir, null);
+    reconcileSync();
+    notifySyncChanged();
+    return { success: ok };
+  });
+}

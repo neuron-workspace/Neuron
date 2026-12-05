@@ -277,7 +277,10 @@ try {
   });
 
   await check('notes:write no longer freezes the main process with Atomics.wait', () => {
-    const main = fs.readFileSync(path.join(root, 'src/main/main.ts'), 'utf8');
+    // main.ts and its IPC modules (notes:write is in ipc/notes.ts).
+    const ipc = path.join(root, 'src/main/ipc');
+    const main = [path.join(root, 'src/main/main.ts'), ...fs.readdirSync(ipc).filter((name) => name.endsWith('.ts')).map((name) => path.join(ipc, name))]
+      .map((file) => fs.readFileSync(file, 'utf8')).join('\n');
     assert.ok(!main.includes('Atomics.wait'));
     assert.match(main, /saveQueue\(saveKey\(resolved\.fullPath\)/);
   });

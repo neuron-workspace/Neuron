@@ -43,6 +43,10 @@ export const mainAreas = [
   [/^(workspace-windows|recentRepos|templates)\.ts$/, ['workspace']],
   [/^menu\.ts$/, ['window-chrome']],
   [/^sync\/.*$/, ['sync']],
+  // IPC modules (RF2) that serve one feature. The rest of ipc/ (context,
+  // notes, settings, workspace, window, ai) serves many, so it runs all.
+  [/^ipc\/terminal\.ts$/, ['terminal']],
+  [/^ipc\/sync\.ts$/, ['sync']],
 ];
 
 // A detailed spec (the full suite) belongs to a feature: a change to it on dev

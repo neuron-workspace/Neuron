@@ -182,7 +182,7 @@ assert.match(readFileSync(path.join(root, 'src/renderer/shell/App.tsx'), 'utf8')
 assert.match(readFileSync(path.join(root, 'src/renderer/shell/Automations.tsx'), 'utf8'), /const STORE_KEY = 'automations';/);
 assert.match(readFileSync(path.join(root, 'src/renderer/features/graph/SigmaGraph.tsx'), 'utf8'), /const storageKey = `graph:v1:\$\{repo \?\? ''\}`;/);
 // And main refuses through this table, after its own reserved-key and apiKey checks.
-const main = readFileSync(path.join(root, 'src/main/main.ts'), 'utf8');
+const main = readFileSync(path.join(root, 'src/main/ipc/settings.ts'), 'utf8');
 const handler = main.slice(main.indexOf("ipcMain.handle('settings:set',"), main.indexOf("ipcMain.handle('settings:set-secret'"));
 assert.ok(handler.indexOf('checkRendererSetting(key, value)') > handler.indexOf('carriesApiKey(value)'), 'settings:set consults the table');
 assert.ok(handler.indexOf('checkRendererSetting(key, value)') < handler.indexOf('readSettings()'), 'before anything is read or written');

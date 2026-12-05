@@ -156,8 +156,9 @@ const tests = [
     assert.equal(kept.length, 2);
     assert.deepEqual(kept.map((n) => fs.files.get(path.join(dir, n))).sort(), ['{first', '{second']);
   }],
-  ['main.ts reads settings through this, and never writes over a stuck file', () => {
-    const main = readFileSync(new URL('../../src/main/main.ts', import.meta.url), 'utf8');
+  ['main reads settings through this, and never writes over a stuck file', () => {
+    // The settings store main.ts and its IPC modules share.
+    const main = readFileSync(new URL('../../src/main/ipc/context.ts', import.meta.url), 'utf8');
     assert.match(main, /createSettingsReader\(\{\s*fs,\s*file: settingsFile,\s*legacyFile: legacySettingsFile,/);
     assert.match(main, /function readSettings\(\): Settings \{\s*return \{ repositories: \{ current: null, recent: \[\] \}, \.\.\.settingsReader\.read\(\) \}/);
     assert.match(main, /function writeSettings\(settings: Settings\): boolean \{\s*\/\/[^\n]*\n\s*if \(!settingsReader\.canWrite\(\)\) return false;/);

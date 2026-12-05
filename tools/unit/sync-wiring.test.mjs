@@ -391,7 +391,8 @@ try {
   });
 
   await test('D39: packaged builds do not offer sync until its gates pass (opt-in only)', () => {
-    const main = fs.readFileSync(join(root, 'src/main/main.ts'), 'utf8');
+    // Main's sync wiring lives in its IPC module.
+    const main = fs.readFileSync(join(root, 'src/main/ipc/sync.ts'), 'utf8');
     assert.match(main, /function syncEnabled\(\): boolean \{\s*return !app\.isPackaged \|\| process\.env\.NEURON_EXPERIMENTAL_SYNC === '1';\s*\}/);
     for (const [where, pattern] of [
       ['setup, join and actions', /entry\.kind !== 'settings' \|\| typeof dir !== 'string' \|\| !syncEnabled\(\)\) return null;/],

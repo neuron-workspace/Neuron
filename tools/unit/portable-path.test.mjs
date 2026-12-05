@@ -99,7 +99,7 @@ assert.deepEqual(codes('/etc/passwd'), ['absolute'], 'a leading slash is reporte
 }
 
 // This module answers questions; it does not change what Neuron allows locally (Batch 1 rules stay Windows-only).
-for (const file of ['../../src/main/repoPath.ts', '../../src/main/main.ts']) {
+for (const file of ['../../src/main/repoPath.ts', '../../src/main/main.ts', '../../src/main/ipc/notes.ts', '../../src/main/ipc/context.ts']) {
   assert.doesNotMatch(readFileSync(new URL(file, import.meta.url), 'utf8'), /portable-path/, `${file} does not use the portable checks (yet)`);
   checks++;
 }

@@ -270,7 +270,7 @@ try {
 
 // No module-resolution probe here. With the inspector fused off there is no
 // way into the main process from outside at all -- and it is not needed:
-// main.ts imports every AI provider statically at the top of the file, and
+// main.ts imports every AI provider statically (through ipc/ai.ts), and
 // each pulls in zod. A missing one kills the process before any window is
 // created, which is exactly how 0.4.3 failed. A mounted renderer IS the
 // assertion that the packaged dependency tree is complete.

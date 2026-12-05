@@ -403,7 +403,7 @@ export async function closeMenuByClickingOutside(page: Page) {
 
 /**
  * Whether this app instance can keep a key, by the same rule as secretCodec()
- * in src/main/main.ts: encryption available, and on Linux not Chromium's
+ * in src/main/ipc/settings.ts: encryption available, and on Linux not Chromium's
  * plain-text fallback. Logged, so a CI run says which keychain it had.
  */
 export async function keychain(app: ElectronApplication) {

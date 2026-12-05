@@ -24,8 +24,14 @@ const bundle = await build({ stdin: { contents: `
 `, resolveDir: process.cwd(), loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', write: false });
 const policy = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'));
 
-const source = readFileSync(new URL('../../src/main/main.ts', import.meta.url), 'utf8');
-const ast = ts.createSourceFile('main.ts', source, ts.ScriptTarget.Latest, true);
+// main.ts and the IPC modules it registers (src/main/ipc/*.ts), read as one.
+const ipcDir = new URL('../../src/main/ipc/', import.meta.url);
+const mainFiles = [new URL('../../src/main/main.ts', import.meta.url),
+  ...(realFs.existsSync(ipcDir) ? realFs.readdirSync(ipcDir).filter((name) => name.endsWith('.ts')).sort().map((name) => new URL(name, ipcDir)) : [])];
+const asts = mainFiles.map((file) => ts.createSourceFile(path.basename(file.pathname), readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true));
+// Top-level statements of every file, each with its own source file; `export` is dropped so the text runs as a script.
+const topLevel = asts.flatMap((ast) => ast.statements.map((node) => ({ node, ast })));
+const statementText = ({ node, ast }) => node.getText(ast).replace(/^export\s+/, '');
 const helpers = new Set(['entryOf', 'windowOf', 'repoOf', 'resolveInRepo', 'ownsPty', 'safeSettingsKey', 'isRecord', 'SECRETS_KEY', 'saveQueue', 'ownSaves', 'diskText',
   'storedSecret', 'readSecret', 'CONNECTOR_NAMES', 'connectorValues', 'moveEntry', 'syncTarget', 'runningSync', 'syncAction']);
 // Walk every nesting level. A new handler cannot silently fall outside this test.
@@ -38,14 +44,14 @@ function registrations(ast) {
   visit(ast);
   return found;
 }
-const selected = ast.statements.filter((node) => {
+const selected = topLevel.filter(({ node, ast }) => {
   if (ts.isVariableStatement(node)) return node.declarationList.declarations.some((d) => helpers.has(d.name.getText(ast)));
   if (ts.isFunctionDeclaration(node)) return helpers.has(node.name?.text);
   return false;
-}).map((node) => node.getText(ast)).join('\n');
+}).map(statementText).join('\n');
 const htmxSource = readFileSync(new URL('../../src/main/htmx/index.ts', import.meta.url), 'utf8');
 const htmxAst = ts.createSourceFile('index.ts', htmxSource, ts.ScriptTarget.Latest, true);
-const calls = [...registrations(ast), ...registrations(htmxAst)];
+const calls = [...asts.flatMap((ast) => registrations(ast)), ...registrations(htmxAst)];
 const handlerSource = calls.map((node) => node.getText() + ';').join('\n');
 const { outputText } = ts.transpileModule(selected + '\n' + handlerSource, { compilerOptions: { target: ts.ScriptTarget.ES2022 } });
 const handlers = new Map();
@@ -414,7 +420,7 @@ await rejectArgs('settings:set', ['htmxViewApprovals', { '/workspace::view.html'
 // is told to reload it. main.ts's own writeSettings, over a disk that refuses
 // the write.
 {
-  const pick = (name) => ast.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === name).getText(ast);
+  const pick = (name) => statementText(topLevel.find(({ node }) => ts.isFunctionDeclaration(node) && node.name?.text === name));
   const { outputText: writerSource } = ts.transpileModule(`${pick('writeSettingsAtomically')}\n${pick('writeSettings')}\nglobalThis.realWriteSettings = writeSettings;`,
     { compilerOptions: { target: ts.ScriptTarget.ES2022 } });
   const diskWrites = [];

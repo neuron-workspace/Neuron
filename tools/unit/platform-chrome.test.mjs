@@ -12,7 +12,9 @@ import ts from 'typescript';
 const root = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const read = (...parts) => readFileSync(join(root, ...parts), 'utf-8');
 
-const main = read('src', 'main', 'main.ts');
+// main.ts and the IPC modules it registers (src/main/ipc), as one text.
+const main = [read('src', 'main', 'main.ts'), ...readdirSync(join(root, 'src', 'main', 'ipc')).filter((name) => name.endsWith('.ts')).sort()
+  .map((name) => read('src', 'main', 'ipc', name))].join('\n');
 const css = read('src', 'renderer', 'index.css');
 const preload = read('src', 'main', 'preload.ts');
 const declarations = read('src', 'renderer', 'electron.d.ts');

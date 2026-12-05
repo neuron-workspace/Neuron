@@ -79,6 +79,11 @@ check('the view server and the view surface select HTML views and security', () 
   assert.deepEqual(select('src/main/htmx/server.ts'), expected('html-views', 'security'));
   assert.deepEqual(select('src/renderer/features/html-views/HtmxViewSurface.tsx'), expected('html-views', 'security'));
 });
+check('the terminal and sync IPC modules select their feature; the shared IPC modules run all', () => {
+  assert.deepEqual(select('src/main/ipc/terminal.ts'), expected('terminal'));
+  assert.deepEqual(select('src/main/ipc/sync.ts'), expected('sync'));
+  for (const p of ['src/main/ipc/context.ts', 'src/main/ipc/notes.ts', 'src/main/ipc/settings.ts', 'src/main/ipc/workspace.ts', 'src/main/ipc/window.ts', 'src/main/ipc/ai.ts']) assert.equal(select(p), 'all', p);
+});
 check('an unmapped main file still runs all, even beside a mapped one', () => assert.equal(select('src/main/terminal-shell.ts', 'src/main/main.ts'), 'all'));
 check('all wins over a feature selection', () => assert.equal(select('src/renderer/features/database/csv-table.ts', 'e2e/fixtures.ts'), 'all'));
 check('the surface registry selects every surface it routes to', () => assert.deepEqual(select('src/renderer/shell/index.ts'), expected('html-views', 'surfaces', 'tables')));
