@@ -42,7 +42,7 @@ export function mintToken(dataDir, minutes, now = Date.now()) {
   }
   const id = randomBytes(16).toString('hex'), secret = randomBytes(32);
   const record = { v: 1, hash: sha256(secret).toString('hex'), expires: now + minutes * 60_000 };
-  fs.writeFileSync(path.join(tokens, id), JSON.stringify(record), { flag: 'wx', mode: 0o600 });
+  fs.writeFileSync(path.join(tokens, id), JSON.stringify(record), { flag: 'wx', mode: 0o600 }); // nosemgrep: sync-fs-write -- exclusive create, owner-only
   return { token: id + secret.toString('hex'), expires: record.expires };
 }
 
@@ -117,7 +117,7 @@ export function createAuth({ dataDir, now = () => Date.now() }) {
     const target = path.join(dirs.devices, deviceId);
     if (fs.existsSync(target)) return 'exists';
     try { fs.unlinkSync(file); } catch { return 'denied'; } // single use: whoever unlinks it first
-    fs.writeFileSync(target, `${publicKey}\n`, { flag: 'wx', mode: 0o600 });
+    fs.writeFileSync(target, `${publicKey}\n`, { flag: 'wx', mode: 0o600 }); // nosemgrep: sync-fs-write -- exclusive create, owner-only
     return 'ok';
   }
 

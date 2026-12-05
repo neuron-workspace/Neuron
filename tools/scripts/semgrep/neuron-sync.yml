@@ -1,0 +1,40 @@
+rules:
+  - id: sync-insecure-random
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Use libsodium randomness in sync code.
+    pattern-either:
+      - pattern: Math.random(...)
+  - id: sync-secret-log
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Do not log secrets.
+    patterns:
+      - pattern: console.log(..., $SECRET, ...)
+      - metavariable-regex:
+          metavariable: $SECRET
+          regex: (?i).*?(key|secret|token).*
+  - id: sync-execution
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Sync code must not invoke child processes or eval.
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: require('child_process')
+      - pattern: require('node:child_process')
+      - pattern-regex: from\s+['"](node:)?child_process['"]
+  - id: sync-fs-write
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Route filesystem writes through guarded helpers.
+    paths:
+      exclude: [src/main/sync/folder-store.ts, src/main/sync/state-store.ts, src/main/sync/s3-credentials.ts, src/main/sync/workspace-io.ts]
+    pattern-either:
+      - pattern: fs.writeFileSync(...)
+      - pattern: fs.writeFile(...)
+      - pattern: fs.promises.writeFile(...)
+  - id: sync-http-url
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Review plaintext HTTP endpoints; only loopback is permitted.
+    pattern-regex: '["\x27]http://(?!localhost|127\.0\.0\.1|\[::1\])[^"\x27]*["\x27]'

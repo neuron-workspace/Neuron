@@ -129,7 +129,7 @@ export interface RetryOptions {
 /** Exponential backoff with full jitter, capped. */
 export function backoff(attempt: number, options: RetryOptions = {}): number {
   const base = options.backoffMs ?? NETWORK_DEFAULTS.backoffMs, cap = options.backoffMaxMs ?? NETWORK_DEFAULTS.backoffMaxMs;
-  return Math.floor(Math.random() * Math.min(cap, base * 2 ** (attempt - 1)));
+  return Math.floor(Math.random() * Math.min(cap, base * 2 ** (attempt - 1))); // nosemgrep: sync-insecure-random -- retry jitter, not a secret
 }
 
 /**

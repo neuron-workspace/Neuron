@@ -89,6 +89,24 @@ export async function enrollNeuronServer(config: NeuronServerEndpoint, token: st
   throw new NeuronServerError(reply.status);
 }
 
+const INVALID_LISTING = 'The Neuron server sent an invalid listing.';
+
+/** One `/list` page: valid names under `prefix`, ascending after `after` and `last`, and a `next` that is the last name or null. */
+export function parseListingPage(bytes: Uint8Array, prefix: string, after: string | undefined, last: string | undefined): { names: string[]; next: string | null } {
+  let page: { names?: unknown; next?: unknown };
+  try { page = JSON.parse(Buffer.from(bytes).toString('utf8')) as typeof page; } catch { throw new Error(INVALID_LISTING); }
+  if (!page || typeof page !== 'object' || !Array.isArray(page.names)) throw new Error(INVALID_LISTING);
+  const names: string[] = [];
+  for (const name of page.names) {
+    const previous = names.at(-1) ?? last;
+    if (typeof name !== 'string' || !validObjectName(name) || !name.startsWith(prefix) || (after && name <= after) || (previous !== undefined && name <= previous)) throw new Error(INVALID_LISTING);
+    names.push(name);
+  }
+  if (page.next === null || page.next === undefined) return { names, next: null };
+  if (typeof page.next !== 'string' || !names.length || page.next !== names[names.length - 1]) throw new Error('The Neuron server sent invalid paging.');
+  return { names, next: page.next };
+}
+
 export function createNeuronServerStore(config: NeuronServerEndpoint, signer: NeuronDeviceSigner, options: NeuronServerOptions = {}): ObjectStore {
   if (!/^[0-9a-f]{32}$/.test(signer.deviceId)) throw new SyncError('state', 'Invalid device identity');
   const send = connect(config, options);
@@ -125,17 +143,9 @@ export function createNeuronServerStore(config: NeuronServerEndpoint, signer: Ne
         if (after) params.set('after', after);
         const reply = await request('GET', `/list?${params}`, empty, 1024 * 1024);
         if (reply.status !== 200) throw new NeuronServerError(reply.status);
-        let page: { names?: unknown; next?: unknown };
-        try { page = JSON.parse(reply.bytes.toString('utf8')) as typeof page; } catch { throw new Error('The Neuron server sent an invalid listing.'); }
-        if (!page || typeof page !== 'object' || !Array.isArray(page.names)) throw new Error('The Neuron server sent an invalid listing.');
-        for (const name of page.names) {
-          if (typeof name !== 'string' || !validObjectName(name) || !name.startsWith(prefix) || (after && name <= after) || (out.length && name <= out[out.length - 1])) {
-            throw new Error('The Neuron server sent an invalid listing.');
-          }
-          out.push(name);
-        }
-        if (page.next === null || page.next === undefined) return out;
-        if (typeof page.next !== 'string' || !page.names.length || page.next !== page.names[page.names.length - 1]) throw new Error('The Neuron server sent invalid paging.');
+        const page = parseListingPage(reply.bytes, prefix, after, out.at(-1));
+        out.push(...page.names);
+        if (page.next === null) return out;
         after = page.next;
       }
     },
