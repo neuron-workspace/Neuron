@@ -18,11 +18,9 @@ const root = process.cwd();
 let checks = 0;
 
 // --- 1. The Settings window gives the plugin host no workspace -----------------
-const app = readFileSync(path.join(root, 'src/renderer/App.tsx'), 'utf8');
-const start = app.indexOf('if (utilityWindow) {');
-assert.ok(start > 0, 'App.tsx still renders the Settings window from its utilityWindow branch');
-const settingsBranch = app.slice(start, app.indexOf('\n  }\n', start));
-assert.match(app, /const utilityWindow = useMemo\(\(\) => \(new URLSearchParams\(window\.location\.search\)\.get\('window'\) === 'settings' \? 'settings' : null\), \[\]\);/);
+const entry = readFileSync(path.join(root, 'src/renderer/main.tsx'), 'utf8');
+const settingsBranch = readFileSync(path.join(root, 'src/renderer/SettingsApp.tsx'), 'utf8');
+assert.match(entry, /get\('window'\) === 'settings' \? <SettingsApp \/> : <WorkspaceApp \/>/, 'the entry point selects a separate Settings app');
 const providers = [...settingsBranch.matchAll(/<PluginProvider\b([^>]*)>/g)].map((m) => m[1]);
 assert.equal(providers.length, 1, 'one plugin host in the Settings window');
 assert.match(providers[0], /\bworkspace=\{null\}/, 'the Settings window plugin host has no workspace');
@@ -97,7 +95,7 @@ async function mount(workspace) {
 }
 
 {
-  // The Settings window: workspace null, as App.tsx passes it.
+  // The Settings window: workspace null, as SettingsApp.tsx passes it.
   const settingsRoot = await mount(null);
   assert.equal(context.ready, true, 'the provider has settled');
   assert.deepEqual(activations, [], 'no plugin activates in a window with no workspace');

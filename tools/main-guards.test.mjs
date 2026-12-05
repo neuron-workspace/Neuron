@@ -451,8 +451,10 @@ await rejectArgs('settings:set', ['htmxViewApprovals', { '/workspace::view.html'
   }
   // The renderer callers that show these settings read the answer instead of assuming it.
   const app = readFileSync(new URL('../src/renderer/App.tsx', import.meta.url), 'utf8');
-  for (const key of ['layout', 'keybindings', 'appearance']) {
-    assert.match(app, new RegExp(`settings\\.set\\('${key}', [^;]*\\.then\\(\\(result\\) => \\{[\\s\\S]{0,200}?result\\.success`), `App.tsx checks whether '${key}' was saved`);
+  const layoutHook = readFileSync(new URL('../src/renderer/useWorkbenchLayout.ts', import.meta.url), 'utf8');
+  const settingsApp = readFileSync(new URL('../src/renderer/SettingsApp.tsx', import.meta.url), 'utf8');
+  for (const [key, source] of [['layout', layoutHook], ['keybindings', settingsApp], ['appearance', app], ['appearance', settingsApp]]) {
+    assert.match(source, new RegExp(`settings\\.set\\('${key}', [^;]*\\.then\\(\\(result\\) => \\{[\\s\\S]{0,200}?result\\.success`), `renderer checks whether '${key}' was saved`);
   }
   assert.match(app, /Promise\.all\(\[api\.settings\.set\('savedLayouts', list\), api\.settings\.set\('activeLayoutId', active\)\]\)\.then\(\(results\) => \{\s*const failed = results\.find\(\(result\) => !result\.success\)/,
     'a saved layout that was not saved is taken back off the list');

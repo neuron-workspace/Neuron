@@ -14,7 +14,7 @@ export const areas = [
   [/^(views\/(WorkspaceExplorer|RepositoriesPage|SettingsPage|SettingsWindow|WorkspaceSettingsDialog)\.tsx|components\/(RepositoryOnboarding|WorkspaceTemplatesDialog|workspace-actions)\.tsx|lib\/(explorer-state\.tsx|(workspace-explorer|workspace-names|useWorkspaceTemplates)\.ts))$/, ['workspace']],
   [/^(components\/(FileNotices|StatusBar)\.tsx|lib\/(external-change|untitled|new-file)\.ts|plugins\/builtin\/version-history\.tsx)$/, ['files']],
   [/^(components\/(Editor|EditorGroup|NoteTabs|LiveEditing|MDXPreview|properties\/DocumentProperties)\.tsx|lib\/((tabs|task-line|live-edit|keybindings)\.ts|frontmatter\/.*))$/, ['editor']],
-  [/^(components\/(Workbench|RightPanel|Sidebar|ActivityRail|LayoutSwitcher)\.tsx|lib\/layout\.ts|surfaces\/(LayoutSurface\.tsx|layout\.ts|panels\.tsx))$/, ['layout']],
+  [/^(components\/(Workbench|RightPanel|Sidebar|ActivityRail|LayoutSwitcher)\.tsx|lib\/layout\.ts|useWorkbenchLayout\.ts|surfaces\/(LayoutSurface\.tsx|layout\.ts|panels\.tsx))$/, ['layout']],
   [/^(components\/(mdx-components|mdx-layout|mdx-data|MDXPreview|InsertMenu|FullWidthToggle|DbView)\.tsx|lib\/(data-query|columns|callout-kind)\.ts)$/, ['mdx']],
   [/^(surfaces\/(DbSurface|CsvSurface)\.tsx|components\/(DbView|db\/DbCards|db\/table-kit)\.tsx|lib\/(db|row-window|csv|csv-table)\.ts)$/, ['tables']],
   [/^(surfaces\/HtmxViewSurface\.tsx|lib\/(view-trust|view-security|sanitize-html)\.ts)$/, ['html-views', 'security']],

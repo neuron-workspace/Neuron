@@ -22,7 +22,6 @@ import { noteTags } from './lib/note-tags';
 import CommandPalette from './components/CommandPalette';
 import ChromeImportDialog from './components/ChromeImportDialog';
 import EditorGroups, { EditorGroupHeader, ShellSplitZones, type GroupContext, type SaveState } from './components/EditorGroup';
-import SettingsWindow from './views/SettingsWindow';
 import WorkspaceSettingsDialog, { type WorkspaceSettingsSection } from './views/WorkspaceSettingsDialog';
 import type { SettingsSection } from '../shared/workspace-windows';
 import ComponentGallery from './views/ComponentGallery';
@@ -55,6 +54,7 @@ import {
 import { registerTerminalOpener } from './lib/terminal-bus';
 import { useTerminalToggle } from './lib/useTerminalToggle';
 import { type SidebarMode } from './components/ActivityRail';
+import { useWorkbenchLayout } from './useWorkbenchLayout';
 
 /** Hands the terminal toggle to the global shortcut handler. Renders nothing. */
 function TerminalShortcut({ toggleRef, showRef, layout, onLayoutChange, onOpenPlugins }: { toggleRef: { current: (() => void) | null }; showRef: { current: (() => boolean) | null }; layout: WorkbenchLayout; onLayoutChange: (patch: Partial<WorkbenchLayout>) => void; onOpenPlugins: () => void }) {
@@ -223,35 +223,9 @@ export default function App() {
   const [explorerRecents, setExplorerRecents] = useState<RecentEntry[]>([]);
 
   // Workbench layout: which shell regions are visible. Persisted per user.
-  const [layout, setLayout] = useState<WorkbenchLayout>(DEFAULT_LAYOUT);
+  const { layout, setLayout, layoutRef, zenPrevRef, commitLayout, patchLayout } = useWorkbenchLayout(setNotice);
   const [sidebarMode, setSidebarMode] = useState<SidebarMode>('files');
-  const layoutRef = useRef(layout);
-  layoutRef.current = layout;
-  const zenPrevRef = useRef<WorkbenchLayout | null>(null);
   const lastEscapeRef = useRef(0);
-
-  const commitLayout = useCallback((next: WorkbenchLayout) => {
-    layoutRef.current = next;
-    setLayout(next);
-    // Zen is never stored, nor the chrome it hid: what is stored during zen is
-    // what leaving it restores, so a relaunch starts as zen found the window.
-    void window.electronAPI?.settings.set('layout', next.zen && zenPrevRef.current ? { ...zenPrevRef.current, zen: false } : next).then((result) => {
-      if (!result.success) setNotice(`The layout could not be saved, so the next launch will not restore it. ${result.error ?? ''}`.trim());
-    });
-  }, []);
-
-  const patchLayout = useCallback((patch: Partial<WorkbenchLayout>) => {
-    const prev = layoutRef.current;
-    let next = { ...prev, ...patch };
-    if (patch.zen === true && !prev.zen) {
-      // Entering zen: hide the chrome, remember what to restore.
-      zenPrevRef.current = prev;
-      next = { ...next, activityBar: false, sidebar: false, leftPanel: false, rightPanel: false, bottomPanel: false };
-    } else if (patch.zen === false && prev.zen) {
-      next = { ...(zenPrevRef.current ?? DEFAULT_LAYOUT), zen: false };
-    }
-    commitLayout(next);
-  }, [commitLayout]);
 
   // The workspace's starting arrangement waits for this, or the stored layout
   // arriving afterwards would replace it.
@@ -269,7 +243,6 @@ export default function App() {
   // Settings is about the app, not this workspace, so it opens in a window of
   // its own. There is no in-page fallback: without the bridge there is no app.
   const remoteAppearance = useRef<string | null>(null);
-  const utilityWindow = useMemo(() => (new URLSearchParams(window.location.search).get('window') === 'settings' ? 'settings' : null), []);
   const openSettings = useCallback((section: SettingsSection) => {
     void window.electronAPI?.windowControls?.openPage(section);
   }, []);
@@ -282,11 +255,6 @@ export default function App() {
     if (key === 'keybindings') void window.electronAPI.settings.get<Bindings>('keybindings').then((stored) => setBindings(resolveBindings(stored)));
     if (key === 'properties') void window.electronAPI.settings.get<Partial<PropertiesSettings>>('properties').then((stored) => { if (stored) setPropsSettings({ ...DEFAULT_PROPERTIES_SETTINGS, ...stored }); });
   }), []);
-
-  const updatePropsSettings = useCallback((next: PropertiesSettings) => {
-    setPropsSettings(next);
-    void window.electronAPI?.settings.set('properties', next);
-  }, []);
 
   const sidebarOpen = layout.sidebar;
   const rightPanelOpen = layout.rightPanel;
@@ -466,12 +434,6 @@ export default function App() {
       if (!result.success) setNotice(`Appearance settings could not be saved, so other windows and the next launch will not use them. ${result.error ?? ''}`.trim());
     });
   }, [appearance, appearanceReady]);
-
-  const handleAppearanceChange = useCallback((next: Appearance) => {
-    const normalized = normalizeAppearance(next);
-    applyTheme(normalized);
-    setAppearance(normalized);
-  }, []);
 
   // --- Repository -----------------------------------------------------------
   const reloadRepoState = useCallback(async () => {
@@ -1280,16 +1242,6 @@ export default function App() {
     void window.electronAPI.settings.get<Bindings>('keybindings').then((stored) => setBindings(resolveBindings(stored)));
   }, []);
 
-  const updateBindings = useCallback((next: Bindings) => {
-    setBindings(next);
-    void window.electronAPI?.settings.set('keybindings', next).then((result) => {
-      if (result.success) return;
-      setNotice(`Keyboard shortcuts could not be saved. ${result.error ?? ''}`.trim());
-      // Back to what is saved, so the shortcuts list does not show a change that is not.
-      void window.electronAPI.settings.get<Bindings>('keybindings').then((stored) => setBindings(resolveBindings(stored)));
-    });
-  }, []);
-
   // Global shortcut dispatcher, driven by the (configurable) binding map.
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
@@ -1440,26 +1392,6 @@ export default function App() {
       <button className="interactive min-h-[28px] text-[var(--danger)] hover:text-[var(--ink)]" onClick={() => setNotice(null)}>Dismiss</button>
     </div>
   );
-
-  if (utilityWindow) {
-    // The plugin host runs here too, for the Connectors section. It has no
-    // workspace, so no plugin is on here.
-    return (
-      <PluginProvider catalog={builtinPlugins} bridge={bridge} workspace={null}>
-        <TooltipProvider delayDuration={300}>
-          <SettingsWindow
-            appearance={appearance} onAppearanceChange={handleAppearanceChange}
-            bindings={bindings} onBindingsChange={updateBindings}
-            properties={propsSettings} onPropertiesChange={updatePropsSettings}
-            recents={recents}
-            onSwitchRepo={switchRepository}
-            onReloadRepos={reloadRepoState}
-            notice={noticeCallout}
-          />
-        </TooltipProvider>
-      </PluginProvider>
-    );
-  }
 
   return (
     <PluginProvider catalog={builtinPlugins} bridge={bridge} workspace={repository?.path ?? null}>
