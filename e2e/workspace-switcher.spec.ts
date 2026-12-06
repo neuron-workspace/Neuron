@@ -24,7 +24,7 @@ test('the workspace switcher lists each folder once and not the open one', async
   await page.reload();
   await expect(page.locator('.note-row').first()).toBeVisible();
 
-  await page.locator('.titlebar').getByRole('button', { name: /workspace/ }).first().click();
+  await page.getByRole('button', { name: 'Workspace menu' }).click();
   const menu = page.getByRole('menu');
   await expect(menu).toBeVisible();
   const items = menu.getByRole('menuitem');

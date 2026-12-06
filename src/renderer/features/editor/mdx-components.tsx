@@ -1,3 +1,4 @@
+import { imageStyle } from './background-image';
 import { CircleCheck, CircleX, Info, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { CALLOUT_LABELS, calloutKind, type CalloutKind } from './callout-kind';
 
@@ -22,6 +23,7 @@ interface CalloutProps {
   type?: SemanticType;
   title?: React.ReactNode;
   children: React.ReactNode;
+  image?: string | null;
 }
 
 const CALLOUT_ICONS: Record<CalloutKind, LucideIcon> = {
@@ -34,7 +36,7 @@ export function CalloutIcon({ kind, className }: { kind: CalloutKind; className?
   return <Icon aria-hidden="true" strokeWidth={1.75} className={className ? 'callout-icon ' + className : 'callout-icon'} />;
 }
 
-export function Callout({ type = 'info', title, children }: CalloutProps) {
+export function Callout({ type = 'info', title, children, image }: CalloutProps) {
   const kind = calloutKind(type);
   return (
     <div
@@ -42,6 +44,8 @@ export function Callout({ type = 'info', title, children }: CalloutProps) {
       // A title already names the box; without one the kind is otherwise only a colour.
       aria-label={title ? undefined : CALLOUT_LABELS[kind]}
       data-callout-kind={kind}
+      data-image={image ? true : undefined}
+      style={imageStyle(image ?? null)}
       className="callout my-4 flex items-start gap-2.5 px-3.5 py-3 font-sans"
     >
       {/* Centred on the first line: the 20px title, or else the body's 28px line. */}

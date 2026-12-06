@@ -8,6 +8,7 @@ export interface PropertiesSettings { removeEmpty: boolean; showInReading: boole
 export const DEFAULT_PROPERTIES_SETTINGS: PropertiesSettings = { removeEmpty: true, showInReading: true, collapsedByDefault: false };
 
 export const isUrl = (s: string | null): s is string => !!s && /^https?:\/\//.test(s);
+export const isSearchableText = (path: string, text: ReadonlySet<string>) => !path.startsWith('.neuron/') && (fileKind(path) === 'text' || text.has(path));
 
 // The workspace's own config lives in a .neuron folder at the workspace root.
 export const SHELL_CONFIG = '.neuron/layout.json';

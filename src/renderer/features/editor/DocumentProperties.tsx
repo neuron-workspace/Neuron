@@ -1,3 +1,4 @@
+import { fileKind } from '../../../shared/file-kinds';
 import { useId, useMemo, useState, useRef, useEffect } from 'react';
 import { ChevronRight, Plus, X, MoreHorizontal, Pencil, Code2, ListTree, Tag, Hash, Type, ToggleLeft, Calendar } from 'lucide-react';
 import { CalloutIcon } from './mdx-components';
@@ -14,6 +15,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 
 export interface DocumentPropertiesProps {
   doc: string;
+  notePath?: string | null;
   onChangeDoc?: (next: string) => void; // omit for read-only (preview / reading)
   onViewRaw?: () => void;                // escape hatch to raw/source editing
   tagSuggestions?: string[];
@@ -32,12 +34,14 @@ const TYPE_ICON: Record<PropertyType, typeof Type> = {
 // Suggested property names for the add control (users are not restricted to these).
 export const FULL_WIDTH_KEY = /^full[-_]?width$/i;
 
-const SUGGESTED = ['tags', 'aliases', 'status', 'due', 'priority', 'created', 'updated', 'completed'];
+const SUGGESTED = ['background', 'tags', 'aliases', 'status', 'due', 'priority', 'created', 'updated', 'completed'];
 
 export default function DocumentProperties(props: DocumentPropertiesProps) {
   const { doc, onChangeDoc, onViewRaw, tagSuggestions = [], onTagClick, removeEmpty = true, defaultCollapsed = false, hideWhenEmpty = false } = props;
   const parsed = useMemo(() => parseFrontmatter(doc), [doc]);
   const readOnly = !onChangeDoc;
+  const [images, setImages] = useState<string[]>([]);
+  useEffect(() => { if (!readOnly) void window.electronAPI?.listEntries().then((entries) => setImages(entries.files.filter((path) => fileKind(path) === 'image'))).catch(() => {}); }, [readOnly]);
   const [adding, setAdding] = useState(false);
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
 
@@ -119,6 +123,7 @@ export default function DocumentProperties(props: DocumentPropertiesProps) {
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          {!props_.some((p) => p.key === 'background') && <DropdownMenuItem onSelect={() => addProperty('background', 'text')}>Add background</DropdownMenuItem>}
           <DropdownMenuItem onSelect={() => setAdding(true)}><Plus className="mr-2 h-4 w-4" /> Add property</DropdownMenuItem>
           {onViewRaw && <><DropdownMenuSeparator /><DropdownMenuItem onSelect={onViewRaw}><Code2 className="mr-2 h-4 w-4" /> Edit as YAML</DropdownMenuItem></>}
         </DropdownMenuContent>
@@ -150,6 +155,8 @@ export default function DocumentProperties(props: DocumentPropertiesProps) {
             <PropertyRow
               key={p.key}
               property={p}
+              images={images}
+              notePath={props.notePath}
               readOnly={readOnly}
               isFirst={i === 0}
               isLast={i === count - 1}
@@ -189,6 +196,8 @@ function defaultValueForType(type: PropertyType): unknown {
 // ---------------------------------------------------------------------------
 
 interface RowProps {
+  images: string[];
+  notePath?: string | null;
   property: DocumentProperty;
   readOnly: boolean;
   isFirst: boolean;
@@ -238,7 +247,7 @@ function PropertyRow(p: RowProps) {
       </div>
 
       <div className="min-w-0 flex-1 py-0.5">
-        <PropertyValueEditor property={property} readOnly={readOnly} inputId={inputId} tagSuggestions={p.tagSuggestions} onTagClick={p.onTagClick} onValue={p.onValue} onViewRaw={p.onViewRaw} />
+        <PropertyValueEditor images={p.images} notePath={p.notePath} property={property} readOnly={readOnly} inputId={inputId} tagSuggestions={p.tagSuggestions} onTagClick={p.onTagClick} onValue={p.onValue} onViewRaw={p.onViewRaw} />
       </div>
 
       {!readOnly && (
@@ -264,6 +273,8 @@ function PropertyRow(p: RowProps) {
 // ---------------------------------------------------------------------------
 
 interface ValueProps {
+  images: string[];
+  notePath?: string | null;
   property: DocumentProperty;
   readOnly: boolean;
   inputId: string;
@@ -276,7 +287,7 @@ interface ValueProps {
 const INPUT_CLS = 'w-full min-w-0 rounded border border-transparent bg-transparent px-1 py-0.5 text-[13px] leading-5 text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:bg-[var(--canvas)] focus:outline-none';
 const VALUE_CLS = 'block w-full min-w-0 whitespace-pre-wrap break-words rounded px-1 py-0.5 text-left text-[13px] leading-5 text-[var(--ink)]';
 
-function PropertyValueEditor({ property, readOnly, inputId, tagSuggestions, onTagClick, onValue, onViewRaw }: ValueProps) {
+function PropertyValueEditor({ property, readOnly, inputId, tagSuggestions, onTagClick, onValue, onViewRaw, images, notePath }: ValueProps) {
   const { type, value } = property;
 
   if (type === 'unknown' || !property.editable) {
@@ -317,6 +328,16 @@ function PropertyValueEditor({ property, readOnly, inputId, tagSuggestions, onTa
 
   if (type === 'multiline') {
     return <MultilineEditor id={inputId} value={String(value ?? '')} readOnly={readOnly} onChange={onValue} label={property.label} />;
+  }
+
+  if (property.key === 'background' && !readOnly && property.editable) {
+    const base = (notePath?.replace(/\\/g, '/').split('/').slice(0, -1) ?? []);
+    const relative = (path: string) => {
+      const parts = path.split('/'); let common = 0;
+      while (common < base.length && base[common] === parts[common]) common++;
+      return [...base.slice(common).map(() => '..'), ...parts.slice(common)].join('/');
+    };
+    return <div className="flex gap-2"><TextEditor id={inputId} value={String(value ?? '')} readOnly={false} onChange={onValue} label={property.label} /><select aria-label="Choose background image" className={INPUT_CLS + ' max-w-40'} value="" onChange={(e) => { if (e.target.value) onValue(relative(e.target.value)); }}><option value="">Choose image?</option>{images.map((path) => <option key={path} value={path}>{path}</option>)}</select></div>;
   }
 
   // text + link

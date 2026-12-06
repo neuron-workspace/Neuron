@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Sparkles, PanelLeft, PanelRight, PanelBottom, PanelsTopLeft, Search,
+  Sparkles, PanelRight, PanelBottom, PanelsTopLeft, Search,
   FolderGit2, ChevronDown, FolderOpen, FolderPlus, Cloud, Focus, RotateCcw, Settings2, Share2, SlidersHorizontal, X } from 'lucide-react';
 import type { RecentWorkspace, RepositoryInfo } from '../electron.d';
 import type { WorkbenchLayout } from '../lib/layout';
@@ -98,11 +98,47 @@ export function RecentWorkspaceItems({ recents, onSwitch, onReload }: { recents:
   ))}</>;
 }
 
-export default function TitleBar(props: TitleBarProps) {
+export function WorkspaceDropdown(props: Pick<TitleBarProps, 'repository' | 'recents' | 'onOpenRepo' | 'onCreateRepo' | 'onSwitchRepo' | 'onReloadRecents' | 'onOpenWorkspaceSettings' | 'onManageWorkspaces'>) {
   const { repository, recents } = props;
   const workspaceTemplates = useWorkspaceTemplates();
   const { templates } = workspaceTemplates;
   const [templatesOpen, setTemplatesOpen] = useState(false);
+  return (
+    <>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button aria-label="Workspace menu" className="interactive flex min-h-[var(--control-sm)] min-w-0 w-full items-center gap-1.5 rounded-md px-2 text-[var(--ink-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)]">
+              <FolderGit2 className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
+              <span className="max-w-[160px] truncate text-xs font-medium">{repository?.name ?? 'No workspace'}</span>
+              {repository?.cloud && <Cloud className="h-3 w-3 shrink-0 text-[var(--ink-muted)]" />}
+              <ChevronDown className="h-3 w-3 shrink-0 text-[var(--ink-muted)]" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            <DropdownMenuLabel>Workspace</DropdownMenuLabel>
+            <DropdownMenuItem onClick={props.onOpenRepo}><FolderOpen className="h-4 w-4" /> Open folder…</DropdownMenuItem>
+            <DropdownMenuItem onClick={props.onCreateRepo}><FolderPlus className="h-4 w-4" /> Create workspace…</DropdownMenuItem>
+            {templates.length > 0 && (
+              <DropdownMenuItem onSelect={() => setTemplatesOpen(true)}><Sparkles className="h-4 w-4" /> New workspace from template…</DropdownMenuItem>
+            )}
+            {recents.length > 0 && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel>Recent</DropdownMenuLabel>
+                <RecentWorkspaceItems recents={recents} onSwitch={props.onSwitchRepo} onReload={props.onReloadRecents} />
+              </>
+            )}
+            <DropdownMenuSeparator />
+            {repository && <DropdownMenuItem onClick={props.onOpenWorkspaceSettings}><SlidersHorizontal className="h-4 w-4" /> Workspace settings…</DropdownMenuItem>}
+            <DropdownMenuItem onClick={props.onManageWorkspaces}><Settings2 className="h-4 w-4" /> Manage workspaces…</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <WorkspaceTemplatesDialog open={templatesOpen} onOpenChange={setTemplatesOpen} {...workspaceTemplates} />
+    </>
+  );
+}
+
+export default function TitleBar(props: TitleBarProps) {
   // Scope native overlay safe areas and macOS typography to the host.
   useEffect(() => {
     document.body.classList.add(`platform-${platform}`);
@@ -152,41 +188,7 @@ export default function TitleBar(props: TitleBarProps) {
         isMac ? 'pl-[78px]' : 'pl-2',
       )}
     >
-      <div className="flex min-w-0 flex-1 items-center gap-1">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button className="titlebar-no-drag interactive flex min-h-[var(--control-sm)] min-w-0 items-center gap-1.5 rounded-md px-2 text-[var(--ink-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)]">
-              <FolderGit2 className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
-              <span className="max-w-[160px] truncate text-xs font-medium">{repository?.name ?? 'No workspace'}</span>
-              {repository?.cloud && <Cloud className="h-3 w-3 shrink-0 text-[var(--ink-muted)]" />}
-              <ChevronDown className="h-3 w-3 shrink-0 text-[var(--ink-muted)]" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
-            <DropdownMenuLabel>Workspace</DropdownMenuLabel>
-            <DropdownMenuItem onClick={props.onOpenRepo}><FolderOpen className="h-4 w-4" /> Open folder…</DropdownMenuItem>
-            <DropdownMenuItem onClick={props.onCreateRepo}><FolderPlus className="h-4 w-4" /> Create workspace…</DropdownMenuItem>
-            {templates.length > 0 && (
-              <DropdownMenuItem onSelect={() => setTemplatesOpen(true)}><Sparkles className="h-4 w-4" /> New workspace from template…</DropdownMenuItem>
-            )}
-            {recents.length > 0 && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuLabel>Recent</DropdownMenuLabel>
-                <RecentWorkspaceItems recents={recents} onSwitch={props.onSwitchRepo} onReload={props.onReloadRecents} />
-              </>
-            )}
-            <DropdownMenuSeparator />
-            {repository && <DropdownMenuItem onClick={props.onOpenWorkspaceSettings}><SlidersHorizontal className="h-4 w-4" /> Workspace settings…</DropdownMenuItem>}
-            <DropdownMenuItem onClick={props.onManageWorkspaces}><Settings2 className="h-4 w-4" /> Manage workspaces…</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <WorkspaceTemplatesDialog open={templatesOpen} onOpenChange={setTemplatesOpen} {...workspaceTemplates} />
-        <IconButton label={props.sidebarOpen ? 'Hide sidebar' : 'Show sidebar'} active={props.sidebarOpen} onClick={props.onToggleSidebar}>
-          <PanelLeft className="h-4 w-4" />
-        </IconButton>
-
-      </div>
+      <div className="min-w-0 flex-1" />
 
       <button aria-label="Search & commands" onClick={props.onOpenCommandPalette}
         className="titlebar-no-drag interactive flex h-8 w-[clamp(260px,38vw,560px)] shrink items-center gap-2 rounded-[10px] border border-[var(--divider)] bg-[var(--canvas)] px-2.5 text-xs text-[var(--ink-muted)] hover:text-[var(--ink)]">
@@ -222,10 +224,10 @@ export default function TitleBar(props: TitleBarProps) {
             <DropdownMenuContent align="end">
               <DropdownMenuLabel>Customize layout</DropdownMenuLabel>
               <DropdownMenuCheckboxItem checked={props.layout.sidebarCollapsed} onCheckedChange={(c) => props.onLayoutChange({ sidebar: true, sidebarCollapsed: !!c })}>Collapse sidebar to icons</DropdownMenuCheckboxItem>
-              <DropdownMenuCheckboxItem checked={props.layout.sidebar} onCheckedChange={(c) => props.onLayoutChange({ sidebar: !!c })}>Sidebar</DropdownMenuCheckboxItem>
+              <DropdownMenuItem onSelect={props.onToggleSidebar}>{props.sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}</DropdownMenuItem>
               <DropdownMenuCheckboxItem checked={props.layout.leftPanel} onCheckedChange={(c) => props.onLayoutChange({ leftPanel: !!c })}>Left panel</DropdownMenuCheckboxItem>
               <DropdownMenuCheckboxItem checked={props.layout.rightPanel} onCheckedChange={(c) => props.onLayoutChange({ rightPanel: !!c })}>Right panel</DropdownMenuCheckboxItem>
-              <DropdownMenuCheckboxItem checked={props.layout.bottomPanel} onCheckedChange={(c) => props.onLayoutChange({ bottomPanel: !!c })}>Bottom panel</DropdownMenuCheckboxItem>
+              <DropdownMenuItem onSelect={props.onToggleBottomPanel}>{props.bottomPanelOpen ? 'Hide bottom panel' : 'Show bottom panel'}</DropdownMenuItem>
               <DropdownMenuCheckboxItem checked={props.layout.statusBar} onCheckedChange={(c) => props.onLayoutChange({ statusBar: !!c })}>Status bar</DropdownMenuCheckboxItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={() => props.onLayoutChange({ zen: !props.layout.zen })}>

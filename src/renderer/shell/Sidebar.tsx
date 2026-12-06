@@ -15,6 +15,7 @@ import type { FileAction } from './FileActionDialog';
 type View = 'notes' | 'gallery';
 
 interface SidebarProps {
+  workspaceMenu: React.ReactNode;
   collapsed: boolean;
   onToggleCollapsed: () => void;
   onSelectMode: (mode: SidebarMode) => void;
@@ -347,7 +348,7 @@ export default function Sidebar(props: SidebarProps) {
 
   return (
     <aside aria-label="Workspace sidebar" data-sidebar-collapsed={props.collapsed} className="nav-surface flex h-full w-full shrink-0 select-none flex-col">
-      <ActivityRail view={view} sidebarMode={mode} sidebarOpen tagCount={tags.length} collapsed={props.collapsed} onToggleCollapsed={props.onToggleCollapsed} onSelectMode={props.onSelectMode} onOpenSettings={props.onOpenSettings} graphOpen={props.graphOpen} onToggleGraph={props.onToggleGraph} dragHandle={dragHandle} sidebarSide={props.sidebarSide}>
+      <ActivityRail view={view} sidebarMode={mode} sidebarOpen tagCount={tags.length} collapsed={props.collapsed} onToggleCollapsed={props.onToggleCollapsed} onSelectMode={props.onSelectMode} onOpenSettings={props.onOpenSettings} graphOpen={props.graphOpen} onToggleGraph={props.onToggleGraph} dragHandle={dragHandle} workspaceMenu={props.workspaceMenu} sidebarSide={props.sidebarSide}>
       {mode === 'files' && (
         <section aria-label="Explorer" className="flex min-h-0 flex-1 flex-col">
           <div className="flex h-7 shrink-0 items-center justify-between px-2">

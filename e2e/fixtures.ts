@@ -249,7 +249,7 @@ export async function openWorkspaceSettings(page: Page, section: 'plugins' | 'ge
     await palette.locator('input').first().fill('Plugins');
     await palette.getByRole('option', { name: /Plugins & integrations/ }).click();
   } else {
-    await page.locator('.titlebar').getByRole('button').first().click();
+    await page.getByRole('button', { name: 'Workspace menu' }).click();
     await page.getByRole('menuitem', { name: 'Workspace settings…' }).click();
   }
   const dialog = page.locator('[data-workspace-settings]');

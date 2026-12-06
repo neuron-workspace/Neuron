@@ -20,6 +20,7 @@ interface ActivityRailProps {
   tagCount: number;
   sidebarSide: 'left' | 'right';
   dragHandle: React.ReactNode;
+  workspaceMenu: React.ReactNode;
   /** Select the content shown below the navigation rows. */
   onSelectMode: (mode: SidebarMode) => void;
   /** Plugins opens this workspace's settings; Workspaces and Settings open the Settings window. */
@@ -54,13 +55,13 @@ export default function ActivityRail(props: ActivityRailProps) {
   const collapseLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar to icons';
   return (
     <nav aria-label="Activity" className="flex h-full min-h-0 flex-col gap-0.5 p-1">
-      <div className="flex h-7 items-center justify-end gap-0.5">
-        {!collapsed && props.dragHandle}
+      <div className={cn('flex min-h-7 items-center gap-1', props.sidebarSide === 'right' && 'flex-row-reverse')}>
+        {!collapsed && <>{props.dragHandle}<div className="min-w-0 flex-1">{props.workspaceMenu}</div></>}
         <Tooltip><TooltipTrigger asChild>
-          <button type="button" aria-label={collapseLabel} onClick={props.onToggleCollapsed} className="tool-button interactive">
+          <button type="button" aria-label={collapseLabel} onClick={props.onToggleCollapsed} className="tool-button interactive text-[var(--ink)]">
             {collapsed !== (props.sidebarSide === 'right') ? <ChevronsRight className="h-4 w-4" /> : <ChevronsLeft className="h-4 w-4" />}
           </button>
-        </TooltipTrigger><TooltipContent side="right">{collapseLabel}</TooltipContent></Tooltip>
+        </TooltipTrigger><TooltipContent side={props.sidebarSide === 'left' ? 'right' : 'left'}>{collapseLabel}</TooltipContent></Tooltip>
       </div>
       {row('Explorer', 'Files', modeActive('files'), () => onSelectMode('files'), <FileCode2 className="h-4 w-4 shrink-0" />)}
       {row('Tags', 'Tags', modeActive('tags'), () => onSelectMode('tags'), <Tag className="h-4 w-4 shrink-0" />, tagCount)}

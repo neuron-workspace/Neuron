@@ -1,12 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { BarChart3, Columns2, Columns3, Database, Hash, Info, Minus, SquarePen, type LucideIcon } from 'lucide-react';
+import { BarChart3, Columns2, Columns3, Database, Hash, Info, Image, Minus, SquarePen, type LucideIcon } from 'lucide-react';
 import { parseDb } from '../../../shared/db';
 
 // The menu `/` opens on an empty line in Live: blocks to build a page with.
 // A data block starts out pointed at the workspace's first database, so it
 // shows something the moment it is inserted.
 
-export type InsertKind = 'columns-2' | 'columns-3' | 'stat' | 'chart' | 'form' | 'dbview' | 'divider' | 'callout';
+export type InsertKind = 'columns-2' | 'columns-3' | 'stat' | 'chart' | 'form' | 'dbview' | 'divider' | 'callout' | 'image-card';
 
 const ITEMS: { kind: InsertKind; label: string; icon: LucideIcon }[] = [
   { kind: 'columns-2', label: 'Columns (2)', icon: Columns2 },
@@ -17,6 +17,7 @@ const ITEMS: { kind: InsertKind; label: string; icon: LucideIcon }[] = [
   { kind: 'dbview', label: 'Database view', icon: Database },
   { kind: 'divider', label: 'Divider', icon: Minus },
   { kind: 'callout', label: 'Callout', icon: Info },
+  { kind: 'image-card', label: 'Image card', icon: Image },
 ];
 
 export interface DataDefault { path: string; table: string; group: string | null }
@@ -52,6 +53,7 @@ export function snippetFor(kind: InsertKind, data: DataDefault | null): { lines:
     case 'form': return withCursor(`<Form ${source} submit="Add" />`);
     case 'dbview': return withCursor(`<DbView ${source} editable />`);
     case 'divider': return { lines: ['<Divider />'] };
+    case 'image-card': return { lines: ['<Card image="" title="Image card">', 'Write here.', '</Card>'], cursor: 13 };
     case 'callout': return { lines: ['<Callout type="info" title="Note">', 'Write here.', '</Callout>'] };
   }
 }

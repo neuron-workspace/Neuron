@@ -1,3 +1,4 @@
+import { imageUrl, imageStyle } from './background-image';
 import { Fragment, useState, useEffect, useLayoutEffect, useMemo, useRef, type ReactElement } from 'react';
 import { AlertCircle, ArrowUpRight, Link2, FileWarning } from 'lucide-react';
 import { Badge, Callout, numericColumns, parseBadgeType, parseSemanticType } from './mdx-components';
@@ -494,7 +495,7 @@ export default function MDXPreview({ mdxContent, colorScheme = 'dark', onLineCli
         const close = jsxStr.lastIndexOf('</Callout>');
         const content = close >= open ? jsxStr.slice(open, close) : '';
         return (
-          <Callout key={`callout-${index}`} type={type} title={titleMatch ? attr('title', titleMatch[1]) : undefined}>
+          <Callout image={imageUrl(jsxStr.slice(0, jsxStr.indexOf('>')).match(/\b(?:image|background)="([^"]*)"/)?.[1], notePath)} key={`callout-${index}`} type={type} title={titleMatch ? attr('title', titleMatch[1]) : undefined}>
             {content.trim() ? parseMDX(content, canEdit, childBase(open), true) : null}
           </Callout>
         );
@@ -534,7 +535,7 @@ export default function MDXPreview({ mdxContent, colorScheme = 'dark', onLineCli
         Col: (a, k) => <Col {...a}>{k}</Col>,
         Grid: (a, k) => <Grid {...a}>{k}</Grid>,
         Cell: (a, k) => <Cell {...a}>{k}</Cell>,
-        Card: (a, k) => <Card {...a}>{k}</Card>,
+        Card: (a, k) => <Card {...a} image={imageUrl(a.image ?? a.background, notePath)}>{k}</Card>,
         // With a source the number is counted from a table, not typed.
         Stat: (a) => (a.raw.source !== undefined ? <DataStat {...a.raw} label={a.label} /> : <Stat {...a} />),
         Chart: (a) => <Chart label={a.label ?? a.title} raw={a.raw} />,
@@ -545,7 +546,7 @@ export default function MDXPreview({ mdxContent, colorScheme = 'dark', onLineCli
         Column: (_a, k) => <>{k}</>,
         // Children are the answer, and they arrive already parsed, so a card
         // can answer with a list or a code span rather than one flat sentence.
-        Flashcard: (a, k) => <Flashcard {...a}>{k}</Flashcard>,
+        Flashcard: (a, k) => <Flashcard {...a} image={imageUrl(a.image ?? a.background, notePath)}>{k}</Flashcard>,
       };
       const layoutMatch = jsxStr.match(/^<([A-Z][A-Za-z0-9]*)\b/);
       if (layoutMatch && layout[layoutMatch[1]]) {
@@ -894,10 +895,12 @@ export default function MDXPreview({ mdxContent, colorScheme = 'dark', onLineCli
       className="canvas-surface h-full w-full overflow-y-auto p-7 font-sans select-text"
       data-live-preview={editable || undefined}
       data-full-width={isFullWidth(fm.data) || undefined}
+      data-background={imageUrl(fm.data.background, notePath) ? true : undefined}
+      style={imageStyle(imageUrl(fm.data.background, notePath))}
     >
       {showProperties && (editable || (fm.hasFrontmatter && (!fm.valid || fm.properties.some((p) => !FULL_WIDTH_KEY.test(p.key))))) && (
         <div className="preview-prose mx-auto mb-4">
-          <DocumentProperties doc={mdxContent} tagSuggestions={tagSuggestions} onTagClick={onTagClick} defaultCollapsed={defaultPropertiesCollapsed}
+          <DocumentProperties doc={mdxContent} notePath={notePath} tagSuggestions={tagSuggestions} onTagClick={onTagClick} defaultCollapsed={defaultPropertiesCollapsed}
             onChangeDoc={editable ? (next) => changeSource(applyFrontmatter(sourceRef.current, next)) : undefined}
             onViewRaw={editable ? onRequestRawMode : undefined} removeEmpty={removeEmptyFrontmatter} hideWhenEmpty={!editable} />
         </div>

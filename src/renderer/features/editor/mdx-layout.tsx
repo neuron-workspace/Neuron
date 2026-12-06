@@ -1,3 +1,4 @@
+import { imageStyle } from './background-image';
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Eye, EyeOff, GripVertical } from 'lucide-react';
@@ -114,10 +115,10 @@ export function Cell({ children, cols }: { children?: ReactNode; cols?: Span }) 
 }
 
 /** A bordered panel. `<Card title="Today" tone="accent">` */
-export function Card({ children, title, tone, pad }: BoxProps & { title?: ReactNode; tone?: Tone }) {
+export function Card({ children, title, tone, pad, image }: BoxProps & { title?: ReactNode; tone?: Tone; image?: string | null }) {
   const dot = pick(TONE, tone, 'surface');
   return (
-    <section className={['mdx-card min-w-0 max-w-full break-words rounded-lg border border-[var(--divider)]', tone === 'plain' ? 'bg-transparent' : 'bg-[var(--surface)]', pick(PAD, pad, 'md')].join(' ')}>
+    <section data-image={image ? true : undefined} style={imageStyle(image ?? null)} className={['mdx-card min-w-0 max-w-full break-words rounded-lg border border-[var(--divider)]', tone === 'plain' ? 'bg-transparent' : 'bg-[var(--surface)]', pick(PAD, pad, 'md')].join(' ')}>
       {title && (
         <h3 className="mb-2 flex items-baseline gap-2 text-[13px] font-semibold text-[var(--ink)]">{dot && <span aria-hidden className={`h-1.5 w-1.5 shrink-0 self-center rounded-full ${dot}`} />}{title}</h3>
       )}
@@ -151,13 +152,13 @@ export function Stat({ label, value, tone, message, busy }: { label?: ReactNode;
  * through the Markdown parser). The answer stays out of the DOM until asked for:
  * hidden would be one "find in page" away.
  */
-export function Flashcard({ children, front, frontNode }: { children?: ReactNode; front?: string; frontNode?: ReactNode }) {
+export function Flashcard({ children, front, frontNode, image }: { children?: ReactNode; front?: string; frontNode?: ReactNode; image?: string | null }) {
   const [revealed, setRevealed] = useState(false);
   // frontNode: the same question, editable in place in Live.
   const prompt = frontNode ?? (front?.trim() || 'Untitled card');
 
   return (
-    <section className="my-4 rounded-lg border border-[var(--divider)] bg-[var(--surface)] p-4">
+    <section data-image={image ? true : undefined} style={imageStyle(image ?? null)} className="mdx-flashcard my-4 rounded-lg border border-[var(--divider)] bg-[var(--surface)] p-4">
       <p className="text-sm font-medium leading-6 text-[var(--ink)]">{prompt}</p>
 
       {revealed && (

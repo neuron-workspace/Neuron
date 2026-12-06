@@ -1,7 +1,7 @@
 import { cn } from '../lib/utils';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Sidebar from './Sidebar';
-import TitleBar from './TitleBar';
+import TitleBar, { WorkspaceDropdown } from './TitleBar';
 import StatusBar from './StatusBar';
 import Workbench from './Workbench';
 import FloatingGraph from '../features/graph/FloatingGraph';
@@ -24,7 +24,6 @@ import LayoutSurface from './LayoutSurface';
 import './ImageSurface'; // registers the image surface
 import './MediaSurface'; // registers the video and audio surface
 import './TextSurface'; // registers the plain text surface
-import { fileKind } from '../../shared/file-kinds';
 import '../features/html-views/HtmxViewSurface'; // registers the .html view surface
 import '../features/database/DbSurface'; // registers the .db database surface
 import '../features/canvas/CanvasSurface'; // registers the .canvas JSON Canvas surface
@@ -36,7 +35,7 @@ import { registerTerminalOpener } from '../features/terminal/terminal-bus';
 import { type SidebarMode } from './ActivityRail';
 import { useWorkbenchLayout } from './useWorkbenchLayout';
 import { PRESETS } from '../lib/theme';
-import { isUrl, NO_FILES, SHELL_CONFIG, type EditorMode, type View } from './app-shared';
+import { isSearchableText, isUrl, NO_FILES, SHELL_CONFIG, type EditorMode, type View } from './app-shared';
 import { NoticeCallout, ShellNotices, TerminalShortcut, WorkspacePanelsApplier } from './AppParts';
 import { useAppSettings } from './useAppSettings';
 import { useSavedLayouts } from './useSavedLayouts';
@@ -166,7 +165,7 @@ export default function App() {
   // search reads these itself when it runs, so they never join notesData.
   // Configuration under .neuron/ is not something you wrote, as for notes.
   const searchTextFiles = useMemo(
-    () => openFiles.filter((path) => !path.startsWith('.neuron/') && (fileKind(path) === 'text' || textFiles.has(path))),
+    () => openFiles.filter((path) => isSearchableText(path, textFiles)),
     [openFiles, textFiles],
   );
   const fileSizeOf = useCallback((path: string) => entries?.info[path]?.size, [entries]);
@@ -285,6 +284,7 @@ export default function App() {
             <Workbench layout={layout} onLayoutChange={patchLayout} onOpenMarketplace={openPlugins}
               sidebar={
                 <Sidebar
+                  workspaceMenu={<WorkspaceDropdown repository={repository} recents={recents} onOpenRepo={openRepository} onCreateRepo={createRepository} onSwitchRepo={switchRepository} onReloadRecents={reloadRepoState} onOpenWorkspaceSettings={() => setWorkspaceSettings('general')} onManageWorkspaces={() => openSettings('workspaces')} />}
                   collapsed={layout.sidebarCollapsed}
                   onToggleCollapsed={() => patchLayout({ sidebarCollapsed: !layout.sidebarCollapsed })}
                   onSelectMode={(mode) => { setSidebarMode(mode); setView('notes'); }}

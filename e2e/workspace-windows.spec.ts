@@ -266,7 +266,7 @@ test('Workspace settings… in the switcher opens General, and a rename there re
   await expect(dialog.getByRole('navigation', { name: 'Workspace settings sections' })).toContainText('Field notes');
   // The dialog is modal, so the switcher behind it is reachable once it closes.
   await page.keyboard.press('Escape');
-  await expect(page.locator('.titlebar').getByRole('button', { name: /Field notes/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Workspace menu' })).toContainText('Field notes');
 
   // The Settings window no longer has a section for one workspace.
   const settings = await openSettings(app, page, 'appearance');
@@ -474,7 +474,7 @@ test('a workspace renamed under another spelling of its folder keeps the name', 
   const settings = await openSettings(app, page, 'workspaces');
   expect((await settings.evaluate((dir) => (window as unknown as Api).electronAPI.repository.setName(dir, 'Field notes'), spelling)).success).toBe(true);
   // The window showing the folder hears of it, and asks by its own spelling.
-  await expect(page.locator('.titlebar').getByRole('button', { name: /Field notes/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Workspace menu' })).toContainText('Field notes');
   expect((await api(page, 'api.repository.getCurrent()') as { name: string }).name).toBe('Field notes');
   await refocus(settings);
   await expect(settings.locator('[data-workspace-row]').filter({ hasText: workspace })).toContainText('Field notes');

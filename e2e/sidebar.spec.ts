@@ -37,10 +37,16 @@ test('sidebar header groups Move with the mirrored collapse control', async ({ p
   const move = sidebar.getByRole('button', { name: 'Move sidebar', exact: true });
   const collapse = sidebar.getByRole('button', { name: 'Collapse sidebar to icons', exact: true });
   await expect(move).toHaveAttribute('draggable', 'true');
-  await expect(move.locator('..').getByRole('button')).toHaveCount(2);
+  const workspace = sidebar.getByRole('button', { name: 'Workspace menu' });
+  await expect(workspace).toBeVisible();
+  await workspace.click();
+  await expect(page.getByRole('menuitem', { name: /Open folder/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await move.boundingBox())!.x < (await collapse.boundingBox())!.x).toBe(true);
   await expect(collapse.locator('svg')).toHaveClass(/lucide-chevrons-left/);
   await move.click();
   await expect(collapse.locator('svg')).toHaveClass(/lucide-chevrons-right/);
+  await expect.poll(async () => (await collapse.boundingBox())!.x < (await move.boundingBox())!.x).toBe(true);
   await expect(page.getByRole('button', { name: 'Workspace home', exact: true })).toHaveCount(0);
   await expect(sidebar.getByRole('button', { name: 'New note', exact: true })).toBeVisible();
 });

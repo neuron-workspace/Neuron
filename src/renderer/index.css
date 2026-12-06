@@ -98,7 +98,9 @@
   font-synthesis: none;
 }
 
-* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--divider) transparent; caret-color: var(--accent); }
+* { corner-shape: squircle; box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--divider) transparent; caret-color: var(--accent); }
+
+.rounded-full { corner-shape: round; }
 
 html,
 body,
@@ -175,7 +177,7 @@ body.platform-darwin .status-bar {
 .resize-handle:focus-visible { outline-offset: -2px; }
 .resize-handle-v { width: var(--shell-gap); min-width: 6px; cursor: col-resize; }
 .resize-handle-h { height: var(--shell-gap); min-height: 6px; cursor: row-resize; }
-.shell-workspace { padding: var(--shell-gap); }
+.shell-workspace { padding: var(--shell-gap); padding-bottom: 2px; }
 .shell-workspace > nav { margin-right: var(--shell-gap); }
 .shell-card { background: var(--canvas); border: 1px solid var(--divider); border-radius: var(--card-radius); overflow: hidden; }
 .zen .shell-workspace { padding: 0; }
@@ -755,3 +757,15 @@ html[data-theme='light'] .neuron-logo {
 .explorer-note-preview .preview-prose { padding: 0; font-size: 12px; }
 @container (max-width: 719px) { .explorer-preview { display: none; } }
 @container (max-width: 420px) { .explorer-list .explorer-item { grid-template-columns: 16px minmax(0, 1fr) auto; } .explorer-list .explorer-word-count { display: none; } }
+
+/* Image-backed notes keep their content readable over the photograph. */
+[data-background] { background-attachment: local; }
+[data-background] > .preview-prose, [data-background] > article {
+  background: rgba(12, 17, 25, .78); border: 1px solid rgba(255,255,255,.18);
+  border-radius: 18px; padding: 1.5rem; backdrop-filter: blur(14px);
+  --md-text: #eef2f7; --md-heading: #fff; --ink: #fff; --ink-secondary: #d9e0ea; --ink-muted: #bdc7d5;
+}
+.mdx-card[data-image], .mdx-flashcard[data-image], .callout[data-image] {
+  border: 1px solid rgba(255,255,255,.25); border-radius: 18px; color: #eef2f7;
+  --md-text: #eef2f7; --md-heading: #fff; --ink: #fff; --ink-secondary: #d9e0ea; --ink-muted: #bdc7d5;
+}
