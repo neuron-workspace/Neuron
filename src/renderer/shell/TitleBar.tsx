@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Sparkles, PanelRight, PanelBottom, PanelsTopLeft, Search,
-  FolderGit2, ChevronDown, FolderOpen, FolderPlus, Cloud, Focus, RotateCcw, Settings2, Share2, SlidersHorizontal, X } from 'lucide-react';
+  FolderGit2, ChevronDown, FolderOpen, FolderPlus, Cloud, Focus, RotateCcw, Settings2, Settings, Blocks, Network, SlidersHorizontal, X } from 'lucide-react';
 import type { RecentWorkspace, RepositoryInfo } from '../electron.d';
 import type { WorkbenchLayout } from '../lib/layout';
 import {
@@ -35,6 +35,7 @@ interface TitleBarProps {
   onOpenWorkspaceSettings: () => void;
   onOpenCommandPalette: () => void;
   onOpenSettings: () => void;
+  onOpenPlugins: () => void;
   onSwitchRepo: (dir: string) => void;
   /** Read the recent list again (after one is removed from it). */
   onReloadRecents: () => void;
@@ -188,7 +189,11 @@ export default function TitleBar(props: TitleBarProps) {
         isMac ? 'pl-[78px]' : 'pl-2',
       )}
     >
-      <div className="min-w-0 flex-1" />
+      <div className="flex min-w-0 flex-1 items-center gap-0.5">
+        <IconButton label="Workspaces" onClick={props.onManageWorkspaces}><FolderGit2 className="h-4 w-4" /></IconButton>
+        <IconButton label="Plugins & integrations" onClick={props.onOpenPlugins}><Blocks className="h-4 w-4" /></IconButton>
+        <IconButton label="Settings" onClick={props.onOpenSettings}><Settings className="h-4 w-4" /></IconButton>
+      </div>
 
       <button aria-label="Search & commands" onClick={props.onOpenCommandPalette}
         className="titlebar-no-drag interactive flex h-8 w-[clamp(260px,38vw,560px)] shrink items-center gap-2 rounded-[10px] border border-[var(--divider)] bg-[var(--canvas)] px-2.5 text-xs text-[var(--ink-muted)] hover:text-[var(--ink)]">
@@ -197,13 +202,10 @@ export default function TitleBar(props: TitleBarProps) {
       </button>
       <div className="flex min-w-0 flex-1 items-center justify-end">
         <div className="mr-1 flex items-center gap-0.5">
-          {/* A persistent control, because the other two ways in are unreliable:
-              the palette and Ctrl+Shift+G both go through a global keydown with
-              no focus scopes, so neither fires while the terminal or a webview
-              holds focus. Closing the graph must not be one-way. */}
-          <IconButton label={props.graphOpen ? 'Hide graph' : 'Show graph'} active={props.graphOpen} onClick={props.onToggleGraph}>
-            <Share2 className="h-4 w-4" />
-          </IconButton>
+          <button type="button" aria-pressed={props.graphOpen} onClick={props.onToggleGraph}
+            className={cn('titlebar-no-drag interactive flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-[var(--ink-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)]', props.graphOpen && 'bg-[var(--surface-hover)] text-[var(--ink)]')}>
+            <Network className="h-4 w-4" aria-hidden="true" /> Graph
+          </button>
           <IconButton label={props.rightPanelOpen ? 'Hide panel' : 'Show panel'} active={props.rightPanelOpen} onClick={props.onTogglePanelDock}>
             <PanelRight className="h-4 w-4" />
           </IconButton>

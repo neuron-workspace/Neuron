@@ -2,8 +2,8 @@ import { test, expect } from './fixtures';
 
 test('labelled sidebar collapses to accessible icons and survives reload', async ({ page }) => {
   const sidebar = page.getByRole('complementary', { name: 'Workspace sidebar' });
-  const names = ['Explorer', 'Tags', 'Graph', 'Plugins & integrations', 'Workspaces', 'Settings'];
-  await expect(sidebar.locator('[data-sidebar-label]')).toHaveText(['Files', 'Tags', 'Graph', 'Plugins', 'Workspaces', 'Settings']);
+  const names = ['Explorer', 'Tags'];
+  await expect(sidebar.locator('[data-sidebar-label]')).toHaveText(['Files', 'Tags']);
   await expect(sidebar.locator('[data-sidebar-tree]')).toBeVisible();
   await sidebar.getByRole('button', { name: 'Collapse sidebar to icons', exact: true }).click();
   const checkCollapsed = async () => {
@@ -28,7 +28,22 @@ test('labelled sidebar collapses to accessible icons and survives reload', async
   await checkCollapsed();
   await sidebar.getByRole('button', { name: 'Expand sidebar', exact: true }).click();
   await expect(sidebar.locator('[data-sidebar-tree]')).toBeVisible();
-  await expect(sidebar.locator('[data-sidebar-label]')).toHaveCount(6);
+  await expect(sidebar.locator('[data-sidebar-label]')).toHaveCount(2);
+});
+
+
+test('title bar holds utility actions and one labeled graph toggle', async ({ page }) => {
+  const bar = page.locator('header.titlebar');
+  const sidebar = page.getByRole('complementary', { name: 'Workspace sidebar' });
+  for (const name of ['Workspaces', 'Plugins & integrations', 'Settings', 'Graph']) {
+    await expect(bar.getByRole('button', { name, exact: true })).toBeVisible();
+    await expect(sidebar.getByRole('button', { name, exact: true })).toHaveCount(0);
+  }
+  const graph = bar.getByRole('button', { name: 'Graph', exact: true });
+  await expect(graph.locator('.lucide-network')).toBeVisible();
+  await expect(graph).toHaveAttribute('aria-pressed', 'false');
+  await graph.click();
+  await expect(graph).toHaveAttribute('aria-pressed', 'true');
 });
 
 

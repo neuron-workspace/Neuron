@@ -25,7 +25,7 @@ export const isMediaPath = (path: string) => MEDIA_KINDS.includes(fileKind(path)
 
 export interface NoteData { path: string; content: string }
 // Settings, Plugins and Workspaces are sections of the Settings window, so the
-// main area always shows something the sidebar's Files, Tags and Graph act on.
+// main area always shows something the sidebar and Graph control act on.
 export type View = 'notes' | 'gallery';
 // The same three modes the layout shell offers, under the same names. This was
 // 'raw' here and 'split' there, presented as a dropdown here and a button row

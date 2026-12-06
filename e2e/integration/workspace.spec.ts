@@ -77,7 +77,7 @@ test('the welcome page lists the known workspaces and opens one', async ({ app, 
 test('Settings opens in its own window, and a theme chosen there reaches the workspace', async ({ app, page }) => {
   await expect.poll(() => page.evaluate(() => document.documentElement.getAttribute('data-theme'))).toBe('light');
   const sidebar = page.getByRole('complementary', { name: 'Workspace sidebar' });
-  const settings = await openSettings(app, page, 'appearance', () => sidebar.getByRole('button', { name: 'Settings', exact: true }).click());
+  const settings = await openSettings(app, page, 'appearance', () => page.getByRole('button', { name: 'Settings', exact: true }).click());
   await expect(settings.locator('[data-utility-window="settings"]')).toBeVisible();
   await settings.getByRole('button', { name: /^Graphite$/ }).first().click();
   await expect.poll(() => page.evaluate(() => document.documentElement.getAttribute('data-theme'))).toBe('dark');

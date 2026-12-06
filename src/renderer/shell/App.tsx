@@ -265,6 +265,7 @@ export default function App() {
             onOpenWorkspaceSettings={() => setWorkspaceSettings('general')}
             onOpenCommandPalette={() => setPaletteOpen(true)}
             onOpenSettings={() => openSettings('appearance')}
+            onOpenPlugins={openPlugins}
             onSwitchRepo={switchRepository}
             onReloadRecents={reloadRepoState}
             onOpenRepo={openRepository}
@@ -288,9 +289,6 @@ export default function App() {
                   collapsed={layout.sidebarCollapsed}
                   onToggleCollapsed={() => patchLayout({ sidebarCollapsed: !layout.sidebarCollapsed })}
                   onSelectMode={(mode) => { setSidebarMode(mode); setView('notes'); }}
-                  onOpenSettings={(section) => (section === 'plugins' ? openPlugins() : openSettings(section))}
-                  graphOpen={graphOverlayOpen}
-                  onToggleGraph={showOrToggleGraph}
                   sidebarSide={layout.sidebarSide}
                   onMoveSidebar={(side) => patchLayout({ sidebarSide: side })}
                   notes={filteredNotes}

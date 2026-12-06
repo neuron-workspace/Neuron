@@ -63,12 +63,11 @@ test('a terminal belongs to the window that started it', async ({ app, page, wor
 });
 
 const sidebar = (page: Page) => page.getByRole('complementary', { name: 'Workspace sidebar' });
-const sidebarButton = (page: Page, name: string) => sidebar(page).getByRole('button', { name, exact: true });
 
 test('Settings opens in its own window, and a theme change there reaches the workspace', async ({ app, page }) => {
   await expect.poll(() => page.evaluate(() => document.documentElement.getAttribute('data-theme'))).toBe('light');
 
-  const settings = await openSettings(app, page, 'appearance', () => sidebarButton(page, 'Settings').click());
+  const settings = await openSettings(app, page, 'appearance', () => page.getByRole('button', { name: 'Settings', exact: true }).click());
   await expect(settings.locator('[data-utility-window="settings"]')).toBeVisible();
   // It is a page about the app: no workspace, no workspace sidebar.
   await expect(settings.getByRole('complementary', { name: 'Workspace sidebar' })).toHaveCount(0);
@@ -86,7 +85,7 @@ const pluginsKey = (dir: string) => `plugins:${process.platform === 'win32' || p
 
 test('Plugins opens Workspace settings in this window, and the notes and graph stay', async ({ app, page }) => {
   await expect(page.locator('.note-row').first()).toBeVisible();
-  await sidebarButton(page, 'Plugins & integrations').click();
+  await page.getByRole('button', { name: 'Plugins & integrations', exact: true }).click();
   const dialog = page.locator('[data-workspace-settings="plugins"]');
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('heading', { name: 'Plugins' })).toBeVisible();
@@ -97,7 +96,7 @@ test('Plugins opens Workspace settings in this window, and the notes and graph s
   await expect(dialog).toHaveCount(0);
   await expect(page.locator('.note-row').first()).toBeVisible();
 
-  await sidebarButton(page, 'Graph').click();
+  await page.getByRole('button', { name: 'Graph', exact: true }).click();
   await expect(page.getByRole('complementary', { name: 'Workspace graph' })).toBeVisible();
 });
 
@@ -241,7 +240,7 @@ test('Settings sections switch, and asking again brings the same window forward 
   }
   await expect(settings.getByRole('group', { name: 'Application theme' })).toBeVisible();
 
-  const again = await openSettings(app, page, 'workspaces', () => sidebarButton(page, 'Workspaces').click());
+  const again = await openSettings(app, page, 'workspaces', () => page.getByRole('button', { name: 'Workspaces', exact: true }).click());
   expect(again).toBe(settings);
   await expect(title).toHaveText('Workspaces');
   expect(app.windows()).toHaveLength(2);
@@ -481,7 +480,7 @@ test('a workspace renamed under another spelling of its folder keeps the name', 
 });
 
 test('the Workspaces section lists the current workspace and has no Open or Create buttons', async ({ app, page, workspace }) => {
-  const settings = await openSettings(app, page, 'workspaces', () => sidebarButton(page, 'Workspaces').click());
+  const settings = await openSettings(app, page, 'workspaces', () => page.getByRole('button', { name: 'Workspaces', exact: true }).click());
   await expect(settings.getByRole('button', { name: 'Open folder…' })).toHaveCount(0);
   await expect(settings.getByRole('button', { name: 'Create workspace…' })).toHaveCount(0);
   await expect(settings.getByText('Start from a template')).toHaveCount(0);

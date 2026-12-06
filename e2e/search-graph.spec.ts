@@ -163,7 +163,7 @@ test('a broken wiki link shows the missing pill', async ({ page }) => {
 // --- The graph ------------------------------------------------------------
 
 const showGraph = async (page: Page) => {
-  await page.getByRole('button', { name: 'Show graph', exact: true }).click();
+  await page.getByRole('button', { name: 'Graph', exact: true }).click();
   const graph = page.getByRole('complementary', { name: 'Workspace graph' });
   const canvas = graph.locator('[data-graph-canvas]');
   await expect(canvas.locator('canvas.sigma-nodes')).toBeVisible();

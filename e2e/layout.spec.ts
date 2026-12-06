@@ -190,7 +190,7 @@ test('a panel dragged to each dock edge lands in that dock, and dropped on anoth
 });
 
 test('the floating graph docks when its grip is dragged to the edge of the workbench', async ({ page }) => {
-  await page.getByRole('button', { name: 'Show graph', exact: true }).click();
+  await page.getByRole('button', { name: 'Graph', exact: true }).click();
   const floating = page.getByRole('complementary', { name: 'Workspace graph' });
   await expect(floating).toBeVisible();
   const grip = floating.getByRole('button', { name: 'Move graph', exact: true });
