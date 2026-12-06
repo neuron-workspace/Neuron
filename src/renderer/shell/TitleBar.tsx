@@ -107,11 +107,11 @@ export function WorkspaceDropdown(props: Pick<TitleBarProps, 'repository' | 'rec
     <>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button aria-label="Workspace menu" className="interactive flex min-h-[var(--control-sm)] min-w-0 w-full items-center gap-1.5 rounded-md px-2 text-[var(--ink-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)]">
+            <button aria-label="Workspace menu" className="interactive flex min-h-[var(--control-sm)] min-w-0 w-full items-center gap-1.5 rounded-md [corner-shape:squircle] px-2 text-[var(--ink-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)]">
               <FolderGit2 className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
               <span className="max-w-[160px] truncate text-xs font-medium">{repository?.name ?? 'No workspace'}</span>
               {repository?.cloud && <Cloud className="h-3 w-3 shrink-0 text-[var(--ink-muted)]" />}
-              <ChevronDown className="h-3 w-3 shrink-0 text-[var(--ink-muted)]" />
+              <ChevronDown className="ml-auto h-3 w-3 shrink-0 text-[var(--ink-muted)]" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">

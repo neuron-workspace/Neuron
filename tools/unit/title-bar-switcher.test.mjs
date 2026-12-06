@@ -76,5 +76,7 @@ await act(async () => rootNode.unmount());
 // The title bar shows these items and passes the list reload in.
 const bar = readFileSync(path.join(root, 'src/renderer/shell/TitleBar.tsx'), 'utf8');
 assert.match(bar, /<RecentWorkspaceItems recents=\{recents\} onSwitch=\{props\.onSwitchRepo\} onReload=\{props\.onReloadRecents\} \/>/);
+assert.match(bar, /aria-label="Workspace menu"[^>]*\[corner-shape:squircle\]/);
+assert.match(bar, /<ChevronDown className="ml-auto h-3 w-3 shrink-0/);
 assert.match(readFileSync(path.join(root, 'src/renderer/shell/App.tsx'), 'utf8'), /onReloadRecents=\{reloadRepoState\}/);
-console.log('title-bar-switcher: 8 checks passed');
+console.log('title-bar-switcher: 10 checks passed');

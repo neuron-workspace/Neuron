@@ -39,6 +39,13 @@ test('sidebar header groups Move with the mirrored collapse control', async ({ p
   await expect(move).toHaveAttribute('draggable', 'true');
   const workspace = sidebar.getByRole('button', { name: 'Workspace menu' });
   await expect(workspace).toBeVisible();
+  await expect(workspace).toHaveCSS('corner-shape', /squircle|superellipse\(2\)/);
+  const name = workspace.locator('span');
+  const chevron = workspace.locator('.lucide-chevron-down');
+  await expect.poll(async () => {
+    const [buttonBox, nameBox, iconBox] = await Promise.all([workspace.boundingBox(), name.boundingBox(), chevron.boundingBox()]);
+    return nameBox!.x < iconBox!.x && Math.abs(buttonBox!.x + buttonBox!.width - iconBox!.x - iconBox!.width - 8) < 1;
+  }).toBe(true);
   await workspace.click();
   await expect(page.getByRole('menuitem', { name: /Open folder/ })).toBeVisible();
   await page.keyboard.press('Escape');
