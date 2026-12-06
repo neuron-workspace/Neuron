@@ -57,7 +57,7 @@ export const detailedSpecs = {
   'dock-groups': ['layout'], layout: ['layout'], panels: ['layout'], 'saved-layouts': ['layout'], sidebar: ['layout'], 'workspace-layout-config': ['layout'],
   'editor-groups': ['editor'], 'editor-split': ['editor'], 'live-editing': ['editor'], 'preview-tabs': ['editor'],
   'external-edit': ['files'], 'files-on-disk': ['files'], 'version-history': ['files'],
-  flashcard: ['mdx'], 'mdx-layout': ['mdx'], 'mdx-pages': ['mdx'], rendering: ['mdx'],
+  'background-image': ['mdx'], flashcard: ['mdx'], 'mdx-layout': ['mdx'], 'mdx-pages': ['mdx'], rendering: ['mdx'],
   graph: ['graph'], 'search-graph': ['search', 'graph'],
   'links-and-rename': ['links'], wikilinks: ['links'],
   mermaid: ['surfaces'], 'open-files': ['surfaces'], 'surface-errors': ['surfaces'], surfaces: ['surfaces'],

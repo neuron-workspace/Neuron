@@ -335,7 +335,7 @@ export function Columns({ widths, children, onResize, onMove }: {
 export function Divider({ label }: { label?: ReactNode }) {
   if (!label) return <hr className="my-4 border-[var(--divider)]" />;
   return (
-    <div className="my-4 flex items-center gap-3">
+    <div className="mdx-divider my-4 flex items-center gap-3">
       <span className="text-xs text-[var(--ink-muted)]">{label}</span>
       <hr className="flex-1 border-[var(--divider)]" />
     </div>

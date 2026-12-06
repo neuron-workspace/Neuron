@@ -171,3 +171,40 @@ test('an unknown attribute value falls back instead of reaching the DOM', async 
   expect(cls).not.toContain('p-96');
   expect(cls).not.toContain('9999');
 });
+
+
+test('reading view keeps prose hierarchy, links and full-width measure consistent', async ({ page, workspace, app }) => {
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1600, 1000));
+  const { writeFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  writeFileSync(join(workspace, 'reading-polish.mdx'), [
+    '---', 'fullWidth: true', 'status: Draft', 'priority: High', '---',
+    '# Title', '', '### Section', '', 'A [[getting-started|linked note]].', '',
+    '<Callout title="A title">', 'Callout body.', '</Callout>', '', '<Divider />', '', '<Divider label="Section" />',
+  ].join('\n'));
+  await page.getByRole('button', { name: 'Refresh explorer' }).click();
+  await openNote(page, 'reading-polish.mdx');
+  const article = page.locator('article.preview-prose');
+  const heading = article.locator('h3');
+  const paragraph = article.locator(':scope > p').first();
+  const callout = article.locator(':scope > div > .callout');
+  const title = callout.locator('.callout-title');
+  await expect(title).toHaveCSS('font-size', '15px');
+  await expect(title).toHaveCSS('font-weight', '600');
+  expect(parseFloat(await heading.evaluate(el => getComputedStyle(el).fontSize))).toBeGreaterThan(parseFloat(await paragraph.evaluate(el => getComputedStyle(el).fontSize)));
+  const left = (selector: string) => article.locator(selector).first().evaluate(el => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft));
+  expect(Math.abs(await left('h3') - await left(':scope > p'))).toBeLessThan(1);
+  for (const target of [paragraph, callout.locator('xpath=..'), article.locator(':scope > div:not(:has(.callout))').first()]) {
+    await expect(target).toHaveCSS('max-width', '960px');
+  }
+  const link = paragraph.getByRole('button', { name: /Open note/ });
+  await expect(link).toHaveCSS('text-decoration-line', 'underline');
+  await expect(link).toHaveCSS('border-top-width', '0px');
+  const props = page.getByRole('table', { name: 'Properties' });
+  const row = props.getByRole('row').filter({ hasText: 'Draft' });
+  await expect(row.getByRole('rowheader')).toHaveText('Status');
+  await expect(row.getByRole('cell')).toContainText('Draft');
+  await expect(row.locator('.font-sans').last()).toHaveText('Draft');
+  await row.hover();
+  await expect(row).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+});

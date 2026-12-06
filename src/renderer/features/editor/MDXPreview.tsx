@@ -21,16 +21,16 @@ import { LiveAttr, LiveBlock, LiveCell, LiveText, type BlockDraft, type LiveEdit
 import { replaceLines, splitLinePrefix } from './live-edit';
 import { revealInPreview, useReveal } from '../search/reveal';
 
-// Links read as one object rather than as underlined text: an icon says where
-// it goes before you read the label, and the pill gives it an edge to click.
 const LINK_PILL =
   'inline-flex max-w-full items-baseline gap-1 rounded border border-[var(--divider)] bg-[var(--surface)] '
   + 'px-1.5 py-0.5 align-baseline font-[inherit] text-[0.95em] font-medium leading-tight text-[var(--md-link)] '
   + 'no-underline transition-colors hover:border-[var(--accent)] hover:bg-[var(--surface-hover)] '
   + 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] cursor-pointer';
 
-// A link to a note that is not there. Same shape, so a broken link is obviously
-// the same kind of thing as a working one, but muted and struck through.
+const WIKI_LINK = 'font-sans text-[var(--md-link)] underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]';
+const BROKEN_WIKI_LINK = 'font-sans text-[var(--ink-muted)] underline underline-offset-2 cursor-default';
+
+// Missing Markdown targets retain the muted, struck-through pill.
 const BROKEN_PILL =
   'inline-flex max-w-full items-baseline gap-1 rounded border border-dashed border-[var(--divider)] '
   + 'bg-transparent px-1.5 py-0.5 align-baseline text-[0.95em] font-medium leading-tight '
@@ -786,14 +786,13 @@ export default function MDXPreview({ mdxContent, colorScheme = 'dark', onLineCli
               type="button"
               aria-label={`Open note ${resolved}`}
               title={`Open ${resolved}`}
-              className={LINK_PILL}
+              className={WIKI_LINK}
               onClick={(event) => {
                 event.stopPropagation();
                 onWikiLinkClick?.(resolved);
               }}
               onDoubleClick={(event) => event.stopPropagation()}
             >
-              <Link2 className="h-3 w-3 shrink-0 opacity-70" aria-hidden />
               {linkTarget}
             </button>
           ) : (
@@ -801,9 +800,8 @@ export default function MDXPreview({ mdxContent, colorScheme = 'dark', onLineCli
               {...atomic}
               key={key++}
               title={`No note found for "${wiki.target}"`}
-              className={BROKEN_PILL}
+              className={BROKEN_WIKI_LINK}
             >
-              <FileWarning className="h-3 w-3 shrink-0 opacity-70" aria-hidden />
               {linkTarget}<span className="sr-only"> (missing note)</span>
             </span>
           )
@@ -898,6 +896,7 @@ export default function MDXPreview({ mdxContent, colorScheme = 'dark', onLineCli
       data-background={imageUrl(fm.data.background, notePath) ? true : undefined}
       style={imageStyle(imageUrl(fm.data.background, notePath))}
     >
+      <div className="reading-column mx-auto">
       {showProperties && fm.hasFrontmatter && (!fm.valid || fm.properties.some((p) => !hiddenProperty(p.key))) && (
         <div className="preview-prose mx-auto mb-2">
           <DocumentProperties doc={mdxContent} notePath={notePath} tagSuggestions={tagSuggestions} onTagClick={onTagClick} defaultCollapsed={defaultPropertiesCollapsed}
@@ -942,6 +941,7 @@ export default function MDXPreview({ mdxContent, colorScheme = 'dark', onLineCli
           )}
         </article>
       )}
+      </div>
       {editable && <LiveWikiCompletion ref={liveWiki} value={completion} />}
     </div>
     </WikiCompletionContext.Provider>

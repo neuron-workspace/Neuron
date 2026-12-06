@@ -1,7 +1,8 @@
 import { useId, useMemo, useState, useRef, useEffect } from 'react';
-import { ChevronRight, Plus, X, MoreHorizontal, Pencil, Code2, ListTree, Tag, Hash, Type, ToggleLeft, Calendar } from 'lucide-react';
+import { ChevronRight, Plus, X, MoreHorizontal, Pencil, Code2, ListTree, Tag, Hash, Type, ToggleLeft, Calendar, CalendarClock, AlignLeft, Link, Tags } from 'lucide-react';
 import { CalloutIcon } from './mdx-components';
 import { CHIP_CLASS, formatDate, hostOf } from '../database/DbCards';
+import { Badge } from '../../components/ui/badge';
 import { Checkbox } from '../../components/ui/checkbox';
 import {
   parseFrontmatter,
@@ -25,9 +26,9 @@ export interface DocumentPropertiesProps {
 }
 
 const TYPE_ICON: Record<PropertyType, typeof Type> = {
-  text: Type, multiline: Type, number: Hash, boolean: ToggleLeft,
-  date: Calendar, datetime: Calendar, tags: Tag, aliases: Tag,
-  list: ListTree, link: Type, unknown: Code2,
+  text: Type, multiline: AlignLeft, number: Hash, boolean: ToggleLeft,
+  date: Calendar, datetime: CalendarClock, tags: Tag, aliases: Tags,
+  list: ListTree, link: Link, unknown: Code2,
 };
 
 // Suggested property names for the add control (users are not restricted to these).
@@ -141,6 +142,7 @@ export default function DocumentProperties(props: DocumentPropertiesProps) {
 
       {(compact || !collapsed) && (
         <div>
+          <div role="table" aria-label="Properties">
           {visible.map((p, i) => (
             <PropertyRow
               key={p.key}
@@ -157,6 +159,7 @@ export default function DocumentProperties(props: DocumentPropertiesProps) {
               onViewRaw={onViewRaw}
             />
           ))}
+          </div>
           {!readOnly && (adding ? (
             <AddPropertyRow existing={props_.map((p) => p.key)} onAdd={addProperty} onCancel={() => setAdding(false)} />
           ) : count === 0 ? (
@@ -206,8 +209,8 @@ function PropertyRow(p: RowProps) {
   const inputId = useId();
 
   return (
-    <div className="group flex min-h-7 items-start gap-2 rounded px-1 hover:bg-[var(--surface-hover)]">
-      <div className="flex w-40 shrink-0 items-center gap-1.5 pt-1 text-[13px] text-[var(--ink-secondary)]">
+    <div role="row" className={`group flex min-h-7 items-start gap-2 rounded px-1 ${readOnly ? '' : 'hover:bg-[var(--surface-hover)]'}`}>
+      <div role="rowheader" className="flex w-40 shrink-0 items-center gap-1.5 pt-1 text-[13px] text-[var(--ink-secondary)]">
         <Icon className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" aria-hidden />
         {editingKey && !readOnly ? (
           <input
@@ -232,12 +235,12 @@ function PropertyRow(p: RowProps) {
         )}
       </div>
 
-      <div className="min-w-0 flex-1">
+      <div role="cell" className="min-w-0 flex-1">
         <PropertyValueEditor property={property} readOnly={readOnly} inputId={inputId} tagSuggestions={p.tagSuggestions} onTagClick={p.onTagClick} onValue={p.onValue} onViewRaw={p.onViewRaw} />
       </div>
 
       {!readOnly && (
-        <DropdownMenu>
+        <div role="cell"><DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button type="button" aria-label={`Actions for ${property.label}`} className="interactive grid h-6 w-6 shrink-0 place-items-center rounded text-[var(--ink-muted)] opacity-0 hover:bg-[var(--surface)] hover:text-[var(--ink)] group-focus-within:opacity-100 group-hover:opacity-100">
               <MoreHorizontal className="h-3.5 w-3.5" />
@@ -250,7 +253,7 @@ function PropertyRow(p: RowProps) {
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={p.onDelete} className="text-[var(--danger)] focus:text-[var(--danger)]">Delete</DropdownMenuItem>
           </DropdownMenuContent>
-        </DropdownMenu>
+        </DropdownMenu></div>
       )}
     </div>
   );
@@ -315,7 +318,7 @@ function PropertyValueEditor({ property, readOnly, inputId, tagSuggestions, onTa
   }
 
   // text + link
-  return <TextEditor id={inputId} value={String(value ?? '')} readOnly={readOnly} onChange={onValue} label={property.label} />;
+  return <TextEditor id={inputId} value={String(value ?? '')} readOnly={readOnly} onChange={onValue} label={property.label} status={/^(status|priority)$/i.test(property.key)} />;
 }
 
 function formatUnknown(value: unknown): string {
@@ -324,12 +327,12 @@ function formatUnknown(value: unknown): string {
 }
 
 // Text: local draft, commit on blur / Enter (avoids caret jumps + churn).
-function TextEditor({ id, value, readOnly, onChange, label, type = 'text' }: { id: string; value: string; readOnly: boolean; onChange: (v: string) => void; label: string; type?: 'text' | 'date' }) {
+function TextEditor({ id, value, readOnly, onChange, label, type = 'text', status = false }: { id: string; value: string; readOnly: boolean; onChange: (v: string) => void; label: string; type?: 'text' | 'date'; status?: boolean }) {
   const [draft, setDraft] = useState(value);
   const [editing, setEditing] = useState(false);
   useEffect(() => setDraft(value), [value]);
   if (!editing || readOnly) {
-    const display = value ? (type === 'date' ? formatDate(value) : value) : <span className="text-[var(--ink-muted)]">Empty</span>;
+    const display = value ? (status ? <Badge variant="outline" className="font-sans text-xs">{value}</Badge> : type === 'date' ? formatDate(value) : value) : <span className="text-[var(--ink-muted)]">Empty</span>;
     if (/^https?:\/\//i.test(value)) {
       return <div className="flex min-w-0 items-start gap-1">
         <a href={value} target="_blank" rel="noreferrer" title={value} className={`${VALUE_CLS} interactive text-[var(--accent-strong)] underline underline-offset-2`}>{hostOf(value)}</a>
