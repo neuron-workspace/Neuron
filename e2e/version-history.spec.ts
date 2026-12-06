@@ -18,7 +18,7 @@ test('an earlier version can be restored from the side peek', async ({ page, wor
   await expect(editor).toBeVisible();
   await editor.click();
   await page.keyboard.type('CLOBBERED');
-  await page.getByRole('button', { name: 'Live', exact: true }).first().focus();
+  await page.getByLabel('View mode').first().focus();
   await expect
     .poll(() => readFileSync(file, 'utf-8').includes('CLOBBERED'), { timeout: 15_000 })
     .toBe(true);

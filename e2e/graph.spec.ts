@@ -341,7 +341,7 @@ test.describe('without WebGL', () => {
     // Notes still open and render, in Reading and in Split, with the graph open.
     await openNote(page, 'guides/markdown-basics');
     await expect(page.locator('article.preview-prose h1').first()).toBeVisible();
-    await page.getByRole('button', { name: 'Split', exact: true }).click();
+    await page.getByLabel('View mode').selectOption('split');
     await expect(page.locator('.cm-content')).toBeVisible();
     await expect(graph.getByRole('alert')).toBeVisible();
 

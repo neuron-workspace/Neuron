@@ -4,8 +4,6 @@ import { cursorToLine, useReveal } from '../features/search/reveal';
 import { aliasesOf, buildWikiIndex } from '../../shared/wikilinks';
 import { WikiCompletionContext } from '../features/editor/wiki-completion';
 import { createPortal } from 'react-dom';
-import { Eye, PenLine, SplitSquareHorizontal } from 'lucide-react';
-import { Segmented, type SegmentedOption } from '../components/ui/segmented';
 import Editor from '../features/editor/Editor';
 import GraphCanvas from '../features/graph/GraphCanvas';
 import MDXPreview from '../features/editor/MDXPreview';
@@ -76,11 +74,12 @@ export type EditMode = 'reading' | 'live' | 'split';
     switch renders into, so it costs no row of its own. */
 export const EDITOR_MODE_SLOT = 'editor-mode-slot';
 
-export const EDIT_MODES: SegmentedOption<EditMode>[] = [
-  { value: 'reading', label: 'Reading', icon: <Eye className="h-3.5 w-3.5" /> },
-  { value: 'live', label: 'Live', icon: <PenLine className="h-3.5 w-3.5" /> },
-  { value: 'split', label: 'Split', icon: <SplitSquareHorizontal className="h-3.5 w-3.5" /> },
-];
+export function ViewModeSelect({ value, onChange }: { value: EditMode; onChange: (mode: EditMode) => void }) {
+  return <select aria-label="View mode" value={value} onChange={(event) => onChange(event.target.value as EditMode)}
+    className="interactive h-6 rounded-md bg-transparent px-1 text-xs text-[var(--ink-secondary)] hover:bg-[var(--surface-hover)]">
+    <option value="reading">Reading</option><option value="live">Live</option><option value="split">Split</option>
+  </select>;
+}
 
 // The main slot in a neuron.config shell. Three views like the standalone editor:
 // reading (default), live editor (double-click to enter), and split source+preview.
@@ -148,9 +147,6 @@ function EditorPanel({ surface }: PanelContext) {
   if (isText) {
     return (
       <div className="flex h-full flex-col">
-        <div className="border-b border-[var(--divider)] px-3 py-1 font-sans text-[11px] text-[var(--ink-muted)]">
-          {selectedNote}
-        </div>
         <div className="min-h-0 flex-1">
           <Editor ref={source} value={noteContent} onChange={onChangeNote} colorScheme={colorScheme ?? 'dark'} />
         </div>
@@ -165,7 +161,7 @@ function EditorPanel({ surface }: PanelContext) {
   // on the surface props; nothing new has to be plumbed.
   const openNote = surface.onSelectNote;
 
-  const modeSwitch = <Segmented label="View mode" value={mode} onChange={setMode} options={EDIT_MODES} />;
+  const modeSwitch = <ViewModeSelect value={mode} onChange={setMode} />;
 
   return (
     <div className="flex h-full flex-col">

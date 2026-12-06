@@ -12,18 +12,25 @@ test.use({ prepareWorkspace: async ({}, use) => use((dir: string) => {
 }) });
 
 const group = (page: Page, index: number) => page.locator(`[data-editor-group="${index}"]`);
-const mode = (page: Page, name: string) => group(page, 0).getByRole('button', { name, exact: true });
+const mode = (page: Page) => group(page, 0).getByLabel('View mode');
 const end = process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End';
 
 test('Reading, Live and Split show the note, and an edit in Split\'s source reaches the file', async ({ page, workspace }) => {
   await openNote(page, 'alpha.md');
-  await expect(mode(page, 'Reading')).toHaveAttribute('aria-pressed', 'true');
+  await expect(mode(page)).toHaveValue('reading');
+  const header = group(page, 0).locator('header');
+  await expect(header.getByLabel('View mode')).toBeVisible();
+  await expect(header.getByLabel('Full width')).toBeVisible();
+  await expect(header.getByRole('status')).toHaveCount(0);
+  const breadcrumb = group(page, 0).getByLabel('Note path');
+  await expect(breadcrumb).toHaveCSS('position', 'absolute');
+  await expect(breadcrumb).toHaveCSS('pointer-events', 'none');
   await expect(group(page, 0).locator('article.preview-prose h1')).toHaveText('alpha');
 
-  await mode(page, 'Live').click();
+  await mode(page).selectOption('live');
   await expect(group(page, 0).locator('[data-live-preview]')).toBeVisible();
 
-  await mode(page, 'Split').click();
+  await mode(page).selectOption('split');
   const source = group(page, 0).locator('.cm-content');
   await expect(source).toBeVisible();
   await source.click();
@@ -39,11 +46,11 @@ test('Split right from a tab\'s menu shows the note in two groups that stay in s
   await expect(page.locator('[data-editor-group]')).toHaveCount(2);
   await expect(group(page, 1).getByLabel('Note path')).toContainText('beta.md');
 
-  await mode(page, 'Live').click();
+  await mode(page).selectOption('live');
   await group(page, 0).locator('p[data-live-line]').filter({ hasText: 'A paragraph' }).click();
   await page.keyboard.press(end);
   await page.keyboard.insertText(' Shared.');
-  await mode(page, 'Live').focus();
+  await mode(page).focus();
   await expect(group(page, 1).locator('article.preview-prose')).toContainText('Shared.');
   await expect.poll(() => readFileSync(join(workspace, 'beta.md'), 'utf8').split('Shared.').length - 1).toBe(1);
 

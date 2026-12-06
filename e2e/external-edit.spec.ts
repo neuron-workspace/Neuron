@@ -13,7 +13,7 @@ for (const mode of ['Reading', 'Live']) {
     await expect(page.locator('.note-row').first()).toBeVisible();
     await page.getByRole('button', { name: 'Refresh explorer' }).click();
     await openNote(page, 'external.mdx');
-    await page.getByRole('button', { name: mode, exact: true }).first().click();
+    await page.getByLabel('View mode').first().selectOption(mode.toLowerCase());
     await expect(page.getByText('First version.')).toBeVisible();
 
     writeFileSync(file, '# External\n\nSecond version.\n');
@@ -28,13 +28,13 @@ test('an edit made after an outside change keeps the outside change', async ({ p
   await expect(page.locator('.note-row').first()).toBeVisible();
   await page.getByRole('button', { name: 'Refresh explorer' }).click();
   await openNote(page, 'external.mdx');
-  await page.getByRole('button', { name: 'Live', exact: true }).first().click();
+  await page.getByLabel('View mode').first().selectOption('live');
   writeFileSync(file, '# External\n\nFrom outside.\n');
   const line = page.locator('p[data-live-line]').filter({ hasText: 'From outside.' });
   await expect(line).toBeVisible({ timeout: 10_000 });
   await line.click();
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End');
   await page.keyboard.insertText(' Then here.');
-  await page.getByRole('button', { name: 'Live', exact: true }).first().focus();
+  await page.getByLabel('View mode').first().focus();
   await expect.poll(() => readFileSync(file, 'utf8')).toBe('# External\n\nFrom outside. Then here.\n');
 });

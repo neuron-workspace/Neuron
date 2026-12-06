@@ -30,11 +30,11 @@ async function ready(page: Page) {
 }
 
 async function live(page: Page) {
-  await page.getByRole('button', { name: 'Live', exact: true }).first().click();
+  await page.getByLabel('View mode').first().selectOption('live');
   await expect(page.locator('[data-live-preview]')).toBeVisible();
 }
 async function blur(page: Page) {
-  await page.getByRole('button', { name: 'Live', exact: true }).first().focus();
+  await page.getByLabel('View mode').first().focus();
 }
 async function append(page: Page, line: Locator, text: string) {
   await line.click();
@@ -75,7 +75,7 @@ test('Live keeps Reading typography and component DOM without a CodeMirror docum
   await expect(page.locator('.cm-editor')).toHaveCount(0);
   // Text written in the file is editable in place inside components too.
   await expect(prose.locator('.callout [contenteditable="true"]').first()).toBeVisible();
-  await page.getByRole('button', { name: 'Reading', exact: true }).first().click();
+  await page.getByLabel('View mode').first().selectOption('reading');
   await prose.locator('h1').dblclick();
   await expect(page.locator('[data-live-preview]')).toBeVisible();
 });
@@ -255,7 +255,7 @@ test('a task inside a component ticks its own line, in Live and in Reading', asy
   const task = page.locator('.callout input[type="checkbox"]');
   await task.click();
   await expect.poll(() => file(workspace)).toBe(components.replace('- [ ] inner task', '- [x] inner task'));
-  await page.getByRole('button', { name: 'Reading', exact: true }).first().click();
+  await page.getByLabel('View mode').first().selectOption('reading');
   await page.locator('.callout input[type="checkbox"]').click();
   await expect.poll(() => file(workspace)).toBe(components);
 });

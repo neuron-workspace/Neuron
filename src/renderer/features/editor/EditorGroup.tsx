@@ -13,9 +13,8 @@ import { isCsvPath } from '../database/csv-table';
 import { splitBlocked, type GroupsState, type SplitDirection, type TabState } from './tabs';
 import { toggleTaskLine } from './task-line';
 import { SurfaceBoundary } from '../../shell/SurfaceBoundary';
-import { EDIT_MODES, EDITOR_MODE_SLOT, type EditMode } from '../../shell/panels';
+import { ViewModeSelect, EDITOR_MODE_SLOT, type EditMode } from '../../shell/panels';
 import type { NoteData, SaveResult, Surface } from '../../shell';
-import { fileKind, MEDIA_KINDS } from '../../../shared/file-kinds';
 import { TOO_LARGE_TO_OPEN } from '../../../shared/file-limits';
 import { ExternalChangeBar, TooLargeMessage } from '../../shell/FileNotices';
 import { WikiCompletionContext } from './wiki-completion';
@@ -23,7 +22,6 @@ import type { WikiIndex } from '../../../shared/wikilinks';
 import { cursorToLine, useReveal } from '../search/reveal';
 
 export type SaveState = 'idle' | 'saving' | 'saved' | 'error';
-const SAVE_LABEL: Record<SaveState, string> = { idle: 'No note open', saving: 'Saving…', saved: 'Saved locally', error: 'Save failed' };
 const isUrl = (s: string) => /^https?:\/\//.test(s);
 
 // The task toggle lives in a module of its own so tools/ can test it; kept
@@ -125,29 +123,26 @@ export function EditorGroupHeader({ ctx, state, index, showsHome, inLayout = fal
               would drive nothing. */}
           {inLayout
             ? <div id={EDITOR_MODE_SLOT} className="flex items-center" />
-            : <Segmented label="View mode" value={editorModeFor(ctx, path)} onChange={(mode) => ctx.onEditorMode(path, mode)} options={EDIT_MODES} />}
+            : <ViewModeSelect value={editorModeFor(ctx, path)} onChange={(mode) => ctx.onEditorMode(path, mode)} />}
         </div>
       );
     }
   }
-  const saveState = path ? ctx.saveStates[path] ?? 'idle' : 'idle';
   return (
-    <header className="shrink-0">
+    <header className="relative shrink-0">
       <div className="pane-header editor-tab-header flex items-center">
         <NoteTabs tabs={group.tabs} previewTab={group.preview} activeTab={path ?? ''} focused={state.focused === index} group={index}
           onSelect={(note) => ctx.onOpen(note, index)} onKeep={(note) => ctx.onKeep(index, note)} onClose={(note) => ctx.onClose(index, note)}
           onNewTab={() => ctx.onNewTab(index)} onNewBrowser={() => ctx.onNewBrowser(index)}
           onSplit={(note, direction) => ctx.onSplit(index, note, direction, false)} splitBlocked={blocked}
           onDropTab={(from, note, before) => ctx.onMoveTab(from, index, note, before)} />
-      </div>
-      {path && <div className="note-header flex h-8 min-w-0 items-center gap-3 px-3">
-        <div aria-label="Note path" title={path} className="min-w-0 flex-1 truncate font-sans text-xs text-[var(--ink-muted)]">
-          {path.includes('/') && <span>{path.slice(0, path.lastIndexOf('/') + 1)}</span>}
-          <span className="text-[var(--ink-secondary)]">{path.split('/').pop()}</span>
+        <div className="flex shrink-0 items-center gap-3 px-2">
+          {path && ctx.saveStates[path] === 'error' && <span role="status" className="text-xs text-[var(--danger)]">Save failed</span>}
+          {controls}
         </div>
-        {/* Media streams from disk and is never written, so it has no save state. */}
-        {!isUrl(path) && !MEDIA_KINDS.includes(fileKind(path)) && ctx.docs[path] !== TOO_LARGE_TO_OPEN && <span role="status" className={cn('shrink-0 text-xs text-[var(--ink-muted)]', saveState === 'error' && 'text-[var(--danger)]')}>{SAVE_LABEL[saveState]}</span>}
-        {controls}
+      </div>
+      {path && <div aria-label="Note path" title={path} className="pointer-events-none absolute left-3 top-full z-10 max-w-[80%] truncate font-sans text-xs text-[var(--ink-muted)] opacity-50">
+        {path.split('/').join(' / ')}
       </div>}
       {path && ctx.conflicts[path] && <ExternalChangeBar path={path} onKeepMine={() => ctx.onKeepMine(path)} onUseDisk={() => ctx.onUseDisk(path)} />}
     </header>

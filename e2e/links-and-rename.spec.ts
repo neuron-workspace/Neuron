@@ -105,7 +105,7 @@ test('creating a duplicate rewrites links that would move, says so, and version 
 test('[[ autocomplete writes the path form for a duplicate name', async ({ page, workspace }) => {
   await addFile(page, workspace, 'team/Meeting Notes.md', '# Team meeting\n');
   await openNote(page, 'Draft.md');
-  await page.getByRole('button', { name: 'Split', exact: true }).first().click();
+  await page.getByLabel('View mode').first().selectOption('split');
   const source = page.locator('.cm-content').first();
   await source.click();
   await page.keyboard.press('Control+End');
@@ -121,7 +121,7 @@ test('[[ autocomplete writes the path form for a duplicate name', async ({ page,
 test('[[ autocomplete in Live offers both duplicates and writes the path form for the farther one', async ({ page, workspace }) => {
   await addFile(page, workspace, 'team/Meeting Notes.md', '# Team meeting\n');
   await openNote(page, 'Draft.md');
-  await page.getByRole('button', { name: 'Live', exact: true }).first().click();
+  await page.getByLabel('View mode').first().selectOption('live');
   // The empty paragraph after the heading, typed into in place.
   const line = page.locator('article.preview-prose [contenteditable="true"]').last();
   await line.click();
@@ -153,7 +153,7 @@ test('an alias link opens the note that declares it', async ({ page }) => {
 
 test('F2 renames the open file: the tab and its text stay, and a link in another note follows', async ({ page, workspace }) => {
   await openNote(page, 'Rename Me.md');
-  await page.getByRole('button', { name: 'Split', exact: true }).first().click();
+  await page.getByLabel('View mode').first().selectOption('split');
   await page.locator('.cm-content').first().click();
   await page.keyboard.press('Control+End');
   await page.keyboard.type('typed before the rename');

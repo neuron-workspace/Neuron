@@ -74,7 +74,7 @@ test('badges, numeric columns, cell spans and flashcard toggling preserve their 
   await expect(page.locator('.col-span-2')).toHaveCSS('grid-column-end', 'span 2');
   await expect(page.locator('.col-span-2').locator('..')).toHaveCSS('display', 'contents');
   for (const mode of ['Reading', 'Live']) {
-    await page.getByRole('button', { name: mode, exact: true }).first().click();
+    await page.getByLabel('View mode').first().selectOption(mode.toLowerCase());
     await expect(page.getByText('A hidden answer.', { exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Show answer', exact: true }).click();
     await expect(page.getByText('A hidden answer.', { exact: true })).toBeVisible();
@@ -129,7 +129,7 @@ test('nested prose preserves source paragraph gaps and an even callout backgroun
     await page.reload();
     await openNote(page, 'nested-rhythm.mdx');
     for (const mode of ['Reading', 'Live']) {
-      await page.getByRole('button', { name: mode, exact: true }).first().click();
+      await page.getByLabel('View mode').first().selectOption(mode.toLowerCase());
       await page.getByRole('button', { name: 'Show answer', exact: true }).click();
       const topGap = await page.locator('.preview-prose > [data-gap] + p').first().evaluate((p) => getComputedStyle(p).marginTop);
       for (const container of ['.callout-body', '.mdx-card', '.mdx-flashcard-answer']) {

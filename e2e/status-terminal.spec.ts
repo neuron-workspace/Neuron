@@ -65,13 +65,13 @@ test.describe('the status bar save state', () => {
     await page.locator('p[data-live-line]').filter({ hasText: 'Some text.' }).click();
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End');
     await page.keyboard.insertText(text);
-    await page.getByRole('button', { name: 'Live', exact: true }).first().focus();
+    await page.getByLabel('View mode').first().focus();
   }
 
   test('goes Saving… then Saved, and says Save failed when the write fails', async ({ page, workspace }) => {
     const file = join(workspace, 'note.md');
     await openNote(page, 'note.md');
-    await page.getByRole('button', { name: 'Live', exact: true }).first().click();
+    await page.getByLabel('View mode').first().selectOption('live');
     const status = page.locator('footer.status-bar');
     await expect(status).toContainText('Saved locally');
 

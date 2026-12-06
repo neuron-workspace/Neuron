@@ -104,7 +104,7 @@ test('inline New file creates in the current folder and opens in Live', async ({
   await expect.poll(() => existsSync(join(workspace, 'field-notes', 'Field report.md'))).toBe(true);
   expect(readFileSync(join(workspace, 'field-notes', 'Field report.md'), 'utf8')).toBe('# Field report\n\n');
   await expect(page.locator(explorer)).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Live', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByLabel('View mode')).toHaveValue('live');
   await page.getByRole('button', { name: 'Close Field report', exact: true }).click();
   await expect(page.getByRole('listbox', { name: 'Workspace contents' })).toBeVisible();
 });
@@ -157,7 +157,7 @@ test('sidebar creates numbered root notes and folders without a dialog', async (
     await expect.poll(() => existsSync(join(workspace, filename))).toBe(true);
     expect(readFileSync(join(workspace, filename), 'utf8')).toBe('# Untitled\n\n');
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Live', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByLabel('View mode')).toHaveValue('live');
   }
   for (const name of ['Untitled folder', 'Untitled folder 1']) {
     await sidebar.getByRole('button', { name: 'New section', exact: true }).click();

@@ -12,7 +12,7 @@ test.use({ prepareWorkspace: async ({}, use) => use((dir: string) => {
 }) });
 
 const end = process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End';
-const liveButton = (page: Page) => page.getByRole('button', { name: 'Live', exact: true }).first();
+const liveButton = (page: Page) => page.getByLabel('View mode').first();
 
 /** Type at the end of the note in Live; Live hands an edit over when the line loses focus. */
 async function appendInLive(page: Page, after: string, text: string) {
@@ -25,7 +25,7 @@ async function appendInLive(page: Page, after: string, text: string) {
 test('an edit in Live reaches the file on disk', async ({ page, workspace }) => {
   const file = join(workspace, 'note.md');
   await openNote(page, 'note.md');
-  await liveButton(page).click();
+  await liveButton(page).selectOption('live');
   await appendInLive(page, 'First version.', ' Edited.');
   await expect.poll(() => readFileSync(file, 'utf8')).toBe('# Note\n\nFirst version. Edited.\n');
   await expect(page.locator('footer.status-bar')).toContainText('Saved locally');
@@ -42,7 +42,7 @@ test('an open note shows a change made on disk', async ({ page, workspace }) => 
 test('an outside change while an edit is not saved asks, and Keep my version writes ours', async ({ page, workspace }) => {
   const file = join(workspace, 'note.md');
   await openNote(page, 'note.md');
-  await liveButton(page).click();
+  await liveButton(page).selectOption('live');
   await expect(page.locator('p[data-live-line]').filter({ hasText: 'First version.' })).toBeVisible();
 
   // Saves fail, as for a read-only file: on Windows the file, elsewhere its folder.

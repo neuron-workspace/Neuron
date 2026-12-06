@@ -28,7 +28,7 @@ const LINK_PILL =
   + 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] cursor-pointer';
 
 const WIKI_LINK = 'font-sans text-[var(--md-link)] underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]';
-const BROKEN_WIKI_LINK = 'font-sans text-[var(--ink-muted)] underline underline-offset-2 cursor-default';
+const BROKEN_WIKI_LINK = 'font-sans text-[var(--ink-muted)] line-through border border-dashed border-[var(--divider)] cursor-default';
 
 // Missing Markdown targets retain the muted, struck-through pill.
 const BROKEN_PILL =

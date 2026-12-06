@@ -84,7 +84,7 @@ test('dragging a column divider writes widths that sum to 100', async ({ page, w
   // Reading has no handle; Live does.
   await expect(page.getByRole('separator', { name: /Resize columns/ })).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Live', exact: true }).first().click();
+  await page.getByLabel('View mode').first().selectOption('live');
   const handle = page.getByRole('separator', { name: 'Resize columns 1 and 2' });
   const box = (await handle.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -111,7 +111,7 @@ test('keyboard moves the first column to the end and keeps focus on it', async (
   const name = 'pages-column-keyboard.mdx';
   await open(page, workspace, name, movingPage(movingColumns));
   await expect(page.getByRole('button', { name: 'Move column', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Live', exact: true }).first().click();
+  await page.getByLabel('View mode').first().selectOption('live');
   const handles = page.getByRole('button', { name: 'Move column', exact: true });
   await expect(handles).toHaveCount(3);
   await handles.first().focus();
@@ -127,7 +127,7 @@ test('keyboard moves the first column to the end and keeps focus on it', async (
   await page.keyboard.press('ArrowRight');
   await expect(handles.nth(2)).toBeFocused();
   expect(read(workspace, name)).toBe(movedPage());
-  await page.getByRole('button', { name: 'Reading', exact: true }).first().click();
+  await page.getByLabel('View mode').first().selectOption('reading');
   await expect(handles).toHaveCount(0);
   await expect(page.getByRole('separator', { name: /Resize columns/ })).toHaveCount(0);
 });
@@ -135,7 +135,7 @@ test('keyboard moves the first column to the end and keeps focus on it', async (
 test('pointer moves the first column to the end with an insertion line', async ({ page, workspace }, testInfo) => {
   const name = 'pages-column-pointer.mdx';
   await open(page, workspace, name, movingPage(movingColumns));
-  await page.getByRole('button', { name: 'Live', exact: true }).first().click();
+  await page.getByLabel('View mode').first().selectOption('live');
   const handle = page.getByRole('button', { name: 'Move column', exact: true }).first();
   await handle.hover();
   await expect(handle).toHaveCSS('opacity', '1');
@@ -340,7 +340,7 @@ test('typing / on an empty line in Live inserts a Chart block', async ({ page, w
   // This path sorts before both the bundled Planner.db and pages.db.
   writeFileSync(join(workspace, '000-first.db'), database(ROWS));
   await open(page, workspace, 'pages-insert.mdx', ['# Insert', '', 'Some text.']);
-  await page.getByRole('button', { name: 'Live', exact: true }).first().click();
+  await page.getByLabel('View mode').first().selectOption('live');
   const line = page.locator('article.preview-prose p', { hasText: 'Some text.' });
   await line.click();
   await page.keyboard.press('End');
@@ -362,7 +362,7 @@ test('typing / on an empty line in Live inserts a Chart block', async ({ page, w
 
 test('Escape closes Insert and returns focus to its empty line', async ({ page, workspace }) => {
   await open(page, workspace, 'pages-insert-escape.mdx', ['# Insert', '', 'Some text.']);
-  await page.getByRole('button', { name: 'Live', exact: true }).first().click();
+  await page.getByLabel('View mode').first().selectOption('live');
   await page.locator('article.preview-prose p', { hasText: 'Some text.' }).click();
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
@@ -384,7 +384,7 @@ test.describe('Insert without a database', () => {
   }) });
   test('the inserted block puts the cursor inside source=""', async ({ page, workspace }) => {
     await openNote(page, 'blank.mdx');
-    await page.getByRole('button', { name: 'Live', exact: true }).first().click();
+    await page.getByLabel('View mode').first().selectOption('live');
     await page.locator('article.preview-prose p', { hasText: 'Some text.' }).click();
     await page.keyboard.press('End');
     await page.keyboard.press('Enter');

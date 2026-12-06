@@ -35,7 +35,7 @@ test('a resolved wiki-link opens from the live editor', async ({ page }) => {
   // panel). The old dropdown set App's own mode, but with a layout.json the
   // editor panel owns its mode, so the click changed nothing and the assertion
   // below passed against the reading view.
-  await page.getByRole('button', { name: 'Live', exact: true }).first().click();
+  await page.getByLabel('View mode').first().selectOption('live');
   await expect(page.locator('[data-live-preview]')).toBeVisible();
   await expect(page.locator('.cm-editor')).toHaveCount(0);
 

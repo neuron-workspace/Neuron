@@ -98,12 +98,12 @@ test('typing in a note open in two groups shows in both and saves once', async (
   await splitFromMenu(page, 0, 'alpha', 'Split right');
   await expect(groups(page)).toHaveCount(2);
 
-  await group(page, 0).getByRole('button', { name: 'Live', exact: true }).click();
+  await group(page, 0).getByLabel('View mode').selectOption('live');
   await expect(group(page, 0).locator('[data-live-preview]')).toBeVisible();
   await group(page, 0).locator('p[data-live-line]').filter({ hasText: 'A paragraph' }).click();
   await page.keyboard.press('End');
   await page.keyboard.insertText(' Edited.');
-  await group(page, 0).getByRole('button', { name: 'Live', exact: true }).focus();
+  await group(page, 0).getByLabel('View mode').focus();
 
   await expect(group(page, 1).locator('p').filter({ hasText: 'A paragraph in alpha. Edited.' })).toHaveCount(1);
   await expect.poll(() => readFileSync(join(workspace, 'alpha.md'), 'utf8')).toContain('Edited.');
@@ -218,18 +218,18 @@ test('the view mode belongs to the file: switching it in one group switches it i
   await tab(page, 0, 'alpha').click();
   await splitFromMenu(page, 0, 'alpha', 'Split right');
   await expect(groups(page)).toHaveCount(2);
-  const mode = (index: number, name: string) => group(page, index).getByRole('button', { name, exact: true });
+  const mode = (index: number) => group(page, index).getByLabel('View mode');
 
-  await expect(mode(0, 'Reading')).toHaveAttribute('aria-pressed', 'true');
-  await mode(0, 'Live').click();
-  await expect(mode(0, 'Live')).toHaveAttribute('aria-pressed', 'true');
-  await expect(mode(1, 'Live')).toHaveAttribute('aria-pressed', 'true');
+  await expect(mode(0)).toHaveValue('reading');
+  await mode(0).selectOption('live');
+  await expect(mode(0)).toHaveValue('live');
+  await expect(mode(1)).toHaveValue('live');
   await expect(group(page, 1).locator('[data-live-preview]')).toBeVisible();
 
   // Another file keeps its own mode.
   await tab(page, 0, 'beta').click();
-  await expect(mode(0, 'Reading')).toHaveAttribute('aria-pressed', 'true');
-  await expect(mode(1, 'Live')).toHaveAttribute('aria-pressed', 'true');
+  await expect(mode(0)).toHaveValue('reading');
+  await expect(mode(1)).toHaveValue('live');
 });
 
 test('the old side pane setting becomes a second group, once', async ({ page }) => {
@@ -350,7 +350,7 @@ test.describe('a table in two groups', () => {
       return [text.split('Edited in the first group').length - 1, text.split('Edited in the second group').length - 1];
     }).toEqual([1, 1]);
     // One save state for the file, in both groups' headers.
-    for (const index of [0, 1]) await expect(group(page, index).getByRole('status').filter({ hasText: 'Saved locally' })).toBeVisible();
+    await expect(page.locator('footer.status-bar')).toContainText('Saved locally');
   });
 
   test('a managed CSV: a cell edited in one group shows in the other, and the file has it once', async ({ page, workspace }) => {

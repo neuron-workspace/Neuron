@@ -125,7 +125,7 @@ test.describe('outside changes', () => {
   async function unsavedEdit(page: import('@playwright/test').Page, workspace: string) {
     const file = join(workspace, 'note.md');
     await openNote(page, 'note.md');
-    await page.getByRole('button', { name: 'Live', exact: true }).first().click();
+    await page.getByLabel('View mode').first().selectOption('live');
     const line = page.locator('p[data-live-line]').filter({ hasText: 'First version.' });
     await expect(line).toBeVisible();
     const unblock = blockSaves(workspace, file);
@@ -136,7 +136,7 @@ test.describe('outside changes', () => {
       await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End');
       await page.keyboard.insertText(' Mine.');
       // Live mode hands the edit over when the line loses focus.
-      await page.getByRole('button', { name: 'Live', exact: true }).first().focus();
+      await page.getByLabel('View mode').first().focus();
       await expect(page.getByRole('status').filter({ hasText: 'Save failed' }).first()).toBeVisible({ timeout: 10_000 });
     } finally {
       unblock();
@@ -155,7 +155,7 @@ test.describe('outside changes', () => {
     await page.locator('p[data-live-line]').filter({ hasText: 'First version. Mine.' }).click();
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End');
     await page.keyboard.insertText(' More.');
-    await page.getByRole('button', { name: 'Live', exact: true }).first().focus();
+    await page.getByLabel('View mode').first().focus();
     await page.waitForTimeout(1000);
     expect(readFileSync(file, 'utf8')).toBe('# Note\n\nTheirs.\n');
     await expect(page.locator('p[data-live-line]').filter({ hasText: 'First version. Mine. More.' })).toBeVisible();
@@ -178,7 +178,7 @@ test.describe('outside changes', () => {
     await line.click();
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End');
     await page.keyboard.insertText(' Then here.');
-    await page.getByRole('button', { name: 'Live', exact: true }).first().focus();
+    await page.getByLabel('View mode').first().focus();
     await expect.poll(() => readFileSync(file, 'utf8')).toBe('# Note\n\nTheirs. Then here.\n');
   });
 
