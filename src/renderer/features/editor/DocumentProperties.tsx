@@ -1,4 +1,3 @@
-import { fileKind } from '../../../shared/file-kinds';
 import { useId, useMemo, useState, useRef, useEffect } from 'react';
 import { ChevronRight, Plus, X, MoreHorizontal, Pencil, Code2, ListTree, Tag, Hash, Type, ToggleLeft, Calendar } from 'lucide-react';
 import { CalloutIcon } from './mdx-components';
@@ -33,15 +32,14 @@ const TYPE_ICON: Record<PropertyType, typeof Type> = {
 
 // Suggested property names for the add control (users are not restricted to these).
 export const FULL_WIDTH_KEY = /^full[-_]?width$/i;
+export const hiddenProperty = (key: string) => FULL_WIDTH_KEY.test(key) || key === 'background';
 
-const SUGGESTED = ['background', 'tags', 'aliases', 'status', 'due', 'priority', 'created', 'updated', 'completed'];
+const SUGGESTED = ['tags', 'aliases', 'status', 'due', 'priority', 'created', 'updated', 'completed'];
 
 export default function DocumentProperties(props: DocumentPropertiesProps) {
-  const { doc, onChangeDoc, onViewRaw, tagSuggestions = [], onTagClick, removeEmpty = true, defaultCollapsed = false, hideWhenEmpty = false } = props;
+  const { doc, onChangeDoc, onViewRaw, tagSuggestions = [], onTagClick, removeEmpty = true, defaultCollapsed = false } = props;
   const parsed = useMemo(() => parseFrontmatter(doc), [doc]);
   const readOnly = !onChangeDoc;
-  const [images, setImages] = useState<string[]>([]);
-  useEffect(() => { if (!readOnly) void window.electronAPI?.listEntries().then((entries) => setImages(entries.files.filter((path) => fileKind(path) === 'image'))).catch(() => {}); }, [readOnly]);
   const [adding, setAdding] = useState(false);
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
 
@@ -64,9 +62,9 @@ export default function DocumentProperties(props: DocumentPropertiesProps) {
   const move = (key: string, dir: -1 | 1) => {
     const entries = asEntries();
     const i = entries.findIndex((e) => e.key === key);
-    // Step over the hidden fullWidth entry so "Move up" always moves a visible row.
+    // Step over hidden entries so "Move up" always moves a visible row.
     let j = i + dir;
-    while (entries[j] && FULL_WIDTH_KEY.test(entries[j].key)) j += dir;
+    while (entries[j] && hiddenProperty(entries[j].key)) j += dir;
     if (i < 0 || j < 0 || j >= entries.length) return;
     [entries[i], entries[j]] = [entries[j], entries[i]];
     commit(entries);
@@ -79,12 +77,6 @@ export default function DocumentProperties(props: DocumentPropertiesProps) {
   };
 
   // --- Empty / invalid states ------------------------------------------------
-  if (!parsed.hasFrontmatter && (hideWhenEmpty || readOnly)) {
-    // Reading/preview with no frontmatter: render nothing. Live mode shows the
-    // minimal "Add property" affordance below instead.
-    if (readOnly || hideWhenEmpty) return null;
-  }
-
   if (parsed.hasFrontmatter && !parsed.valid) {
     return (
       <section className="doc-props callout mx-auto w-full px-3.5 py-3" data-callout-kind="error" aria-label="Document properties (error)">
@@ -102,11 +94,10 @@ export default function DocumentProperties(props: DocumentPropertiesProps) {
     );
   }
 
-  // `fullWidth` has its own control in the note header; it is only hidden here,
-  // so asEntries() above still carries it through every rewrite.
-  const visible = props_.filter((p) => !FULL_WIDTH_KEY.test(p.key));
+  // Hidden entries remain in asEntries() through every rewrite.
+  const visible = props_.filter((p) => !hiddenProperty(p.key));
   const count = visible.length;
-  if (readOnly && count === 0) return null;
+  if (count === 0) return null;
   const showCollapse = count > 0;
   // One or two rows do not earn a collapsible header.
   const compact = count > 0 && count < 3;
@@ -123,7 +114,6 @@ export default function DocumentProperties(props: DocumentPropertiesProps) {
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {!props_.some((p) => p.key === 'background') && <DropdownMenuItem onSelect={() => addProperty('background', 'text')}>Add background</DropdownMenuItem>}
           <DropdownMenuItem onSelect={() => setAdding(true)}><Plus className="mr-2 h-4 w-4" /> Add property</DropdownMenuItem>
           {onViewRaw && <><DropdownMenuSeparator /><DropdownMenuItem onSelect={onViewRaw}><Code2 className="mr-2 h-4 w-4" /> Edit as YAML</DropdownMenuItem></>}
         </DropdownMenuContent>
@@ -132,7 +122,7 @@ export default function DocumentProperties(props: DocumentPropertiesProps) {
   );
 
   return (
-    <section className="doc-props group/header mx-auto w-full border-b border-[var(--divider)] pb-2" aria-label="Document properties">
+    <section className="doc-props group/header mx-auto w-full border-b border-[var(--divider)] pb-1" aria-label="Document properties">
       {!compact && (
         <header className="flex min-h-8 items-center gap-1.5">
           <button
@@ -155,8 +145,6 @@ export default function DocumentProperties(props: DocumentPropertiesProps) {
             <PropertyRow
               key={p.key}
               property={p}
-              images={images}
-              notePath={props.notePath}
               readOnly={readOnly}
               isFirst={i === 0}
               isLast={i === count - 1}
@@ -196,8 +184,6 @@ function defaultValueForType(type: PropertyType): unknown {
 // ---------------------------------------------------------------------------
 
 interface RowProps {
-  images: string[];
-  notePath?: string | null;
   property: DocumentProperty;
   readOnly: boolean;
   isFirst: boolean;
@@ -220,7 +206,7 @@ function PropertyRow(p: RowProps) {
   const inputId = useId();
 
   return (
-    <div className="group flex min-h-8 items-start gap-2 rounded px-1 py-0.5 hover:bg-[var(--surface-hover)]">
+    <div className="group flex min-h-7 items-start gap-2 rounded px-1 hover:bg-[var(--surface-hover)]">
       <div className="flex w-40 shrink-0 items-center gap-1.5 pt-1 text-[13px] text-[var(--ink-secondary)]">
         <Icon className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" aria-hidden />
         {editingKey && !readOnly ? (
@@ -246,8 +232,8 @@ function PropertyRow(p: RowProps) {
         )}
       </div>
 
-      <div className="min-w-0 flex-1 py-0.5">
-        <PropertyValueEditor images={p.images} notePath={p.notePath} property={property} readOnly={readOnly} inputId={inputId} tagSuggestions={p.tagSuggestions} onTagClick={p.onTagClick} onValue={p.onValue} onViewRaw={p.onViewRaw} />
+      <div className="min-w-0 flex-1">
+        <PropertyValueEditor property={property} readOnly={readOnly} inputId={inputId} tagSuggestions={p.tagSuggestions} onTagClick={p.onTagClick} onValue={p.onValue} onViewRaw={p.onViewRaw} />
       </div>
 
       {!readOnly && (
@@ -273,8 +259,6 @@ function PropertyRow(p: RowProps) {
 // ---------------------------------------------------------------------------
 
 interface ValueProps {
-  images: string[];
-  notePath?: string | null;
   property: DocumentProperty;
   readOnly: boolean;
   inputId: string;
@@ -287,7 +271,7 @@ interface ValueProps {
 const INPUT_CLS = 'w-full min-w-0 rounded border border-transparent bg-transparent px-1 py-0.5 text-[13px] leading-5 text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:bg-[var(--canvas)] focus:outline-none';
 const VALUE_CLS = 'block w-full min-w-0 whitespace-pre-wrap break-words rounded px-1 py-0.5 text-left text-[13px] leading-5 text-[var(--ink)]';
 
-function PropertyValueEditor({ property, readOnly, inputId, tagSuggestions, onTagClick, onValue, onViewRaw, images, notePath }: ValueProps) {
+function PropertyValueEditor({ property, readOnly, inputId, tagSuggestions, onTagClick, onValue, onViewRaw }: ValueProps) {
   const { type, value } = property;
 
   if (type === 'unknown' || !property.editable) {
@@ -328,16 +312,6 @@ function PropertyValueEditor({ property, readOnly, inputId, tagSuggestions, onTa
 
   if (type === 'multiline') {
     return <MultilineEditor id={inputId} value={String(value ?? '')} readOnly={readOnly} onChange={onValue} label={property.label} />;
-  }
-
-  if (property.key === 'background' && !readOnly && property.editable) {
-    const base = (notePath?.replace(/\\/g, '/').split('/').slice(0, -1) ?? []);
-    const relative = (path: string) => {
-      const parts = path.split('/'); let common = 0;
-      while (common < base.length && base[common] === parts[common]) common++;
-      return [...base.slice(common).map(() => '..'), ...parts.slice(common)].join('/');
-    };
-    return <div className="flex gap-2"><TextEditor id={inputId} value={String(value ?? '')} readOnly={false} onChange={onValue} label={property.label} /><select aria-label="Choose background image" className={INPUT_CLS + ' max-w-40'} value="" onChange={(e) => { if (e.target.value) onValue(relative(e.target.value)); }}><option value="">Choose image?</option>{images.map((path) => <option key={path} value={path}>{path}</option>)}</select></div>;
   }
 
   // text + link

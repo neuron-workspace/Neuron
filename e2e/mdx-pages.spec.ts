@@ -348,7 +348,7 @@ test('typing / on an empty line in Live inserts a Chart block', async ({ page, w
   await page.keyboard.type('/');
   const menu = page.locator('[data-insert-menu]');
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole('option')).toHaveCount(8);
+  await expect(menu.getByRole('option')).toHaveCount(9);
   await page.keyboard.type('cha');
   await expect(menu.getByRole('option')).toHaveCount(1);
   await page.keyboard.press('Enter');

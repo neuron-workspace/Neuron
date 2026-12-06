@@ -758,14 +758,6 @@ html[data-theme='light'] .neuron-logo {
 @container (max-width: 719px) { .explorer-preview { display: none; } }
 @container (max-width: 420px) { .explorer-list .explorer-item { grid-template-columns: 16px minmax(0, 1fr) auto; } .explorer-list .explorer-word-count { display: none; } }
 
-/* Image-backed notes keep their content readable over the photograph. */
+/* Keep note content on an opaque theme surface over the backdrop. */
 [data-background] { background-attachment: local; }
-[data-background] > .preview-prose, [data-background] > article {
-  background: rgba(12, 17, 25, .78); border: 1px solid rgba(255,255,255,.18);
-  border-radius: 18px; padding: 1.5rem; backdrop-filter: blur(14px);
-  --md-text: #eef2f7; --md-heading: #fff; --ink: #fff; --ink-secondary: #d9e0ea; --ink-muted: #bdc7d5;
-}
-.mdx-card[data-image], .mdx-flashcard[data-image], .callout[data-image] {
-  border: 1px solid rgba(255,255,255,.25); border-radius: 18px; color: #eef2f7;
-  --md-text: #eef2f7; --md-heading: #fff; --ink: #fff; --ink-secondary: #d9e0ea; --ink-muted: #bdc7d5;
-}
+[data-background] > .preview-prose { background-color: var(--canvas); padding: 1.5rem; }

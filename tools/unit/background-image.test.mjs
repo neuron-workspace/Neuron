@@ -7,7 +7,7 @@ assert.equal(imageUrl('../images/scene.png', 'notes/page.mdx'), 'workspace:image
 assert.equal(imageUrl('scene.jpg', 'notes/page.md'), 'workspace:notes/scene.jpg');
 assert.equal(imageUrl('https://example.com/a.png', 'notes/page.md'), 'https://example.com/a.png');
 for (const url of ['http://example.com/a.png', 'javascript:alert(1)', '//example.com/a.png', '../../secret.png', 'file:///a.png', 'note.md', 'a.png?x=1']) assert.equal(imageUrl(url, 'notes/page.md'), null, url);
-assert.match(imageStyle('workspace:image.png').backgroundImage, /linear-gradient/);
+assert.equal(imageStyle('workspace:image.png').backgroundImage, 'url("workspace:image.png")');
 assert.equal(imageStyle(null), undefined);
 const menu = await build({ entryPoints: ['src/renderer/features/editor/InsertMenu.tsx'], bundle: true, write: false, platform: 'node', format: 'esm', jsx: 'automatic' });
 const { snippetFor } = await import('data:text/javascript;base64,' + Buffer.from(menu.outputFiles[0].contents).toString('base64'));

@@ -18,5 +18,5 @@ export function imageUrl(value: unknown, notePath?: string | null): string | nul
 }
 
 export function imageStyle(url: string | null): React.CSSProperties | undefined {
-  return url ? { backgroundImage: `linear-gradient(rgba(8, 12, 20, .68), rgba(8, 12, 20, .78)), url(${JSON.stringify(url)})`, backgroundSize: 'cover', backgroundPosition: 'center' } : undefined;
+  return url ? { backgroundImage: `url(${JSON.stringify(url)})`, backgroundSize: 'cover', backgroundPosition: 'center' } : undefined;
 }

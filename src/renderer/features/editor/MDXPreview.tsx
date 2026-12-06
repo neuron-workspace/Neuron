@@ -12,7 +12,7 @@ import { Row, Col, Grid, Cell, Card, Stat, Divider, Flashcard, Columns } from '.
 import { moveColumn, resolveWidths, splitColumns, writeColumnWidths } from '../database/columns';
 import { Chart, DataForm, DataStat } from './mdx-data';
 import InsertMenu, { firstDatabase, snippetFor, type InsertKind } from './InsertMenu';
-import DocumentProperties, { FULL_WIDTH_KEY } from './DocumentProperties';
+import DocumentProperties, { hiddenProperty } from './DocumentProperties';
 import { applyFrontmatter, isFullWidth, parseFrontmatter } from '../../../shared/frontmatter';
 import { sanitizeHtmlToReact } from '../html-views/sanitize-html';
 import { safeUrl } from '../html-views/view-security';
@@ -898,8 +898,8 @@ export default function MDXPreview({ mdxContent, colorScheme = 'dark', onLineCli
       data-background={imageUrl(fm.data.background, notePath) ? true : undefined}
       style={imageStyle(imageUrl(fm.data.background, notePath))}
     >
-      {showProperties && (editable || (fm.hasFrontmatter && (!fm.valid || fm.properties.some((p) => !FULL_WIDTH_KEY.test(p.key))))) && (
-        <div className="preview-prose mx-auto mb-4">
+      {showProperties && fm.hasFrontmatter && (!fm.valid || fm.properties.some((p) => !hiddenProperty(p.key))) && (
+        <div className="preview-prose mx-auto mb-2">
           <DocumentProperties doc={mdxContent} notePath={notePath} tagSuggestions={tagSuggestions} onTagClick={onTagClick} defaultCollapsed={defaultPropertiesCollapsed}
             onChangeDoc={editable ? (next) => changeSource(applyFrontmatter(sourceRef.current, next)) : undefined}
             onViewRaw={editable ? onRequestRawMode : undefined} removeEmpty={removeEmptyFrontmatter} hideWhenEmpty={!editable} />
