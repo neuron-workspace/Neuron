@@ -896,7 +896,10 @@ export default function MDXPreview({ mdxContent, colorScheme = 'dark', onLineCli
       data-background={imageUrl(fm.data.background, notePath) ? true : undefined}
       style={imageStyle(imageUrl(fm.data.background, notePath))}
     >
-      <div className="reading-column mx-auto">
+      <div className="reading-column relative mx-auto">
+      {notePath && <div aria-label="Note path" title={notePath} className="note-path">
+        {notePath.split('/').join(' / ')}
+      </div>}
       {showProperties && fm.hasFrontmatter && (!fm.valid || fm.properties.some((p) => !hiddenProperty(p.key))) && (
         <div className="preview-prose mx-auto mb-2">
           <DocumentProperties doc={mdxContent} notePath={notePath} tagSuggestions={tagSuggestions} onTagClick={onTagClick} defaultCollapsed={defaultPropertiesCollapsed}

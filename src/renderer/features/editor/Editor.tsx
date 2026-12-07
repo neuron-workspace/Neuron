@@ -2,7 +2,7 @@ import React, { forwardRef } from 'react';
 import CodeMirror, { ReactCodeMirrorRef } from '@uiw/react-codemirror';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { languages } from '@codemirror/language-data';
-import { EditorView } from '@codemirror/view';
+import { Decoration, EditorView, WidgetType } from '@codemirror/view';
 import { EditorState } from '@codemirror/state';
 import { WikiCompletionContext, wikiCompletionSource } from './wiki-completion';
 import { HighlightStyle, syntaxHighlighting, type LanguageSupport } from '@codemirror/language';
@@ -41,10 +41,23 @@ interface EditorProps {
   colorScheme?: 'dark' | 'light';
   /** The language to highlight instead of Markdown; null for plain text. */
   language?: LanguageSupport | null;
+  notePath?: string;
+}
+
+class NotePathWidget extends WidgetType {
+  constructor(readonly path: string) { super(); }
+  toDOM() {
+    const element = document.createElement('span');
+    element.className = 'note-path';
+    element.setAttribute('aria-label', 'Note path');
+    element.title = this.path;
+    element.textContent = this.path.split('/').join(' / ');
+    return element;
+  }
 }
 
 const Editor = forwardRef<ReactCodeMirrorRef, EditorProps>(function Editor(
-  { value, onChange, readOnly = false, autoHeight = false, autoFocus = false, colorScheme = 'dark', language },
+  { value, onChange, readOnly = false, autoHeight = false, autoFocus = false, colorScheme = 'dark', language, notePath },
   ref
 ) {
   // `[[` autocomplete for notes. One extension per editor, reading the latest
@@ -83,7 +96,7 @@ const Editor = forwardRef<ReactCodeMirrorRef, EditorProps>(function Editor(
   }, [ref]);
 
   return (
-    <div className={`canvas-surface flex w-full flex-col font-mono text-sm ${autoHeight ? '' : 'h-full'}`}>
+    <div className={`canvas-surface flex w-full flex-col font-mono text-sm ${autoHeight ? '' : 'h-full'}`} data-note-source={notePath ? true : undefined}>
       <CodeMirror
         ref={ref}
         autoFocus={autoFocus}
@@ -93,6 +106,7 @@ const Editor = forwardRef<ReactCodeMirrorRef, EditorProps>(function Editor(
         theme={sourceThemes[colorScheme]}
         extensions={[
           sourceHighlight,
+          ...(notePath ? [EditorView.decorations.of(Decoration.set([Decoration.widget({ widget: new NotePathWidget(notePath), side: -1 }).range(0)]))] : []),
           ...(language === undefined ? [markdown({
             base: markdownLanguage,
             codeLanguages: languages,

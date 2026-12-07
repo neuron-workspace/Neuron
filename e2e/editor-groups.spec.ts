@@ -30,6 +30,39 @@ async function splitFromMenu(page: Page, index: number, name: string, item: 'Spl
   await page.getByRole('menuitem', { name: item, exact: true }).click();
 }
 
+test('note path sits on the canvas and scrolls with each note view', async ({ page, workspace }) => {
+  writeFileSync(join(workspace, 'alpha.md'), '---\nbackground: https://example.com/backdrop.png\n---\n# alpha\n\n' + 'A long note.\n\n'.repeat(200));
+  await row(page, 'alpha').dblclick();
+  const check = async (crumb: Locator, scroll: Locator, content: Locator) => {
+    await expect(crumb).toHaveText('alpha.md');
+    await expect(crumb).toHaveCSS('mix-blend-mode', 'normal');
+    await expect(crumb).toHaveCSS('pointer-events', 'none');
+    expect(await crumb.evaluate((el) => getComputedStyle(el).color)).toBe(await crumb.evaluate((el) => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--ink-muted)';
+      el.appendChild(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    }));
+    const box = await crumb.boundingBox();
+    const contentBox = await content.boundingBox();
+    expect(Math.abs(box!.x - contentBox!.x)).toBeLessThanOrEqual(6);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(contentBox!.y);
+    const before = box!.y;
+    await scroll.evaluate((el) => { el.scrollTop = 200; });
+    await expect.poll(() => crumb.evaluate((el) => el.getBoundingClientRect().top)).toBeLessThan(before - 100);
+  };
+  const preview = group(page, 0).locator('.reading-column');
+  await check(preview.getByLabel('Note path'), group(page, 0).locator('[data-background]'), preview.locator('article'));
+  await page.getByLabel('View mode').first().selectOption('live');
+  await check(preview.getByLabel('Note path'), group(page, 0).locator('[data-background]'), preview.locator('article'));
+  await page.getByLabel('View mode').first().selectOption('split');
+  const source = group(page, 0).locator('[data-note-source]');
+  await check(source.getByLabel('Note path'), source.locator('.cm-scroller'), source.locator('.cm-line').first());
+  await check(preview.getByLabel('Note path'), group(page, 0).locator('[data-background]'), preview.locator('article'));
+});
+
 /** An HTML5 drag driven by the mouse, with extra moves because the synthetic drag sends one dragover per move. */
 async function drag(page: Page, source: Locator, to: () => Promise<{ x: number; y: number }>) {
   const box = await source.boundingBox();

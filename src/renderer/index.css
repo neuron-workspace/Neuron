@@ -760,6 +760,10 @@ html[data-theme='light'] .neuron-logo {
 
 /* Keep note content on an opaque theme surface over the backdrop. */
 .reading-column { max-width: 720px; }
+.note-path { position: absolute; top: -24px; left: 0; max-width: 80%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; color: var(--ink-muted); opacity: 0.7; font: 12px/16px sans-serif; }
+[data-background] > .reading-column > .note-path { top: 4px; left: 24px; }
+[data-note-source] .cm-content { position: relative; padding-top: 28px; }
+[data-note-source] .note-path { top: 4px; left: 4px; }
 [data-full-width] .reading-column { max-width: none; }
 [data-full-width] .preview-prose > :is(p, ul, ol, div:has(> :is(.callout, hr, .mdx-divider)), div:has(> .min-w-0 > :is(hr, .mdx-divider))) { max-width: 960px; }
 [data-full-width] .preview-prose > hr { margin-left: 0; margin-right: 0; }

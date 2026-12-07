@@ -141,9 +141,6 @@ export function EditorGroupHeader({ ctx, state, index, showsHome, inLayout = fal
           {controls}
         </div>
       </div>
-      {path && <div aria-label="Note path" title={path} className="pointer-events-none absolute left-3 top-full z-10 max-w-[80%] truncate font-sans text-xs text-[var(--ink-muted)] opacity-50">
-        {path.split('/').join(' / ')}
-      </div>}
       {path && ctx.conflicts[path] && <ExternalChangeBar path={path} onKeepMine={() => ctx.onKeepMine(path)} onUseDisk={() => ctx.onUseDisk(path)} />}
     </header>
   );
@@ -200,7 +197,7 @@ function GroupBody({ ctx, path }: { ctx: GroupContext; path: string }) {
   };
   const source = (
     <WikiCompletionContext.Provider value={{ index: ctx.wikiIndex, from: path }}>
-      <Editor ref={editorRef} value={content} onChange={change} colorScheme={colorScheme} />
+      <Editor ref={editorRef} value={content} onChange={change} colorScheme={colorScheme} notePath={/\.(md|mdx)$/i.test(path) ? path : undefined} />
     </WikiCompletionContext.Provider>
   );
   const preview = <MDXPreview onToggleTask={toggleTask} mdxContent={content} colorScheme={colorScheme} onLineClick={lineClick} notes={notes} wikiIndex={ctx.wikiIndex} notePath={path} onWikiLinkClick={open} revealLines={false} />;
