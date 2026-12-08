@@ -19,7 +19,8 @@ export const fixturesDir = join(root, 'tools', 'unit', 'fixtures', 'sync-v1');
 export async function storeUnderTest() {
   const fakes = { s3: 'fake-s3.mjs#startFakeS3', graph: 'fake-graph.mjs#startFakeGraph', dropbox: 'fake-dropbox.mjs#startFakeDropbox', drive: 'fake-drive.mjs#startFakeGoogleDrive' };
   const STORE = process.argv.find((a) => a.startsWith('--store='))?.slice('--store='.length) ?? 'folder';
-  if (STORE === 'folder' || STORE === 'server') return { STORE, fake: null };
+  // `peer`: the engine syncs against a local replica folder (P4a); peers are tested in sync-peer.
+  if (STORE === 'folder' || STORE === 'server' || STORE === 'peer') return { STORE, fake: null };
   if (!Object.hasOwn(fakes, STORE)) throw new Error(`Unknown --store=${STORE}`);
   const [file, start] = fakes[STORE].split('#');
   return { STORE, fake: await (await import(`./helpers/${file}`))[start]() };

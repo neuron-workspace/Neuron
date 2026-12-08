@@ -12,7 +12,7 @@ type StoreKind = 'folder' | 's3' | 'graph' | 'dropbox' | 'drive' | 'neuron';
 interface StorePick { kind: StoreKind; s3: S3Fields; clientId: string; neuron: NeuronFields }
 const FRESH: StorePick = { kind: 'folder', s3: EMPTY_S3, clientId: '', neuron: EMPTY_NEURON };
 const KINDS: Array<[StoreKind, string]> = [['folder', 'Folder'], ['s3', 'S3-compatible'], ['graph', 'OneDrive'], ['dropbox', 'Dropbox'], ['drive', 'Google Drive'], ['neuron', 'Neuron Server']];
-const isOAuth = (kind: StoreKind | null): kind is OAuthKind => kind === 'graph' || kind === 'dropbox' || kind === 'drive';
+const isOAuth = (kind: StoreKind | 'peer' | null): kind is OAuthKind => kind === 'graph' || kind === 'dropbox' || kind === 'drive';
 const targetOf = (p: StorePick | undefined): StoreTarget | undefined =>
   !p || p.kind === 'folder' ? undefined : p.kind === 's3' ? s3Target(p.s3) : p.kind === 'neuron' ? neuronTarget(p.neuron) : oauthTarget(p.kind, p.clientId);
 

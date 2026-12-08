@@ -61,12 +61,24 @@ export interface NeuronServerStoreConfig {
   spkiPin?: string;
 }
 
+/** Another device on the LAN, reached directly. `spki`: its certificate pin from pairing. */
+export interface PeerConfig { host: string; port: number; deviceId: string; spki: string }
+
+/** Peer-to-peer (P4a): the engine syncs against a local replica folder that devices copy between them. */
+export interface PeerStoreConfig {
+  kind: 'peer';
+  /** Absolute path of this device's replica folder. */
+  replica: string;
+  peers: PeerConfig[];
+}
+
 /**
  * A folder path, an S3 store with its keys, an OAuth store (tokens come from main
- * on demand), or a Neuron Server (signed with the device key).
+ * on demand), a Neuron Server (signed with the device key), or a peer replica.
  */
 export type StoreSpec = string | { kind: 's3'; config: S3StoreConfig; credentials: S3Credentials }
-  | { kind: 'graph' | 'dropbox' | 'drive'; config: OAuthStoreConfig } | { kind: 'neuron'; config: NeuronServerStoreConfig };
+  | { kind: 'graph' | 'dropbox' | 'drive'; config: OAuthStoreConfig } | { kind: 'neuron'; config: NeuronServerStoreConfig }
+  | { kind: 'peer'; config: PeerStoreConfig };
 
 export class SyncError extends Error {
   constructor(public readonly code: 'name' | 'symlink' | 'size' | 'no-hard-links' | 'no-conditional-writes' | 'state' | 'alarm' | 'workspace' | 'wait' | 'busy', message: string) {

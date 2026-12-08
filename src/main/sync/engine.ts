@@ -168,6 +168,7 @@ export class SyncEngine {
       this.newKeys.push(...await pickUpEpochKeys(o.store, o, o.device));
       const view = await verifyRemote(o.store, o, state.known);
       if (!view.registry.get(o.device.deviceId)?.active) throw new SyncError('alarm', view.registry.has(o.device.deviceId) ? REMOVED : 'This device is not authorised');
+      this.signers = [...view.registry.values()].filter((d) => d.active).map((d) => ({ deviceId: d.deviceId, signPub: d.signPub }));
       return await task(state, view);
     } finally { this.busy = false; }
   }
@@ -253,7 +254,12 @@ export class SyncEngine {
   private observe(state: EngineState, view: RemoteView): void {
     state.known = Object.fromEntries(view.logs.map((l) => [l.name, l.commit.hash]));
     state.hwm = { ...view.hwm };
+    this.signers = [...view.registry.values()].filter((d) => d.active).map((d) => ({ deviceId: d.deviceId, signPub: d.signPub }));
   }
+
+  private signers: Array<{ deviceId: string; signPub: string }> | null = null;
+  /** Active devices and their signing keys from the last verified view, or null before one (peer auth, P4a). */
+  activeSigners(): Array<{ deviceId: string; signPub: string }> | null { return this.signers && [...this.signers]; }
 
   private decodeOurs(hex: string): VerifiedLog {
     const o = this.options, bytes = fromHex(hex);

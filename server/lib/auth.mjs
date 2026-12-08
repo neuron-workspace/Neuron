@@ -59,11 +59,17 @@ function loadKey(raw) {
   try { return createPublicKey({ key: Buffer.concat([SPKI_PREFIX, raw]), format: 'der', type: 'spki' }); } catch { return null; }
 }
 
-export function createAuth({ dataDir, now = () => Date.now() }) {
-  const dirs = stateDirs(dataDir);
+export function createAuth({ dataDir, allowedDevices, now = () => Date.now() }) {
+  const dirs = allowedDevices ? null : stateDirs(dataDir);
   const decoy = generateKeyPairSync('ed25519').publicKey;
   const nonces = new Map(); // insertion order = expiry order
   const deviceKey = (id) => {
+    if (allowedDevices) {
+      const text = allowedDevices().find((device) => device.deviceId === id)?.signPub;
+      if (!isHex(text, 64)) return null;
+      const raw = Buffer.from(text, 'hex');
+      return deriveDeviceId(raw) === id ? loadKey(raw) : null;
+    }
     let text;
     try { text = fs.readFileSync(path.join(dirs.devices, id), 'utf8').trim(); } catch { return null; }
     return isHex(text, 64) ? loadKey(Buffer.from(text, 'hex')) : null;
@@ -102,6 +108,7 @@ export function createAuth({ dataDir, now = () => Date.now() }) {
 
   /** 'ok', 'exists' (a valid token for a device already enrolled), or 'denied' for everything else. */
   function enroll(body) {
+    if (!dirs) return 'denied';
     let data;
     try { data = JSON.parse(body.toString('utf8')); } catch { return 'denied'; }
     const { token, deviceId, publicKey } = data && typeof data === 'object' ? data : {};

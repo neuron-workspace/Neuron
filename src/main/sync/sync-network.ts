@@ -118,6 +118,33 @@ export function pinnedAgents(endpoint: URL, options: NetworkOptions = {}): Pinne
   return { httpAgent, httpsAgent, connectMs: options.connectMs ?? NETWORK_DEFAULTS.connectMs, idleMs: options.idleMs ?? NETWORK_DEFAULTS.idleMs };
 }
 
+/**
+ * A LAN peer (P4a). Its certificate is self-signed, so the SPKI pin from pairing is the
+ * only trust: chain checks are off (Node then skips checkServerIdentity), and the pin is
+ * checked on the handshake before the socket reaches the request, so nothing signed is
+ * written to an unpinned peer. No session cache: a resumed session would skip the check.
+ */
+export function peerAgents(pin: string, options: Pick<NetworkOptions, 'connectMs' | 'idleMs'> = {}): PinnedAgents {
+  if (!/^[A-Za-z0-9+/]{43}=$/.test(pin)) throw new SyncError('workspace', 'The certificate pin must be a base64 SHA-256 hash.');
+  const connectMs = options.connectMs ?? NETWORK_DEFAULTS.connectMs;
+  const httpsAgent = new https.Agent({ keepAlive: true, maxSockets: 4, maxCachedSessions: 0 });
+  type Done = (error: Error | null, socket?: tls.TLSSocket) => void;
+  (httpsAgent as unknown as { createConnection: unknown }).createConnection = (opts: tls.ConnectionOptions, done: Done) => {
+    const socket = tls.connect({ ...opts, rejectUnauthorized: false, minVersion: 'TLSv1.2', session: undefined });
+    const timer = setTimeout(() => socket.destroy(new Error('Could not connect to the peer in time.')), connectMs);
+    socket.once('secureConnect', () => {
+      clearTimeout(timer);
+      const error = checkSpkiPin(socket.getPeerCertificate(true), pin);
+      if (error) { socket.destroy(error); done(error); } else done(null, socket);
+    });
+    socket.once('error', (error) => { clearTimeout(timer); done(error); }); // the agent ignores a second answer
+    return undefined;
+  };
+  const httpAgent = new http.Agent();
+  (httpAgent as unknown as { createConnection: unknown }).createConnection = () => { throw new SyncError('workspace', HTTPS_ONLY); };
+  return { httpAgent, httpsAgent, connectMs, idleMs: options.idleMs ?? NETWORK_DEFAULTS.idleMs };
+}
+
 export interface RetryOptions {
   attempts?: number;
   backoffMs?: number;

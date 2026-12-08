@@ -40,8 +40,8 @@ export async function startServer(input) {
   const o = { ...DEFAULTS, ...LIMITS, appendOnly: false, ...input };
   checkTransport(o);
   const log = o.log ?? ((line) => console.log(line));
-  const auth = createAuth({ dataDir: o.dataDir });
-  const objects = createObjects({ objectsDir: o.objectsDir ?? path.join(o.dataDir, 'objects'), maxObjectBytes: o.maxObjectBytes, quotaBytes: o.quotaBytes, quotaObjects: o.quotaObjects });
+  const auth = createAuth({ dataDir: o.dataDir, allowedDevices: o.allowedDevices });
+  const objects = createObjects({ objectsDir: o.peerObjectsDir ?? o.objectsDir ?? path.join(o.dataDir, 'objects'), maxObjectBytes: o.maxObjectBytes, quotaBytes: o.quotaBytes, quotaObjects: o.quotaObjects, shared: !!o.allowedDevices });
   const waiters = new Set(), rates = new Map();
   let windowStart = 0, uploads = 0;
 
@@ -72,6 +72,10 @@ export async function startServer(input) {
     finally { uploads--; }
     const verdict = auth.check(ctx, 'PUT', url, received.digest);
     if (verdict !== 'ok') { objects.discard(received); return send(req, res, verdict === 'busy' ? 503 : 401); }
+    // A peer's admission check (peer.mjs): a forgery must not take a write-once name.
+    let admitted = true;
+    if (o.accept) { try { admitted = await o.accept(name, () => fs.readFileSync(received.temp)) === true; } catch { admitted = false; } }
+    if (!admitted) { objects.discard(received); return send(req, res, 403); }
     const result = objects.commit(received, name);
     if (result === 'created' && name.startsWith('log/')) for (const wake of [...waiters]) wake();
     return send(req, res, result === 'created' ? 201 : result === 'exists' ? 409 : 413);
@@ -118,6 +122,7 @@ export async function startServer(input) {
     const url = req.url ?? '';
     if (url.length > o.maxUrl) return send(req, res, 414);
     if (url === '/enroll') {
+      if (o.allowedDevices) return send(req, res, 403);
       if (req.method !== 'POST') return send(req, res, 405);
       const result = auth.enroll(await readSmall(req, o.enrollBytes));
       return send(req, res, result === 'ok' ? 201 : result === 'exists' ? 409 : 403);
@@ -128,8 +133,11 @@ export async function startServer(input) {
     const refuse = async (status) => { if (drainable) for await (const _ of req); return send(req, res, status); };
     const ctx = auth.precheck(req.headers);
     if (!ctx) return refuse(401);
+    // A peer listener is on the LAN: an unknown device's body is never written to disk.
+    if (o.allowedDevices && !ctx.known) return refuse(401);
     if (req.method === 'PUT') {
       if (!url.startsWith('/o/') || !validName(url.slice(3))) return refuse(400);
+      if (o.allowedDevices && url.slice(3).startsWith('mailbox/')) return refuse(403);
       if (drainable && uploads >= o.maxUploads) return send(req, res, 503);
       return put(req, res, ctx, url);
     }
@@ -142,11 +150,23 @@ export async function startServer(input) {
       if (req.method !== 'GET') return send(req, res, 405);
       const q = query(url, pathname === '/list' ? ['prefix', 'after'] : ['after']);
       if (!q || (q.after && !validName(q.after)) || (pathname === '/list' && !validPrefix(q.prefix))) return send(req, res, 400);
+      if (o.allowedDevices && q.prefix?.startsWith('mailbox/')) return send(req, res, 403);
+      if (pathname === '/list' && o.allowedDevices && q.prefix === '') {
+        const names = []; let after = q.after;
+        do {
+          const page = objects.list('', after, o.pageSize);
+          names.push(...page.names.filter((name) => !name.startsWith('mailbox/')));
+          after = page.next;
+        } while (after && names.length <= o.pageSize);
+        const result = names.slice(0, o.pageSize);
+        return send(req, res, 200, { names: result, next: names.length > result.length || after ? result.at(-1) : null });
+      }
       return pathname === '/list' ? send(req, res, 200, objects.list(q.prefix, q.after, o.pageSize)) : events(req, res, q.after);
     }
     if (!url.startsWith('/o/')) return send(req, res, 404);
     const name = url.slice(3);
     if (!validName(name)) return send(req, res, 400);
+    if (o.allowedDevices && name.startsWith('mailbox/')) return send(req, res, 403);
     if (req.method === 'GET') return getObject(req, res, name);
     if (req.method !== 'DELETE') return send(req, res, 405);
     if (o.appendOnly || !name.startsWith('mailbox/')) return send(req, res, 403);
@@ -161,7 +181,8 @@ export async function startServer(input) {
       if (!res.headersSent && !res.destroyed) send(req, res, 500); else res.destroy();
     });
   };
-  const tls = o.cert ? { cert: fs.readFileSync(o.cert), key: fs.readFileSync(o.key), minVersion: 'TLSv1.2' } : null;
+  const pem = (v) => (Buffer.isBuffer(v) || String(v).includes('-----BEGIN') ? v : fs.readFileSync(v)); // PEM text, or a file
+  const tls = o.cert ? { cert: pem(o.cert), key: pem(o.key), minVersion: 'TLSv1.2' } : null;
   const server = tls ? https.createServer({ ...tls, maxHeaderSize: 16384 }, handler) : http.createServer({ maxHeaderSize: 16384 }, handler);
   server.headersTimeout = 15_000; server.requestTimeout = 300_000; server.keepAliveTimeout = 5_000; server.maxHeadersCount = 40;
   server.on('clientError', (_e, socket) => {

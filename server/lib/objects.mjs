@@ -11,7 +11,7 @@ import { GRAMMAR_DIR, validName } from './names.mjs';
 const TEMP = '.incoming-';
 export class LimitError extends Error { constructor(kind) { super(kind); this.kind = kind; } }
 
-export function createObjects({ objectsDir, maxObjectBytes, quotaBytes, quotaObjects }) {
+export function createObjects({ objectsDir, maxObjectBytes, quotaBytes, quotaObjects, shared = false }) {
   fs.mkdirSync(objectsDir, { recursive: true, mode: 0o700 });
   const root = fs.realpathSync(objectsDir);
   for (const entry of fs.readdirSync(root)) if (entry.startsWith(TEMP)) fs.rmSync(path.join(root, entry), { force: true });
@@ -33,7 +33,14 @@ export function createObjects({ objectsDir, maxObjectBytes, quotaBytes, quotaObj
     };
     go(root, '');
   }
-  walk('', (_name, full) => { usage.count++; usage.bytes += fs.lstatSync(full).size; });
+  // `shared`: another writer (a peer's own engine) adds objects too, so usage is recounted, at most every 5 s.
+  let counted = 0;
+  function recount() {
+    let count = 0, bytes = 0;
+    walk('', (_name, full) => { count++; bytes += fs.lstatSync(full, { throwIfNoEntry: false })?.size ?? 0; });
+    usage.count = count; usage.bytes = bytes; counted = Date.now();
+  }
+  recount();
 
   function list(prefix, after, limit) {
     const names = [];
@@ -77,6 +84,7 @@ export function createObjects({ objectsDir, maxObjectBytes, quotaBytes, quotaObj
     try {
       const file = fileOf(name);
       if (fs.existsSync(file)) return 'exists';
+      if (shared && Date.now() - counted > 5000) recount();
       if (usage.count + 1 > quotaObjects || usage.bytes + received.size > quotaBytes) return 'quota';
       fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
       if (!insideRoot(path.dirname(file))) throw new Error('object directory escapes the store');

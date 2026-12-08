@@ -14,7 +14,8 @@ import { staleTag, type DeviceHex, type FromWorker, type IoOp, type OpenArgs, ty
 import { createNeuronServerStore, deviceSigner, enrollNeuronServer } from './neuron-server-store';
 import { createS3Store, probeS3Store, type S3Store } from './s3-store';
 import { createOAuthStore, type AccessToken } from './rest-stores';
-import type { NeuronServerStoreConfig, OAuthStoreConfig, ObjectStore, StoreSpec } from './types';
+import type { NeuronServerStoreConfig, OAuthStoreConfig, ObjectStore, PeerConfig, StoreSpec } from './types';
+import { peerAdmission, peerReason, replicateWithPeers } from './peer-replica';
 import { initSodium } from './sodium';
 import { StateStore } from './state-store';
 import { SyncError, type WorkspaceIO } from './types';
@@ -37,9 +38,10 @@ function neuron(spec: Extract<StoreSpec, { kind: 'neuron' }>, device: DeviceKeys
   if (lastServer?.key !== key) lastServer = { key, store: createNeuronServerStore(spec.config, deviceSigner(device)) };
   return lastServer.store;
 }
-/** One factory for every store the worker opens: a folder, S3 (the SDK loads only here, D40), OneDrive, Dropbox or a Neuron Server. */
+/** One factory for every store the worker opens: a folder or peer replica, S3 (the SDK loads only here, D40), OneDrive, Dropbox or a Neuron Server. */
 const openStoreWith = (spec: StoreSpec, token: TokenSource, device?: DeviceKeys): ObjectStore =>
-  typeof spec === 'string' ? new FolderStore(spec) : spec.kind === 'neuron' ? neuron(spec, device) : remote(spec, token);
+  typeof spec === 'string' ? new FolderStore(spec) : spec.kind === 'peer' ? new FolderStore(spec.config.replica)
+    : spec.kind === 'neuron' ? neuron(spec, device) : remote(spec, token);
 /** For a new or joined store: S3 must honour conditional writes before anything is written. */
 async function setupStoreWith(spec: StoreSpec, token: TokenSource, device: DeviceKeys): Promise<ObjectStore> {
   const store = openStoreWith(spec, token, device);
@@ -59,7 +61,14 @@ const credentialsOut = (c: Credentials) => ({ workspaceId: c.workspaceId, keys: 
 
 export function serve(port: Port): void {
   let engine: SyncEngine | null = null;
-  let opened: { store: ObjectStore; device: DeviceKeys; credentials: Credentials } | null = null;
+  let opened: { store: ObjectStore; device: DeviceKeys; credentials: Credentials; peers: PeerConfig[] | null } | null = null;
+  /** A peer store: copy with every peer before and after each pass (P4a). Offline peers are a status, never an error. */
+  const peerRound = async () => {
+    const o = need();
+    if (!o.peers?.length) return [];
+    const signers = engine?.activeSigners() ?? null;
+    return replicateWithPeers(o.store, o.peers, { signer: deviceSigner(o.device), accept: peerAdmission(o.store, o.credentials), active: signers && new Set(signers.map((d) => d.deviceId)) });
+  };
   const need = () => { if (!opened) throw new SyncError('state', 'Sync is not open'); return opened; };
   let nextIo = 1;
   const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
@@ -94,7 +103,7 @@ export function serve(port: Port): void {
       const device = deviceFromHex(a.device), store = openStore(a.store, device);
       const credentials = { workspaceId: a.workspaceId, keys: new Map(a.keys.map(([e, k]) => [e, fromHex(k, 32)])) };
       engine = new SyncEngine({ store, state: new StateStore(a.stateDir), workspace, device, ...credentials });
-      opened = { store, device, credentials };
+      opened = { store, device, credentials, peers: typeof a.store !== 'string' && a.store.kind === 'peer' ? a.store.config.peers : null };
       return true;
     },
     // Pairing, the new device's side: no engine yet, so the store and keys come with each call.
@@ -127,10 +136,22 @@ export function serve(port: Port): void {
     async sync({ ignore }: { ignore: string }): Promise<{ report: SyncReport; newKeys: Array<[number, string]> }> {
       if (!engine) throw new SyncError('state', 'Sync is not open');
       engine.setIgnore(parseIgnore(ignore).match);
+      const before = await peerRound();
       const report = await engine.syncOnce();
+      if (need().peers) {
+        const after = await peerRound();
+        report.peers = after.map((p, i) => ({ ...p, uploaded: p.uploaded + (before[i]?.uploaded ?? 0), downloaded: p.downloaded + (before[i]?.downloaded ?? 0) }));
+        report.reason ??= peerReason(report.peers);
+      }
       return { report, newKeys: engine.takeNewKeys().map(([e, k]) => [e, toHex(k)] as [number, string]) };
     },
     async devices() { if (!engine) throw new SyncError('state', 'Sync is not open'); return engine.devices(); },
+    /** The listener's allowed set: active devices of the verified registry in the local replica (P4a). */
+    async 'peer-devices'() {
+      if (!engine) throw new SyncError('state', 'Sync is not open');
+      if (!engine.activeSigners()) await engine.devices(); // a fresh worker: verify once
+      return engine.activeSigners() ?? [];
+    },
     /**
      * Settings' "Test connection": for S3 the setup check alone, nothing written that a listing
      * sees; for OneDrive, Dropbox or a Neuron Server one authorised (or signed) listing.

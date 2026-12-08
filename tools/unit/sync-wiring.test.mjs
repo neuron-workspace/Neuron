@@ -133,7 +133,7 @@ try {
   // The same directory either way: the folder itself, or the fake's bucket or app folder.
   const storeDir = join(scratch, 'store');
   fs.mkdirSync(storeDir, { recursive: true });
-  const store = server ? { kind: 'neuron', endpoint: server.origin } : !fake ? storeDir : STORE === 's3' ? fake.bucket(TOKEN, storeDir) : fake.store(TOKEN, storeDir);
+  const store = server ? { kind: 'neuron', endpoint: server.origin } : STORE === 'peer' ? { kind: 'peer', replica: storeDir, peers: [] } : !fake ? storeDir : STORE === 's3' ? fake.bucket(TOKEN, storeDir) : fake.store(TOKEN, storeDir);
   const a = device('a', store), b = device('b', store);
   let recoveryKey;
   let tablet; // the device paired below; kept running for the removal tests
