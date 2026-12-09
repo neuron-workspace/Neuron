@@ -40,6 +40,8 @@ const RENDERER_ROOT = pathToFileURL(path.join(__dirname, '../renderer') + path.s
  * app never trusts that port, whatever NODE_ENV says.
  */
 const IS_DEV = !app.isPackaged;
+const timingStart = IS_DEV && process.env.NEURON_TIMING === '1' ? performance.now() : null;
+const timing = (step: string) => { if (timingStart !== null) console.log(`[timing] ${step}: ${(performance.now() - timingStart).toFixed(0)} ms`); };
 
 // Before `ready`, as Electron requires. Streamed so <video> can seek; no fetch
 // and no CORS, so page script cannot read these files through it.
@@ -210,6 +212,7 @@ function createWindow(kind: WindowKind = 'workspace', repo: string | null = save
     },
     backgroundColor: '#f3f4f6',
   });
+  if (timingStart !== null) window.once('ready-to-show', () => timing(`${kind} window ready`));
   if (testInBackground) window.once('ready-to-show', () => { if (!window.isDestroyed()) window.showInactive(); });
   // Settings is a smaller window with no workspace of its own.
   if (kind !== 'workspace') { window.setMinimumSize(760, 520); window.setSize(1000, 720); }
@@ -412,7 +415,7 @@ function hasCodeSignature(): boolean {
 }
 
 app.on('ready', () => {
-  cleanupChromeCookieCopies();
+  timing('app ready'); cleanupChromeCookieCopies();
   void diagnostics.startSession({
     appVersion: app.getVersion(),
     platform: process.platform,
@@ -434,7 +437,8 @@ app.on('ready', () => {
   const workspace = workspacePathFromArgv(process.argv, app.isPackaged, isInstallWorkspace);
   if (workspace && usableRepo(workspace)) rememberRepo(workspace);
   protocol.handle(FILE_SCHEME, serveWorkspaceFile);
-  createWindow();
+  timing('startup preparation complete'); createWindow();
+  timing('window created');
   // GitHub-backed in-app updates. What counts as an update, and whether to look
   // at all, lives in ./updater so the rules are testable without Electron --
   // every branch there is a case where getting it wrong either offers an update

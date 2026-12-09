@@ -35,6 +35,7 @@ export interface SearchableFile {
   truncated?: boolean;
 }
 type Note = SearchableFile;
+const searchCache = new WeakMap<Note, { path: string; content: string; lowerPath: string; lowerName: string; lowerBody: string }>();
 
 /** Filename without its directory or extension. */
 function basename(path: string): string {
@@ -92,9 +93,12 @@ export function searchNotes(notes: readonly Note[], rawQuery: string, options: S
     // Past 25 MB main never reads a note, so there is nothing of it to search;
     // App leaves it out, and should its answer slip through it is not text.
     if (note.content === TOO_LARGE_TO_OPEN) continue;
-    const lowerPath = note.path.toLowerCase();
-    const lowerName = basename(note.path).toLowerCase();
-    const lowerBody = note.content.toLowerCase();
+    let cached = searchCache.get(note);
+    if (!cached || cached.path !== note.path || cached.content !== note.content) {
+      cached = { path: note.path, content: note.content, lowerPath: note.path.toLowerCase(), lowerName: basename(note.path).toLowerCase(), lowerBody: note.content.toLowerCase() };
+      searchCache.set(note, cached);
+    }
+    const { lowerPath, lowerName, lowerBody } = cached;
 
     // Every term has to appear somewhere in this note.
     if (!wanted.every((t) => lowerName.includes(t) || lowerPath.includes(t) || lowerBody.includes(t))) continue;

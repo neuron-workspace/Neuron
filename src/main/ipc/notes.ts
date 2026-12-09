@@ -2,7 +2,7 @@
 // IPC — notes and workspace files (operate against the sender's workspace,
 // with traversal guard), version history, and renderer-reported errors.
 // ==========================================================================
-import { ipcMain, shell } from 'electron';
+import { app, ipcMain, shell } from 'electron';
 import * as path from 'path';
 import * as fs from 'fs';
 import { randomBytes } from 'node:crypto';
@@ -28,8 +28,8 @@ function resolveInRepo(event: Sender, relativePath: string): { repo: string; ful
 // `.neuron` is walked although other dot-folders are not: `.neuron/layout.json`
 // is the one file in there a person would want to edit by hand, and the watcher
 // already reports it.
-function walkRepoFiles(repo: string): string[] {
-  return walkWorkspace(repo).files;
+async function walkRepoFiles(repo: string): Promise<string[]> {
+  return (await walkWorkspace(repo)).files;
 }
 
 const SNIFF_FILE_LIMIT = 2000;
@@ -110,7 +110,7 @@ export function registerNotesIpc(): void {
     const repo = repoOf(_event);
     if (!repo) return [];
     try {
-      return walkRepoFiles(repo).filter(isListedFile);
+      return (await walkRepoFiles(repo)).filter(isListedFile);
     } catch (err) {
       console.error('Failed to list notes:', err);
     }
@@ -122,7 +122,9 @@ export function registerNotesIpc(): void {
   ipcMain.handle('workspace:entries', async (event): Promise<WorkspaceEntries> => {
     const repo = repoOf(event);
     if (!repo) return { files: [], folders: [], info: {}, skipped: 0, truncated: false, text: [] };
-    const listing = walkWorkspace(repo, { limit: ENTRY_LIMIT });
+    const started = !app.isPackaged && process.env.NEURON_TIMING === '1' ? performance.now() : null;
+    const listing = await walkWorkspace(repo, { limit: ENTRY_LIMIT });
+    if (started !== null) console.log(`[timing] workspace walk: ${(performance.now() - started).toFixed(0)} ms (${listing.files.length} files)`);
     // A name the kind table does not know opens as text only if it starts as
     // text. Bounded: past the cap such files simply stay other files.
     const unknown = listing.files.filter((file) => fileKind(file) === 'other' && needsSniff(file)).slice(0, SNIFF_FILE_LIMIT);
@@ -132,6 +134,7 @@ export function registerNotesIpc(): void {
       const results = await Promise.all(batch.map((file) => startsAsText(repo, path.join(repo, file))));
       batch.forEach((file, index) => { if (results[index]) text.push(file); });
     }
+    if (started !== null) console.log(`[timing] workspace listing and sniff: ${(performance.now() - started).toFixed(0)} ms`);
     return { ...listing, text };
   });
 
@@ -289,7 +292,7 @@ export function registerNotesIpc(): void {
         // Journalled as what left the old path, so version history can bring it
         // back there. A folder of more than 200 files is not: the move loses no
         // content, and it would push the rest of the history out.
-        const files = folder ? walkWorkspace(source.fullPath, { limit: 201 }).files.map((file) => path.join(source.fullPath, file)) : [source.fullPath];
+        const files = folder ? (await walkWorkspace(source.fullPath, { limit: 201 })).files.map((file) => path.join(source.fullPath, file)) : [source.fullPath];
         if (files.length <= 200) for (const file of files) capturePreImage(source.repo, file, 'delete');
         await moveEntry(source.repo, source.fullPath, target.fullPath, caseOnly);
         const meta = tableMetaMove(fromPath, toPath, folder);

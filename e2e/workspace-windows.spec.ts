@@ -91,14 +91,23 @@ test('Plugins opens the shared Settings window at workspace plugins', async ({ a
   await expect(page.locator('.note-row').first()).toBeVisible();
 });
 
-test('title bar shows Plugins only while a workspace plugin is enabled', async ({ app, page }) => {
+test('title bar shows Plugins only while a workspace plugin is enabled', async ({ app, page, workspace }) => {
   await expect(page.getByRole('button', { name: 'Workspaces', exact: true })).toHaveText('Workspaces');
   await expect(page.getByRole('button', { name: 'Settings', exact: true })).toHaveText('Settings');
   const plugins = page.getByRole('button', { name: 'Plugins & integrations', exact: true });
   const section = await openWorkspaceSettings(app, page, 'plugins');
   const switches = section.getByRole('switch');
   for (let i = 0; i < await switches.count(); i++) {
-    if (await switches.nth(i).isChecked()) await switches.nth(i).uncheck();
+    if (await switches.nth(i).isChecked()) {
+      await page.evaluate((key) => {
+        const api = (window as unknown as Api).electronAPI;
+        (window as any).__pluginChange = new Promise<void>((resolve) => {
+          const off = api.settings.onChanged((changed: string) => { if (changed === key) { off(); resolve(); } });
+        });
+      }, pluginsKey(workspace));
+      await switches.nth(i).uncheck();
+      await page.evaluate(() => (window as any).__pluginChange);
+    }
   }
   await expect(plugins).toHaveCount(0);
   const settings = await openSettings(app, page, 'appearance', () => page.getByRole('button', { name: 'Settings', exact: true }).click());
