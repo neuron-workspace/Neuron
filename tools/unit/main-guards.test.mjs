@@ -82,7 +82,7 @@ let captures = 0;
 const keychain = { codec: { available: true } };
 const ai = { generateText: effect('generateText') };
 const context = vm.createContext({
-  appWindows, ptyOwner: new Map([[7, 1]]), syncHosts: new Map(),
+  appWindows, ptyOwner: new Map([[7, 1]]), syncHosts: new Map(), webDavHosts: new Map(), syncEnabled: () => true,
   ipcMain: { handle: (name, fn) => handlers.set(name, fn), on: (name, fn) => handlers.set(name, fn) },
   path, process, randomBytes, Object, Date: { now: () => 123 },
   Buffer,
@@ -181,7 +181,7 @@ const contracts = {
   'htmx-views:open': ['view.html', 'dark'], 'htmx-views:approve': ['view.html', 'a'.repeat(64)],
   'htmx-views:close': ['session-id'], 'htmx-views:reset-approval': ['view.html'], 'htmx-views:list-trusted': [],
   // Sync: the Settings window only (it loads no plugins).
-  'sync:available': [], 'sync:status': [], 'sync:list': [], 'sync:setup': ['/recent'], 'sync:confirm': ['/recent', 'ABCD-EFGH-JK'], 'sync:cancel': ['/recent'],
+  'webdav:now': [], 'sync:available': [], 'sync:status': [], 'sync:list': [], 'sync:setup': ['/recent'], 'sync:confirm': ['/recent', 'ABCD-EFGH-JK'], 'sync:cancel': ['/recent'],
   'sync:join': ['/recent', 'recovery key'], 'sync:now': ['/recent'], 'sync:approve': ['/recent', 'a'.repeat(64)],
   'sync:clear-alarm': ['/recent'], 'sync:disable': ['/recent'],
   'sync:pair-new': ['/recent', 'start'], 'sync:pair-add': ['/recent', 'accept', 'a'.repeat(32)],
@@ -249,7 +249,17 @@ assert.equal(await handlers.get('terminal:history')(event, 7), 'history');
 await handlers.get('terminal:write')(event, 7, 'owned');
 await handlers.get('terminal:resize')(event, 7, 90, 30);
 assert.deepEqual(effects.splice(0), [['ptyWrite', 'owned'], ['ptyResize', 90, 30]]);
+let davCalls = 0;
+context.webDavHosts.set(policy.folderKey('/workspace'), { host: { pass: async () => { davCalls++; return { state: 'idle' }; } } });
+assert.equal((await handlers.get('webdav:now')(event)).success, true);
+assert.equal((await handlers.get('webdav:now')(event, '/other')).success, false);
+assert.equal((await handlers.get('webdav:now')(otherEvent)).success, false);
+entry.kind = 'settings';
+assert.equal((await handlers.get('webdav:now')(event)).success, false);
+entry.kind = 'workspace';
+assert.equal(davCalls, 1);
 appWindows.delete(2);
+context.webDavHosts.clear();
 const assertFailure = (name, result) => {
   if (name === 'settings:get') assert.equal(result, null, name);
   else if (name === 'settings:has-secret') assert.equal(result, false, name);

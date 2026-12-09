@@ -18,6 +18,9 @@ import {
   sameOAuthStore, signIn, signOut, storeOf, STORE_NAMES, tokenStoreFor, type OAuthOverrides,
 } from '../sync/store-setup';
 import { createWorkspaceIO } from '../sync/workspace-io';
+import { WebDavRunner } from '../sync/webdav-runner';
+import { WebDavScheduler } from '../sync/webdav-scheduler';
+import { parseWebDavTarget, type WebDavTarget } from '../sync/webdav-setup';
 import { openSafe } from '../safe-fs';
 import {
   appWindows, entryOf, diagnostics, readSettings, writeSettings, isInstallWorkspace, usableRepo, CLOUD_HINTS, repoInfo, isFolder,
@@ -28,6 +31,20 @@ import { secretCodec } from './settings';
 
 let writeJournal: WriteJournal | null = null;
 export const syncHosts = new Map<string, { dir: string; host: SyncHost }>();
+export const webDavHosts = new Map<string, { dir: string; host: WebDavScheduler; config: string }>();
+
+/** Saved by WebDAV setup; malformed targets never reach the network. */
+function webDavConfigOf(dir: string): { target: WebDavTarget; label: string } | null {
+  const all = readSettings().sync as { workspaces?: Record<string, unknown> } | undefined;
+  const entry = all?.workspaces?.[folderKey(dir)] as Record<string, unknown> | undefined;
+  if (!entry || entry.kind !== 'webdav' || typeof entry.label !== 'string' || !entry.label || entry.label.length > 48) return null;
+  try { return { target: parseWebDavTarget(entry.target), label: entry.label }; } catch { return null; }
+}
+
+export function stopWebDav(): void {
+  for (const { host } of webDavHosts.values()) host.stop();
+  webDavHosts.clear();
+}
 
 /** The journal sync writes through; set once the app is ready. */
 export function setWriteJournal(journal: WriteJournal): void {
@@ -244,8 +261,26 @@ export function reconcileSync(): void {
     host.stop();
     syncHosts.delete(key);
   }
+  for (const [key, { dir, host, config }] of webDavHosts) {
+    if (shown.has(key) && JSON.stringify(webDavConfigOf(dir)) === config) continue;
+    host.stop();
+    webDavHosts.delete(key);
+  }
   for (const [key, dir] of shown) {
-    if (syncHosts.has(key)) continue;
+    const dav = webDavConfigOf(dir);
+    if (dav && !webDavHosts.has(key) && !syncHosts.has(key)) {
+      const deps = { root: dir, journal, queue: saveQueue, trash: (file: string) => shell.trashItem(file) };
+      const runner = new WebDavRunner({ ...deps, userData: app.getPath('userData'), codec: secretCodec(), ...dav });
+      const host = new WebDavScheduler({ run: () => runner.run(), list: () => createWorkspaceIO(deps).list(), onStatus: (status) => {
+        for (const entry of appWindows.values()) {
+          if (entry.kind === 'workspace' && entry.repo && folderKey(entry.repo) === key && !entry.window.isDestroyed()) entry.window.webContents.send('webdav:status', status);
+        }
+        notifySyncChanged();
+      } });
+      webDavHosts.set(key, { dir, host, config: JSON.stringify(dav) });
+      host.start();
+    }
+    if (syncHosts.has(key) || dav) continue;
     const config = syncConfigOf(dir);
     if (!config) continue;
     const host = newSyncHost(dir, journal);
@@ -258,7 +293,10 @@ export function registerSyncIpc(): void {
   // D45: focus starts a short burst of passes for an S3 store (a folder store ignores it).
   app.on('browser-window-focus', (_event, window) => {
     for (const entry of appWindows.values()) {
-      if (entry.window === window && entry.kind === 'workspace' && entry.repo) syncHosts.get(folderKey(entry.repo))?.host.focus();
+      if (entry.window === window && entry.kind === 'workspace' && entry.repo) {
+        syncHosts.get(folderKey(entry.repo))?.host.focus();
+        webDavHosts.get(folderKey(entry.repo))?.host.focus();
+      }
     }
   });
 
@@ -266,8 +304,17 @@ export function registerSyncIpc(): void {
   ipcMain.handle('sync:status', (event) => {
     const entry = entryOf(event);
     if (!entry || entry.kind !== 'workspace' || !entry.repo) return null;
-    const status = syncHosts.get(folderKey(entry.repo))?.host.current();
+    const status = syncHosts.get(folderKey(entry.repo))?.host.current() ?? webDavHosts.get(folderKey(entry.repo))?.host.current();
     return status ? { state: status.state, reason: status.reason ?? null, conflicts: status.conflictFiles?.length ?? 0 } : null;
+  });
+
+  ipcMain.handle('webdav:now', async (event, ...args: unknown[]) => {
+    const entry = entryOf(event);
+    if (args.length || !entry || entry.kind !== 'workspace' || !entry.repo || !syncEnabled()) return { success: false, error: 'Not available here.' };
+    const host = webDavHosts.get(folderKey(entry.repo))?.host;
+    if (!host) return { success: false, error: 'WebDAV is not running for this workspace.' };
+    const status = await host.pass();
+    return status.state === 'paused' ? { success: false, error: status.reason } : { success: true };
   });
 
   // Whether this build offers sync at all: Settings hides the section when not.

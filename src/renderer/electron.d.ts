@@ -160,8 +160,10 @@ export interface ElectronAPI {
   /** A note or Neuron document changed on disk, or a text file (JSON, YAML, ...), which is not a note; or anything went away. */
   onNotesChanged: (callback: (event: 'add' | 'change' | 'unlink', path: string) => void) => () => void;
 
-  /** Settings window only: main refuses every other sender. */
+  /** Setup is restricted to Settings; workspace actions use the sender's workspace. */
   sync: {
+    webDavNow: () => Promise<SyncResult>;
+    onWebDavStatus: (callback: (status: import('../shared/sync-status').SyncStatus) => void) => () => void;
     /** False in a packaged build until sync's security gates pass (D39). */
     available: () => Promise<boolean>;
     /** A workspace window's own sync state (state and reason only), or null when it does not sync. */

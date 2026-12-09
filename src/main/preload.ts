@@ -60,8 +60,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('notes:changed', listener);
   },
 
-  // Sync (Settings window only; main refuses every other sender)
+  // Sync (setup is restricted to Settings; workspace actions use the sender's workspace)
   sync: {
+    webDavNow: () => ipcRenderer.invoke('webdav:now'),
+    onWebDavStatus: (callback: (status: import('../shared/sync-status').SyncStatus) => void) => {
+      const listener = (_event: unknown, status: import('../shared/sync-status').SyncStatus) => callback(status);
+      ipcRenderer.on('webdav:status', listener);
+      return () => ipcRenderer.removeListener('webdav:status', listener);
+    },
     available: () => ipcRenderer.invoke('sync:available'),
     status: () => ipcRenderer.invoke('sync:status'),
     list: () => ipcRenderer.invoke('sync:list'),
