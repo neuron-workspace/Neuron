@@ -27,6 +27,7 @@ import { registerWindowIpc, clearSettingsOpener, openSettingsOpener } from './ip
 import { registerSettingsIpc, migrateConnectorSecrets } from './ipc/settings';
 import { registerTerminalIpc, disposeWindowPtys, killAllPtys } from './ipc/terminal';
 import { registerAiIpc } from './ipc/ai';
+import { registerBoardExportIpc } from './ipc/board-export';
 import { registerNotesIpc } from './ipc/notes';
 import { registerWorkspaceIpc, ensureDefaultRepo, rememberRepo } from './ipc/workspace';
 import { registerSyncIpc, reconcileSync, setWriteJournal, syncHosts } from './ipc/sync';
@@ -280,6 +281,7 @@ registerWorkspaceIpc({ openWorkspace, bindRepo });
 registerNotesIpc();
 registerTerminalIpc();
 registerAiIpc();
+registerBoardExportIpc();
 
 /**
  * neuron-file:// -- workspace images, video and audio (canvas image cards

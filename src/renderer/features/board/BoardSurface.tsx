@@ -6,6 +6,8 @@ import { useExplorer } from '../workspace/explorer-state';
 import { copyBoardSelection, deleteBoardObjects, isBoardImagePath, moveBoardObjects, parseBoard, pasteBoardSelection, serializeBoard, setFrameMembers, type BoardDoc, type BoardObject } from './model';
 import type { Side } from '../canvas/model';
 import { BoardPalette, BoardContextToolbar, BoardObjectView } from './BoardControls';
+import { boardTextCsv, downloadText, orderedFrames } from './export';
+import { boardPng, boardPdfPages } from './render-export';
 
 const uid = () => crypto.randomUUID();
 function point(o: BoardObject, side: Side) {
@@ -25,6 +27,10 @@ export function BoardSurface({ path, content, onChangeNote, saveState }: Surface
   const [imagePicker, setImagePicker] = useState(false);
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  const [slide, setSlide] = useState<number | null>(null);
+  const [exportError, setExportError] = useState('');
+  const [exporting, setExporting] = useState(false);
+  const presentationView = useRef<{ pan: { x: number; y: number }; zoom: number } | null>(null);
   const connection = useRef<{ id: string; side: Side } | null>(null);
   const [marquee, setMarquee] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
   const view = useRef<HTMLDivElement>(null);
@@ -46,13 +52,14 @@ export function BoardSurface({ path, content, onChangeNote, saveState }: Surface
     const el = view.current; if (!el) return;
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
+      if (slide !== null) return;
       if (!e.ctrlKey && !e.metaKey) { setPan(p => ({ x: p.x - e.deltaX, y: p.y - e.deltaY })); return; }
       const rect = el.getBoundingClientRect(), x = e.clientX - rect.left, y = e.clientY - rect.top;
       const next = Math.max(.05, Math.min(4, zoom * Math.exp(-e.deltaY * .002)));
       setPan(p => ({ x: x - (x - p.x) * next / zoom, y: y - (y - p.y) * next / zoom })); setZoom(next);
     };
     el.addEventListener('wheel', wheel, { passive: false }); return () => el.removeEventListener('wheel', wheel);
-  }, [zoom, doc]);
+  }, [zoom, doc, slide]);
   const stage = (next: BoardDoc) => { current.current = next; setDoc(next); };
   const save = (next: BoardDoc, before = current.current) => {
     if (!before || JSON.stringify(before) === JSON.stringify(next)) return;
@@ -85,6 +92,11 @@ export function BoardSurface({ path, content, onChangeNote, saveState }: Surface
   const copy = () => { if (doc && selected.size) setClipboard(copyBoardSelection(doc, selected)); };
   const paste = () => { if (doc && clipboard) { const result = pasteBoardSelection(doc, clipboard, uid); save(result.doc); setSelected(result.ids); setClipboard(copyBoardSelection(result.doc, result.ids)); } };
   const key = (e: React.KeyboardEvent) => {
+    if (slide !== null) {
+      if (e.key === 'Escape') { e.preventDefault(); exitPresentation(); }
+      else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); setSlide(Math.max(0, Math.min((doc?.frameOrder.length ?? 1) - 1, slide + (e.key === 'ArrowRight' ? 1 : -1)))); }
+      return;
+    }
     if ((e.target as HTMLElement).closest('input, textarea, select, button')) return;
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); travel(e.shiftKey); }
@@ -97,6 +109,7 @@ export function BoardSurface({ path, content, onChangeNote, saveState }: Surface
     else if (doc && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) { e.preventDefault(); const n = e.shiftKey ? 10 : 1; save(moveBoardObjects(doc, selected, e.key === 'ArrowLeft' ? -n : e.key === 'ArrowRight' ? n : 0, e.key === 'ArrowUp' ? -n : e.key === 'ArrowDown' ? n : 0)); }
   };
   const start = (e: React.PointerEvent, id?: string, resize = false) => {
+    if (slide !== null) return;
     if (!doc || (e.button !== 0 && e.button !== 1)) return;
     view.current?.focus();
     if (id && connectFrom && !resize) {
@@ -141,20 +154,42 @@ export function BoardSurface({ path, content, onChangeNote, saveState }: Surface
   const single = chosen.length === 1 && selected.size === 1 ? chosen[0] : null;
   const connector = doc?.connectors.find(c => selected.size === 1 && selected.has(c.id));
   const frames = doc?.objects.filter(o => o.type === 'frame') ?? [];
+  const slides = doc ? orderedFrames(doc) : [];
+  const activeFrame = slide === null ? null : slides[slide];
+  const exitPresentation = () => { setSlide(null); if (presentationView.current) { setPan(presentationView.current.pan); setZoom(presentationView.current.zoom); presentationView.current = null; } };
+  useEffect(() => {
+    if (!activeFrame || !view.current) return;
+    const el = view.current;
+    const fitFrame = () => { const z = Math.max(.00001, Math.min(4, (el.clientWidth - 80) / activeFrame.width, (el.clientHeight - 120) / activeFrame.height));
+      setZoom(z); setPan({ x: (el.clientWidth - activeFrame.width * z) / 2 - activeFrame.x * z, y: (el.clientHeight - activeFrame.height * z) / 2 - activeFrame.y * z }); };
+    fitFrame(); const observer = new ResizeObserver(fitFrame); observer.observe(el); return () => observer.disconnect();
+  }, [activeFrame, slide]);
+  useEffect(() => { if (slide !== null && !activeFrame) exitPresentation(); }, [slide, activeFrame]);
+  useEffect(() => { setSlide(null); presentationView.current = null; }, [path]);
   const order = (front: boolean) => { if (doc) { const a = doc.objects.filter(o => selected.has(o.id)), b = doc.objects.filter(o => !selected.has(o.id)); save({ ...doc, objects: front ? [...b, ...a] : [...a, ...b] }); } };
   const align = (axis: 'x' | 'y') => { if (doc && chosen.length > 1) { const value = Math.min(...chosen.map(o => o[axis])); const offsets = new Map<string, number>(); for (const frame of chosen.filter(o => o.type === 'frame')) for (const id of frame.childIds as string[]) offsets.set(id, value - frame[axis]); for (const o of chosen) if (!offsets.has(o.id)) offsets.set(o.id, value - o[axis]); save({ ...doc, objects: doc.objects.map(o => offsets.has(o.id) ? { ...o, [axis]: o[axis] + offsets.get(o.id)! } : o) }); } };
   const images = [...new Set([...(explorer?.paths ?? []), ...(explorer?.otherFiles ?? []), ...Object.keys(explorer?.fileInfo ?? {})])].filter(isBoardImagePath);
+  const exportBoard = async (kind: 'png' | 'pdf') => {
+    if (!doc || exporting) return; setExporting(true); setExportError('');
+    const name = path.replace(/\.board$/i, '').split(/[\\/]/).pop() || 'board';
+    try { if (kind === 'png') { const url = await boardPng(doc, selected); const a = document.createElement('a'); a.href = url; a.download = name + '.png'; a.click(); } else { const pages = await boardPdfPages(doc); const result = await window.electronAPI.exportBoardPdf(name, pages); if (!result.success) throw new Error(result.error || 'PDF export failed.'); } }
+    catch (e) { setExportError(e instanceof Error ? e.message : 'Export failed.'); } finally { setExporting(false); }
+  };
   return <div className="flex h-full min-h-0 flex-col" data-board-surface onKeyDown={key}>
     {writer.conflict && <ExternalChangeBar path={path} onKeepMine={writer.keepMine} onUseDisk={() => { void writer.takeDisk(); }} />}
     <SaveNotice error={writer.saveError} path={path} onRetry={() => { if (current.current) void writer.write(serializeBoard(current.current)); }} />
     {error && <div role="alert" className="border-b border-[var(--divider)] p-3 text-sm">Read-only board: {error} The original file has not been changed.</div>}
+    {exportError && <div role="alert" className="p-2">Export failed: {exportError}</div>}
     {imagePicker && <div className="border-b border-[var(--divider)] p-2 text-sm"><label>Workspace image <select aria-label="Workspace image" defaultValue="" onChange={e => { if (e.target.value) { add('image', e.target.value); setImagePicker(false); } }}><option value="">Choose an image?</option>{images.map(p => <option key={p} value={p}>{p}</option>)}</select></label>{!images.length && <span> No workspace images found.</span>} <button className={HEADER_BUTTON} onClick={() => setImagePicker(false)}>Cancel</button></div>}
     {connectFrom && <div role="status" className="px-2 text-xs">Select another object to connect. Escape cancels.</div>}
     {search && doc && <div role="status" className="px-2 text-xs">{doc.objects.filter(o => String(o.text ?? o.title ?? o.alt ?? '').toLowerCase().includes(search.toLowerCase())).length} matching objects, {doc.connectors.filter(c => c.label.toLowerCase().includes(search.toLowerCase())).length} matching connectors</div>}
     <div ref={view} tabIndex={0} aria-label="Board canvas" className="relative min-h-0 flex-1 overflow-hidden bg-[var(--canvas)] touch-none" style={{ backgroundImage: 'radial-gradient(var(--divider) 1px, transparent 1px)', backgroundSize: `${16 * zoom}px ${16 * zoom}px`, backgroundPosition: `${pan.x}px ${pan.y}px` }} onPointerDown={e => start(e)} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
-      <BoardPalette disabled={!doc} add={add} image={() => setImagePicker(!imagePicker)} undo={() => travel(false)} redo={() => travel(true)} fit={fit} zoom={zoom} setZoom={setZoom} search={search} setSearch={setSearch} snap={snap} setSnap={setSnap} paste={paste} canPaste={!!clipboard} />
-      {doc && (single || connector || chosen.length > 1) && <BoardContextToolbar single={single} connector={connector} chosen={chosen} frames={frames} pan={pan} zoom={zoom} objects={objects} patch={patch} patchConnector={patchConnector} remove={remove} copy={copy} order={order} align={align} addFrame={id => save(setFrameMembers(doc, id, selected, true))} connect={() => setConnectFrom(single?.id ?? null)} removeFrames={() => { let next = doc; for (const f of frames) next = setFrameMembers(next, f.id, selected, false); save(next); }} />}
-      {doc && <div style={{ position: 'absolute', transformOrigin: '0 0', transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}>
+      {slide === null ? <><BoardPalette disabled={!doc} add={add} image={() => setImagePicker(!imagePicker)} undo={() => travel(false)} redo={() => travel(true)} fit={fit} zoom={zoom} setZoom={setZoom} search={search} setSearch={setSearch} snap={snap} setSnap={setSnap} paste={paste} canPaste={!!clipboard} />
+        <div className="absolute right-2 top-2 z-10 flex gap-1" onPointerDown={e => e.stopPropagation()}><button className={HEADER_BUTTON} disabled={!slides.length} onClick={() => { presentationView.current = { pan, zoom }; setEditing(null); setSelected(new Set()); setSlide(0); view.current?.focus(); }}>Present</button><button className={HEADER_BUTTON} disabled={!doc || exporting} onClick={() => void exportBoard('png')}>Export {chosen.length ? 'selection' : 'board'} PNG</button><button className={HEADER_BUTTON} disabled={!slides.length || exporting} onClick={() => void exportBoard('pdf')}>Export PDF</button><button className={HEADER_BUTTON} disabled={!doc} onClick={() => doc && downloadText(path.replace(/\.board$/i, '').split(/[\\/]/).pop() + '.csv', boardTextCsv(doc))}>Export CSV</button></div></> :
+        <div className="absolute right-2 top-2 z-10 flex gap-1" onPointerDown={e => e.stopPropagation()}><button className={HEADER_BUTTON} disabled={slide === 0} onClick={() => setSlide(slide - 1)}>Previous</button><span role="status">{slide + 1} / {slides.length}: {String(activeFrame?.title ?? '')}</span><button className={HEADER_BUTTON} disabled={slide >= slides.length - 1} onClick={() => setSlide(slide + 1)}>Next</button><button className={HEADER_BUTTON} onClick={exitPresentation}>Exit presentation</button></div>}
+      {slide === null && doc && (single || connector || chosen.length > 1) && <BoardContextToolbar single={single} connector={connector} chosen={chosen} frames={frames} pan={pan} zoom={zoom} objects={objects} patch={patch} patchConnector={patchConnector} remove={remove} copy={copy} order={order} align={align} addFrame={id => save(setFrameMembers(doc, id, selected, true))} connect={() => setConnectFrom(single?.id ?? null)} removeFrames={() => { let next = doc; for (const f of frames) next = setFrameMembers(next, f.id, selected, false); save(next); }} />}
+      {slide === null && doc && single?.type === 'frame' && <div className="absolute right-2 top-12 z-10 flex gap-1" onPointerDown={e => e.stopPropagation()}>{([-1, 1] as const).map(delta => { const index = doc.frameOrder.indexOf(single.id), target = index + delta; return <button key={delta} className={HEADER_BUTTON} disabled={target < 0 || target >= doc.frameOrder.length} onClick={() => { const order = [...doc.frameOrder]; [order[index], order[target]] = [order[target], order[index]]; save({ ...doc, frameOrder: order }); }}>{delta < 0 ? 'Earlier frame' : 'Later frame'}</button>; })}</div>}
+      {doc && <div style={{ position: 'absolute', transformOrigin: '0 0', transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, pointerEvents: slide === null ? undefined : 'none', clipPath: activeFrame ? `polygon(${activeFrame.x}px ${activeFrame.y}px, ${activeFrame.x + activeFrame.width}px ${activeFrame.y}px, ${activeFrame.x + activeFrame.width}px ${activeFrame.y + activeFrame.height}px, ${activeFrame.x}px ${activeFrame.y + activeFrame.height}px)` : undefined }}>
         <svg style={{ position: 'absolute', overflow: 'visible', pointerEvents: 'none' }} aria-label="Connectors">
           {doc.connectors.map(c => { const a = point(objects.get(c.from.objectId)!, c.from.side), b = point(objects.get(c.to.objectId)!, c.to.side); const angle = Math.atan2(b[1] - a[1], b[0] - a[0]); const arrow = (p: number[], direction: number) => `${p[0]},${p[1]} ${p[0] - 12 * Math.cos(angle + direction * .45)},${p[1] - 12 * Math.sin(angle + direction * .45)}`; return <g key={c.id} stroke={c.color} fill={c.color}><line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="transparent" strokeWidth="16" style={{ pointerEvents: 'stroke', cursor: 'pointer' }} onPointerDown={e => { e.stopPropagation(); setSelected(new Set([c.id])); }} /><line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={search && c.label.toLowerCase().includes(search.toLowerCase()) ? 'var(--warning)' : c.color} strokeWidth={selected.has(c.id) || (search && c.label.toLowerCase().includes(search.toLowerCase())) ? 3 : 1} />{c.end === 'arrow' && <><polyline points={arrow(b, 1)} /><polyline points={arrow(b, -1)} /></>}{c.start === 'arrow' && <><line x1={a[0]} y1={a[1]} x2={a[0] + 12 * Math.cos(angle + .45)} y2={a[1] + 12 * Math.sin(angle + .45)} /><line x1={a[0]} y1={a[1]} x2={a[0] + 12 * Math.cos(angle - .45)} y2={a[1] + 12 * Math.sin(angle - .45)} /></>}<text x={(a[0]+b[0])/2} y={(a[1]+b[1])/2} stroke="none" textAnchor="middle">{c.label}</text></g>; })}
         </svg>

@@ -134,6 +134,7 @@ try {
   });
 
   const { authorizeFileUrl, parseRange, FILE_SCHEME } = await load('src/main/file-protocol.ts');
+  assert.match(fs.readFileSync('src/main/main.ts', 'utf8'), /supportFetchAPI:\s*false,\s*corsEnabled:\s*false/);
   const ws = path.join(temp, 'ws');
   const secret = path.join(temp, 'ws-secret');
   const otherWs = path.join(temp, 'other');
@@ -233,6 +234,13 @@ try {
   const body = async (response) => Buffer.from(await response.arrayBuffer());
   const asyncChecks = [];
   const checkAsync = (what, fn) => asyncChecks.push([what, fn]);
+
+  checkAsync('image responses do not grant cross-origin access', async () => {
+    const response = await serve('a.png');
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('access-control-allow-origin'), null);
+    await body(response);
+  });
 
   checkAsync('a whole file: 200 with its type, length, ranges offered and the safety headers', async () => {
     const response = await serve('sub/clip.mp4');

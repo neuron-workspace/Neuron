@@ -16,6 +16,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // exposing that across the bridge would hand the renderer far more than the
   // one fact it needs.
   platform: process.platform,
+  exportBoardPdf: (name: string, pages: string[]) => ipcRenderer.invoke('board:export-pdf', name, pages),
+  boardImageData: (path: string) => ipcRenderer.invoke('board:image-data', path),
   // Notes
   listNotes: () => ipcRenderer.invoke('notes:list'),
   listEntries: () => ipcRenderer.invoke('workspace:entries'),
