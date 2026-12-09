@@ -433,7 +433,7 @@ await rejectArgs('settings:set', ['htmxViewApprovals', { '/workspace::view.html'
   const diskWrites = [];
   let diskFails = true;
   const writer = vm.createContext({
-    randomBytes, console: { error: () => {} }, settingsFile: () => '/profile/neuron-settings.json', settingsReader: { canWrite: () => true },
+    randomBytes, console: { error: () => {} }, settingsFile: () => '/profile/neuron-settings.json', settingsReader: { canWrite: () => true }, settingsCache: { invalidate: () => {} },
     fs: {
       writeFileSync: (file, text) => { if (diskFails) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' }); diskWrites.push([file, text]); },
       renameSync: () => {}, unlinkSync: () => {},

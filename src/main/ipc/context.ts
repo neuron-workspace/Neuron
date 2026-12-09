@@ -6,7 +6,7 @@ import type { BrowserWindow, IpcMainEvent, IpcMainInvokeEvent } from 'electron';
 import type { WindowKind } from '../../shared/workspace-windows';
 import { folderKey, nameOf } from '../recentRepos';
 import { createDiagnosticLogger } from '../diagnostic-logger';
-import { createSettingsReader } from '../settings-file';
+import { cacheSettingsReader, createSettingsReader } from '../settings-file';
 import { installDirectory, isInsideInstall } from '../workspace-argv';
 import * as path from 'path';
 import * as fs from 'fs';
@@ -77,8 +77,9 @@ const settingsReader = createSettingsReader({
   },
 });
 
+const settingsCache = cacheSettingsReader(() => ({ repositories: { current: null, recent: [] }, ...settingsReader.read() } as Settings));
 export function readSettings(): Settings {
-  return { repositories: { current: null, recent: [] }, ...settingsReader.read() } as Settings;
+  return settingsCache.read();
 }
 
 export function writeSettingsAtomically(file: string, settings: Record<string, unknown>): void {
@@ -92,6 +93,7 @@ export function writeSettingsAtomically(file: string, settings: Record<string, u
 }
 
 export function writeSettings(settings: Settings): boolean {
+  settingsCache.invalidate();
   // The damaged file is still where this would write. Keep it rather than the change.
   if (!settingsReader.canWrite()) return false;
   try {

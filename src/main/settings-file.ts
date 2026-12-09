@@ -127,3 +127,16 @@ export function damagedSettingsNotice(load: Extract<SettingsLoad, { status: 'dam
     ? `Neuron's settings file was damaged and has been reset. A copy was kept at ${load.copy}`
     : `Neuron's settings file is damaged and could not be moved aside, so Neuron is using default settings and will not save settings changes until it is fixed or removed. The file is at ${load.file}`;
 }
+
+/** Cache independent copies so a caller's edits cannot change saved settings before a write. */
+export function cacheSettingsReader<T>(read: () => T) {
+  let cached: T | undefined;
+  let loaded = false;
+  return {
+    read(): T {
+      if (!loaded) { cached = read(); loaded = true; }
+      return structuredClone(cached as T);
+    },
+    invalidate(): void { loaded = false; cached = undefined; },
+  };
+}

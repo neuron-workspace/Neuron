@@ -5,6 +5,7 @@ import { isCsvPath } from '../features/database/csv-table';
 import { isListedFile } from '../../shared/file-kinds';
 import { TOO_LARGE_TO_OPEN, tooLargeToOpen } from '../../shared/file-limits';
 import { noteTags } from '../lib/note-tags';
+import { readNotesBatched } from './read-notes-batched';
 import type { RepositoryInfo, WorkspaceEntries } from '../electron.d';
 import { hasLayoutTree, sameJson } from './layout';
 import { NEURON_CONFIG_TEMPLATE, opensAsFile, SHELL_CONFIG, type NoteData, type Setter, type View } from './app-shared';
@@ -46,14 +47,19 @@ export function useWorkspaceFiles({ repository, setEditor, setNotice }: Workspac
   // leaves the previous one: it only adds to what notes already show.
   const tagCache = useRef(new WeakMap<NoteData, string[]>());
   const loadEntries = useCallback(() => window.electronAPI.listEntries().catch(() => null), []);
+  const loadGeneration = useRef(0);
   const loadNotes = useCallback(async () => {
+    const generation = ++loadGeneration.current;
+    const current = () => generation === loadGeneration.current;
     if (!window.electronAPI) return;
     try {
       // One workspace walk: derive the note list from entries unless truncated.
       const listing = await loadEntries();
+      if (!current()) return;
       const fileList = listing && !listing.truncated
         ? listing.files.filter(isListedFile).sort()
         : await window.electronAPI.listNotes();
+      if (!current()) return;
       setNotes(fileList);
       if (listing) setEntries(listing);
       // An image or text file open in a tab is not a note but is still there.
@@ -66,22 +72,21 @@ export function useWorkspaceFiles({ repository, setEditor, setNotice }: Workspac
       // (data, possibly huge) or a note over 25 MB (listed, but main will not
       // read it, so no links, tags or search). The listing's size spares asking;
       // without one, main's answer says so.
-      const data = await Promise.all(
-        fileList
-          .filter((path) => !path.startsWith('.neuron/') && !isCsvPath(path) && !tooLargeToOpen(listing?.info[path]?.size))
-          .map(async (path) => ({ path, content: await window.electronAPI.readNote(path) })),
-      );
+      const paths = fileList.filter((path) => !path.startsWith('.neuron/') && !isCsvPath(path) && !tooLargeToOpen(listing?.info[path]?.size));
+      const data = await readNotesBatched(paths, (path) => window.electronAPI.readNote(path), current);
+      if (!current()) return;
       setNotesData(data.filter((note) => note.content !== TOO_LARGE_TO_OPEN));
 
     } catch {
-      setNotice('Could not load the workspace.');
+      if (current()) setNotice('Could not load the workspace.');
     }
   }, [loadEntries]);
 
   useEffect(() => {
-    if (!repository) { setNotes([]); setNotesData([]); setEntries(null); setTags([]); setEditor((current) => ({ ...current, groups: current.groups.map((group) => ({ ...group, selected: null })) })); return; }
+    if (!repository) { loadGeneration.current++; setNotes([]); setNotesData([]); setEntries(null); setTags([]); setEditor((current) => ({ ...current, groups: current.groups.map((group) => ({ ...group, selected: null })) })); return; }
     setEntries(null);
-    loadNotes();
+    void loadNotes();
+    return () => { loadGeneration.current++; };
   }, [repository, loadNotes]);
 
   // The watcher says only that something appeared or went away; a burst of

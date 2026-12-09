@@ -31,13 +31,17 @@ export function createWorkspaceIO({ root, journal, queue, trash }: WorkspaceIODe
   return {
     async list(): Promise<WorkspaceFile[]> {
       // One past the limit, so the engine sees "too many" instead of a silent cut.
-      const walk = walkWorkspace(root, { limit: ENTRY_LIMIT + 1 });
-      return walk.files.map((file) => {
-        let symlink = false;
-        try { symlink = fs.lstatSync(path.join(root, file)).isSymbolicLink(); } catch { /* listed by the walk; read decides */ }
-        const info = walk.info[file];
-        return { path: toPosix(file), size: info?.size ?? 0, mtimeMs: info?.modified ?? 0, ...(symlink ? { symlink } : {}) };
-      });
+      const walk = await walkWorkspace(root, { limit: ENTRY_LIMIT + 1 });
+      const files: WorkspaceFile[] = [];
+      for (let i = 0; i < walk.files.length; i += 32) {
+        files.push(...await Promise.all(walk.files.slice(i, i + 32).map(async (file) => {
+          let symlink = false;
+          try { symlink = (await fs.promises.lstat(path.join(root, file))).isSymbolicLink(); } catch { /* listed by the walk; read decides */ }
+          const info = walk.info[file];
+          return { path: toPosix(file), size: info?.size ?? 0, mtimeMs: info?.modified ?? 0, ...(symlink ? { symlink } : {}) };
+        })));
+      }
+      return files;
     },
     async read(relative: string, maxBytes: number): Promise<Uint8Array | null> {
       let handle: fs.promises.FileHandle;

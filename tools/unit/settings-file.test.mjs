@@ -8,7 +8,7 @@ import ts from 'typescript';
 
 const source = readFileSync(new URL('../../src/main/settings-file.ts', import.meta.url), 'utf8');
 const { outputText } = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } });
-const { createSettingsReader, corruptCopyName, CORRUPT_COPY_LIMIT } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
+const { createSettingsReader, cacheSettingsReader, corruptCopyName, CORRUPT_COPY_LIMIT } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
 
 const dir = path.join(path.sep, 'userData');
 const file = path.join(dir, 'neuron-settings.json');
@@ -156,12 +156,24 @@ const tests = [
     assert.equal(kept.length, 2);
     assert.deepEqual(kept.map((n) => fs.files.get(path.join(dir, n))).sort(), ['{first', '{second']);
   }],
+  ['cache isolates mutations and reloads after invalidation', () => {
+    let reads = 0;
+    let disk = { nested: { value: 1 } };
+    const cache = cacheSettingsReader(() => { reads++; return disk; });
+    cache.read().nested.value = 9;
+    assert.equal(cache.read().nested.value, 1);
+    assert.equal(reads, 1);
+    disk = { nested: { value: 2 } };
+    cache.invalidate();
+    assert.equal(cache.read().nested.value, 2);
+    assert.equal(reads, 2);
+  }],
   ['main reads settings through this, and never writes over a stuck file', () => {
     // The settings store main.ts and its IPC modules share.
     const main = readFileSync(new URL('../../src/main/ipc/context.ts', import.meta.url), 'utf8');
     assert.match(main, /createSettingsReader\(\{\s*fs,\s*file: settingsFile,\s*legacyFile: legacySettingsFile,/);
-    assert.match(main, /function readSettings\(\): Settings \{\s*return \{ repositories: \{ current: null, recent: \[\] \}, \.\.\.settingsReader\.read\(\) \}/);
-    assert.match(main, /function writeSettings\(settings: Settings\): boolean \{\s*\/\/[^\n]*\n\s*if \(!settingsReader\.canWrite\(\)\) return false;/);
+    assert.match(main, /cacheSettingsReader\(.*settingsReader\.read\(\)/);
+    assert.match(main, /function writeSettings\(settings: Settings\): boolean \{\s*settingsCache\.invalidate\(\);[\s\S]*?if \(!settingsReader\.canWrite\(\)\) return false;/);
     assert.match(main, /dialog\.showMessageBox\(\{ type: 'warning', title: 'Neuron', message \}\)/, 'the user is shown the notice');
   }],
 ];
