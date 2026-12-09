@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { usePlugins } from '../plugins/host';
 import {
   Sparkles, PanelRight, PanelBottom, PanelsTopLeft, Search,
   FolderGit2, ChevronDown, FolderOpen, FolderPlus, Cloud, Focus, RotateCcw, Settings2, Settings, Blocks, Network, SlidersHorizontal, X } from 'lucide-react';
@@ -46,7 +47,7 @@ interface TitleBarProps {
   onResetLayout: () => void;
 }
 
-function IconButton({ label, active, onClick, children }: { label: string; active?: boolean; onClick: () => void; children: React.ReactNode }) {
+function IconButton({ label, text, active, onClick, children }: { label: string; text?: string; active?: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -55,11 +56,11 @@ function IconButton({ label, active, onClick, children }: { label: string; activ
           aria-label={label}
           aria-pressed={active}
           className={cn(
-            'titlebar-no-drag interactive grid h-7 w-7 place-items-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)]',
+            'titlebar-no-drag interactive flex h-7 items-center justify-center gap-1 rounded-md px-1.5 text-xs text-[var(--ink-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)]',
             active && 'bg-[var(--surface-hover)] text-[var(--ink)]',
           )}
         >
-          {children}
+          {children}{text && <span>{text}</span>}
         </button>
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
@@ -140,6 +141,7 @@ export function WorkspaceDropdown(props: Pick<TitleBarProps, 'repository' | 'rec
 }
 
 export default function TitleBar(props: TitleBarProps) {
+  const { plugins, isEnabled, workspace, ready } = usePlugins();
   // Scope native overlay safe areas and macOS typography to the host.
   useEffect(() => {
     document.body.classList.add(`platform-${platform}`);
@@ -190,9 +192,9 @@ export default function TitleBar(props: TitleBarProps) {
       )}
     >
       <div className="flex min-w-0 flex-1 items-center gap-0.5">
-        <IconButton label="Workspaces" onClick={props.onManageWorkspaces}><FolderGit2 className="h-4 w-4" /></IconButton>
-        <IconButton label="Plugins & integrations" onClick={props.onOpenPlugins}><Blocks className="h-4 w-4" /></IconButton>
-        <IconButton label="Settings" onClick={props.onOpenSettings}><Settings className="h-4 w-4" /></IconButton>
+        <IconButton text="Workspaces" label="Workspaces" onClick={props.onManageWorkspaces}><FolderGit2 className="h-4 w-4" /></IconButton>
+        {workspace && ready && plugins.some((plugin) => isEnabled(plugin.id)) && <IconButton text="Plugins" label="Plugins & integrations" onClick={props.onOpenPlugins}><Blocks className="h-4 w-4" /></IconButton>}
+        <IconButton text="Settings" label="Settings" onClick={props.onOpenSettings}><Settings className="h-4 w-4" /></IconButton>
       </div>
 
       <button aria-label="Search & commands" onClick={props.onOpenCommandPalette}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CalloutIcon } from '../editor/mdx-components';
 import { TooltipProvider } from '../../components/ui/tooltip';
-import type { RecentWorkspace } from '../../electron.d';
+import type { RecentWorkspace, RepositoryInfo } from '../../electron.d';
 import { DEFAULT_BINDINGS, resolveBindings, type Bindings } from '../editor/keybindings';
 import { applyTheme, DEFAULT_APPEARANCE, normalizeAppearance, type Appearance } from '../../lib/theme';
 import { builtinPlugins } from '../../plugins/builtin';
@@ -17,6 +17,7 @@ export default function SettingsApp() {
   const [appearanceReady, setAppearanceReady] = useState(false);
   const [bindings, setBindings] = useState<Bindings>(DEFAULT_BINDINGS);
   const [properties, setProperties] = useState<PropertiesSettings>(defaultProperties);
+  const [workspace, setWorkspace] = useState<RepositoryInfo | null>(null);
   const [recents, setRecents] = useState<RecentWorkspace[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const remoteAppearance = useRef<string | null>(null);
@@ -47,7 +48,7 @@ export default function SettingsApp() {
   }), []);
   const reloadRepoState = useCallback(async () => {
     if (!window.electronAPI) return;
-    await window.electronAPI.repository.getCurrent();
+    setWorkspace(await window.electronAPI.windowControls.openerWorkspace());
     setRecents(await window.electronAPI.repository.listRecent());
   }, []);
   useEffect(() => {
@@ -68,7 +69,7 @@ export default function SettingsApp() {
 
   return <PluginProvider catalog={builtinPlugins} bridge={bridge} workspace={null}>
     <TooltipProvider delayDuration={300}>
-      <SettingsWindow appearance={appearance} onAppearanceChange={(next) => { const normalized = normalizeAppearance(next); applyTheme(normalized); setAppearance(normalized); }}
+      <SettingsWindow workspace={workspace} appearance={appearance} onAppearanceChange={(next) => { const normalized = normalizeAppearance(next); applyTheme(normalized); setAppearance(normalized); }}
         bindings={bindings} onBindingsChange={(next) => {
           setBindings(next);
           void window.electronAPI?.settings.set('keybindings', next).then((result) => {

@@ -398,6 +398,8 @@ body.platform-darwin .status-bar {
 .mdx-card .mdx-card,
 .mdx-card .mdx-stat { border: 0; background: transparent; border-radius: 0; }
 
+.mdx-row > * { flex: 1 1 0; min-width: 0; }
+
 /* <Columns>. The gap is an element (the drag handle in Live), 24px wide. */
 .mdx-columns { container-type: inline-size; }
 .mdx-column-gap { flex: 0 0 24px; }
@@ -476,9 +478,10 @@ body.platform-darwin .status-bar {
 .live-edit-action { display: inline-flex; align-items: center; gap: 0.25rem; border-radius: 4px; padding: 0.25rem 0.5rem; font: inherit; cursor: pointer; }
 .live-edit-action:hover { background: var(--surface-hover); }
 .live-edit-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.live-edit-button { position: absolute; top: 0.25rem; right: 0.25rem; z-index: 1; font-size: 0.75rem; line-height: 1.25rem; font-style: normal; font-weight: 400; opacity: 0; pointer-events: none; }
-.live-block:hover > .live-edit-button,
-.live-block:focus-within > .live-edit-button { opacity: 1; pointer-events: auto; }
+.live-block-toolbar { height: 28px; display: flex; justify-content: flex-end; }
+.live-edit-button { font-size: 0.75rem; line-height: 1.25rem; font-style: normal; font-weight: 400; opacity: 0; pointer-events: none; }
+.live-block-wrap:hover > .live-block-toolbar > .live-edit-button,
+.live-block-wrap:focus-within > .live-block-toolbar > .live-edit-button { opacity: 1; pointer-events: auto; }
 .live-block-editor:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
 .live-block-editor .cm-editor { height: auto; }
 .live-block-editor .cm-scroller { height: auto !important; }
@@ -765,7 +768,7 @@ html[data-theme='light'] .neuron-logo {
 [data-note-source] .cm-content { position: relative; padding-top: 28px; }
 [data-note-source] .note-path { top: 4px; left: 4px; }
 [data-full-width] .reading-column { max-width: none; }
-[data-full-width] .preview-prose > :is(p, ul, ol, div:has(> :is(.callout, hr, .mdx-divider)), div:has(> .min-w-0 > :is(hr, .mdx-divider))) { max-width: 960px; }
+[data-full-width] .preview-prose > :is(p, ul, ol) { max-width: 960px; }
 [data-full-width] .preview-prose > hr { margin-left: 0; margin-right: 0; }
 [data-background] { background-attachment: fixed; }
 [data-background] > .reading-column { background: var(--canvas); border: 1px solid var(--divider); padding: 1.5rem; }

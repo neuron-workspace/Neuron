@@ -125,7 +125,7 @@ test.describe('outside changes', () => {
   async function unsavedEdit(page: import('@playwright/test').Page, workspace: string) {
     const file = join(workspace, 'note.md');
     await openNote(page, 'note.md');
-    await page.getByLabel('View mode').first().selectOption('live');
+    await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('live').charAt(0).toUpperCase() + ('live').slice(1), exact: true }).click();
     const line = page.locator('p[data-live-line]').filter({ hasText: 'First version.' });
     await expect(line).toBeVisible();
     const unblock = blockSaves(workspace, file);

@@ -46,7 +46,6 @@ interface MDXPreviewProps {
   onLineClick?: (lineIndex: number) => void;
   showProperties?: boolean;
   tagSuggestions?: string[];
-  onTagClick?: (tag: string) => void;
   notes?: string[];
   /** The workspace's link index, aliases included. Built from `notes` when not given. */
   wikiIndex?: WikiIndex;
@@ -117,7 +116,7 @@ function parseTableDivider(row: string): TableAlignment[] | null {
 // 2. MDX RENDERER ENGINE WITH ERROR LEDGER
 // ==========================================
 
-export default function MDXPreview({ mdxContent, colorScheme = 'dark', onLineClick, showProperties = true, tagSuggestions = [], onTagClick, notes = NO_NOTES, wikiIndex, notePath, onWikiLinkClick, onToggleTask, defaultPropertiesCollapsed = false, editable = false, onChangeSource, onRequestRawMode, removeEmptyFrontmatter = true, revealLines = true }: MDXPreviewProps) {
+export default function MDXPreview({ mdxContent, colorScheme = 'dark', onLineClick, showProperties = true, tagSuggestions = [], notes = NO_NOTES, wikiIndex, notePath, onWikiLinkClick, onToggleTask, defaultPropertiesCollapsed = false, editable = false, onChangeSource, onRequestRawMode, removeEmptyFrontmatter = true, revealLines = true }: MDXPreviewProps) {
   const [blankLine, setBlankLine] = useState<number | null>(null);
   const [active, setActive] = useState<BlockDraft | null>(null);
   const [inserting, setInserting] = useState<{ range: SourceRange; anchor: DOMRect } | null>(null);
@@ -902,7 +901,7 @@ export default function MDXPreview({ mdxContent, colorScheme = 'dark', onLineCli
       </div>}
       {showProperties && fm.hasFrontmatter && (!fm.valid || fm.properties.some((p) => !hiddenProperty(p.key))) && (
         <div className="preview-prose mx-auto mb-2">
-          <DocumentProperties doc={mdxContent} notePath={notePath} tagSuggestions={tagSuggestions} onTagClick={onTagClick} defaultCollapsed={defaultPropertiesCollapsed}
+          <DocumentProperties doc={mdxContent} notePath={notePath} tagSuggestions={tagSuggestions} defaultCollapsed={defaultPropertiesCollapsed}
             onChangeDoc={editable ? (next) => changeSource(applyFrontmatter(sourceRef.current, next)) : undefined}
             onViewRaw={editable ? onRequestRawMode : undefined} removeEmpty={removeEmptyFrontmatter} hideWhenEmpty={!editable} />
         </div>

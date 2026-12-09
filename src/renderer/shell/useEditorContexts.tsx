@@ -39,7 +39,6 @@ interface EditorContextsDeps {
   conflicts: Record<string, true>;
   keepMyVersion: (path: string) => Promise<void>;
   takeDiskVersion: (path: string) => Promise<void>;
-  setSelectedTag: Setter<string | null>;
   atHome: boolean;
   setEditor: Setter<GroupsState>;
   handleSelectNote: (note: string, options?: { keep?: boolean; group?: number }) => void;
@@ -61,7 +60,7 @@ export function useEditorContexts(deps: EditorContextsDeps) {
   const { repository, notes, notesData, wikiIndex, tags, entries, noteSet, textFiles, explorerFiles, explorerOther, explorerFolders } = deps;
   const { explorerFolder, navigateExplorer, explorerRecents, clearExplorerRecents, revealFile, colorScheme, wide, propsSettings } = deps;
   const { editorModes, setEditorModes, surfaceSourceMode, setSurfaceSourceMode, docs, saveStates, writeDoc, conflicts, keepMyVersion, takeDiskVersion } = deps;
-  const { setSelectedTag, atHome, setEditor, handleSelectNote, openToSide, closeTab, goHome, focusEditorGroup, splitEditor, moveEditorTab } = deps;
+  const { atHome, setEditor, handleSelectNote, openToSide, closeTab, goHome, focusEditorGroup, splitEditor, moveEditorTab } = deps;
   const { createNote, createSectionFolder, openWebsite, setFileAction, moveInto } = deps;
 
   // Which surface a file opens in: by extension, or, for a file outside the
@@ -89,7 +88,7 @@ export function useEditorContexts(deps: EditorContextsDeps) {
     surfaceSource: surfaceSourceMode, onSurfaceSource: (path, source) => setSurfaceSourceMode((prev) => ({ ...prev, [path]: source })),
     docs, saveStates, onChange: writeDoc,
     conflicts, onKeepMine: keepMyVersion, onUseDisk: (path) => { void takeDiskVersion(path); },
-    surfaceFor, fileSize: (path) => entries?.info[path]?.size, onTagClick: setSelectedTag,
+    surfaceFor, fileSize: (path) => entries?.info[path]?.size,
     home: (
       // What used to be a blank "Choose a note to begin" panel. Nothing selected
       // means the explorer at the workspace root; the tabs, if any, are untouched.

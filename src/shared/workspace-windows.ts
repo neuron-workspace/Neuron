@@ -7,14 +7,14 @@
 export type WindowKind = 'workspace' | 'settings';
 
 /** The sections of the Settings window. */
-export const SETTINGS_SECTIONS = ['workspaces', 'sync', 'appearance', 'keyboard', 'editor', 'connectors', 'about'] as const;
+export const SETTINGS_SECTIONS = ['general', 'plugins', 'workspaces', 'sync', 'appearance', 'keyboard', 'editor', 'connectors', 'about'] as const;
 export type SettingsSection = typeof SETTINGS_SECTIONS[number];
 
 /**
  * Old section ids, still accepted from older callers. Plugins became
  * Connectors; a workspace's own settings moved into its window.
  */
-export const SETTINGS_ALIASES: Record<string, SettingsSection> = { plugins: 'connectors', workspace: 'appearance' };
+export const SETTINGS_ALIASES: Record<string, SettingsSection> = { workspace: 'general' };
 
 /** Shared by main, which gets this id over IPC, and the renderer, which reads it from its URL. */
 export function isSettingsSection(id: unknown): id is SettingsSection {

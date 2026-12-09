@@ -42,7 +42,7 @@ test('a note opens to the side, edits there reach the file, and the split surviv
   await expect(group(page, 0).getByLabel('Note path')).toContainText('Website refresh.mdx');
 
   // Editing in the first group writes its own file, not the other group's.
-  await group(page, 0).getByLabel('View mode').selectOption('live');
+  await group(page, 0).getByLabel('View mode').click(); await page.getByRole('menuitemcheckbox', { name: ('live').charAt(0).toUpperCase() + ('live').slice(1), exact: true }).click();
   await group(page, 0).locator('article.preview-prose h1').first().click();
   await page.keyboard.press(end);
   await page.keyboard.insertText(' v2');
@@ -70,7 +70,7 @@ test('the same note in two groups stays in step, and a tab splits right from its
   await expect(groups(page)).toHaveCount(2);
   await expect(group(page, 1).getByLabel('Note path')).toContainText('Website refresh.mdx');
 
-  await group(page, 0).getByLabel('View mode').selectOption('live');
+  await group(page, 0).getByLabel('View mode').click(); await page.getByRole('menuitemcheckbox', { name: ('live').charAt(0).toUpperCase() + ('live').slice(1), exact: true }).click();
   await group(page, 0).locator('article.preview-prose h1').first().click();
   await page.keyboard.press(end);
   await page.keyboard.insertText(' shared');
@@ -121,7 +121,7 @@ test.describe('split, line clicks and tasks', () => {
   test('Split shows source and preview side by side, and a Source/Preview switch when the window is narrow', async ({ app, page }) => {
     await setWindowWidth(app, page, 1320);
     await openNote(page, 'notes/split.md');
-    await mode(page).selectOption('split');
+    await mode(page).click(); await page.getByRole('menuitemcheckbox', { name: ('split').charAt(0).toUpperCase() + ('split').slice(1), exact: true }).click();
     const editor = group(page, 0).locator('.cm-content');
     await expect(editor).toBeVisible();
     await expect(group(page, 0).locator('article.preview-prose')).toBeVisible();
@@ -144,7 +144,7 @@ test.describe('split, line clicks and tasks', () => {
   test('clicking a block in Split\'s preview puts the source cursor on its line', async ({ app, page }) => {
     await setWindowWidth(app, page, 1320);
     await openNote(page, 'notes/split.md');
-    await mode(page).selectOption('split');
+    await mode(page).click(); await page.getByRole('menuitemcheckbox', { name: ('split').charAt(0).toUpperCase() + ('split').slice(1), exact: true }).click();
     const active = group(page, 0).locator('.cm-lineNumbers .cm-activeLineGutter');
     await group(page, 0).locator('article.preview-prose p').filter({ hasText: 'Third paragraph here.' }).click();
     await expect(active).toHaveText('5');
@@ -157,7 +157,7 @@ test.describe('split, line clicks and tasks', () => {
     const file = join(workspace, 'notes', 'tasks.md');
     const lines = () => readFileSync(file, 'utf8').split('\n');
     await openNote(page, 'notes/tasks.md');
-    await expect(mode(page)).toHaveValue('reading');
+    await expect(mode(page)).toHaveText('Reading');
     const box = (text: string) => group(page, 0).locator('li').filter({ hasText: text }).locator('input.task-checkbox');
 
     // Reading: the third task.
@@ -166,7 +166,7 @@ test.describe('split, line clicks and tasks', () => {
     expect(lines()).toEqual([...TASKS.split('\n').slice(0, 6), '- [x] Ship it', '']);
 
     // Live: untick the second, whose text holds an empty box of its own; tick the first, whose text holds a ticked one.
-    await mode(page).selectOption('live');
+    await mode(page).click(); await page.getByRole('menuitemcheckbox', { name: ('live').charAt(0).toUpperCase() + ('live').slice(1), exact: true }).click();
     await expect(group(page, 0).locator('[data-live-preview]')).toBeVisible();
     await box('Review').uncheck();
     await expect.poll(() => lines()[5]).toBe('- [ ] Review [ ] the notes');

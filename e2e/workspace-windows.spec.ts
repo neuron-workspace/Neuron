@@ -83,37 +83,45 @@ test('Settings opens in its own window, and a theme change there reaches the wor
 /** The settings key a workspace's plugins are kept under, normalised as the app does. */
 const pluginsKey = (dir: string) => `plugins:${process.platform === 'win32' || process.platform === 'darwin' ? dir.toLowerCase() : dir}`;
 
-test('Plugins opens Workspace settings in this window, and the notes and graph stay', async ({ app, page }) => {
+test('Plugins opens the shared Settings window at workspace plugins', async ({ app, page }) => {
+  const settings = await openSettings(app, page, 'plugins', () => page.getByRole('button', { name: 'Plugins & integrations', exact: true }).click());
+  await expect(settings.getByRole('heading', { name: 'Plugins & integrations' })).toBeVisible();
+  await expect(settings.getByText('Workspace settings', { exact: true })).toBeVisible();
+  await expect(settings.getByText('Global settings', { exact: true })).toBeVisible();
   await expect(page.locator('.note-row').first()).toBeVisible();
-  await page.getByRole('button', { name: 'Plugins & integrations', exact: true }).click();
-  const dialog = page.locator('[data-workspace-settings="plugins"]');
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole('heading', { name: 'Plugins' })).toBeVisible();
-  // No Settings window: plugins are this workspace's business.
-  expect(app.windows()).toHaveLength(1);
-  // The dialog's Close button, not Escape: Escape does not reach it under xvfb on the Linux runner.
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(dialog).toHaveCount(0);
-  await expect(page.locator('.note-row').first()).toBeVisible();
-
-  await page.getByRole('button', { name: 'Graph', exact: true }).click();
-  await expect(page.getByRole('complementary', { name: 'Workspace graph' })).toBeVisible();
 });
 
-test('a plugin switched on and off in Workspace settings adds and removes its panel', async ({ page, workspace }) => {
+test('title bar shows Plugins only while a workspace plugin is enabled', async ({ app, page }) => {
+  await expect(page.getByRole('button', { name: 'Workspaces', exact: true })).toHaveText('Workspaces');
+  await expect(page.getByRole('button', { name: 'Settings', exact: true })).toHaveText('Settings');
+  const plugins = page.getByRole('button', { name: 'Plugins & integrations', exact: true });
+  const section = await openWorkspaceSettings(app, page, 'plugins');
+  const switches = section.getByRole('switch');
+  for (let i = 0; i < await switches.count(); i++) {
+    if (await switches.nth(i).isChecked()) await switches.nth(i).uncheck();
+  }
+  await expect(plugins).toHaveCount(0);
+  const settings = await openSettings(app, page, 'appearance', () => page.getByRole('button', { name: 'Settings', exact: true }).click());
+  await settings.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Plugins & integrations' }).click();
+  await expect(section).toBeVisible();
+  await switches.first().check();
+  await expect(plugins).toHaveText('Plugins');
+});
+
+test('a plugin switched on and off in Workspace settings adds and removes its panel', async ({ app, page, workspace }) => {
   await page.getByRole('button', { name: 'Show panel', exact: true }).click();
   const daily = page.locator('[data-dock-group^="right:"]').getByRole('button', { name: 'Daily', exact: true });
   await expect(page.locator('[data-dock-group^="right:"]').getByRole('button', { name: 'Graph', exact: true })).toBeVisible();
   await expect(daily).toHaveCount(0);
 
-  const dialog = await openWorkspaceSettings(page, 'plugins');
+  const dialog = await openWorkspaceSettings(app, page, 'plugins');
   await dialog.getByPlaceholder('Search plugins').fill('Daily Notes');
   const toggle = dialog.getByRole('switch', { name: 'Enable Daily Notes' });
   await toggle.check();
   await expect.poll(() => getSetting(page, pluginsKey(workspace)).then((s: any) => s?.enabled?.['daily-calendar'])).toBe(true);
   await page.keyboard.press('Escape');
   await expect(daily).toBeVisible();
-  const again = await openWorkspaceSettings(page, 'plugins');
+  const again = await openWorkspaceSettings(app, page, 'plugins');
   await again.getByPlaceholder('Search plugins').fill('Daily Notes');
   await again.getByRole('switch', { name: 'Enable Daily Notes' }).uncheck();
   await page.keyboard.press('Escape');
@@ -182,11 +190,13 @@ test('Settings shows Connectors and no plugin switches; a saved key is never sho
   await claude.getByRole('button', { name: 'Cancel' }).click();
 
   // Global: the workspace window sees it as set up too, without a reload.
-  const dialog = await openWorkspaceSettings(page, 'plugins');
+  const dialog = await openWorkspaceSettings(app, page, 'plugins');
   await expect(dialog.locator('[data-plugin-row="ai-claude"] [data-connector-line="anthropic"]')).toContainText('Uses Claude');
 
+  await settings.getByRole('button', { name: 'Connectors', exact: true }).click();
   await claude.getByRole('button', { name: 'Disconnect Claude' }).click();
   await expect(claude).toContainText('Not set up');
+  await openWorkspaceSettings(app, page, 'plugins');
   await expect(dialog.locator('[data-plugin-row="ai-claude"]')).toContainText('Set up Claude in Settings');
   // Disconnect clears it from the file, not just from the page.
   expect(JSON.parse(onDisk()).__secrets.anthropic).not.toHaveProperty('apiKey');
@@ -199,10 +209,9 @@ test('a plugin switched on in one workspace is off in another', async ({ app, pa
   // Daily Notes is off by default; switch it on in the first workspace only.
   await setPluginEnabled(app, page, 'Daily Notes', true);
   await expect.poll(() => getSetting(page, pluginsKey(workspace)).then((s: any) => s?.enabled?.['daily-calendar'])).toBe(true);
-  const dialog = await openWorkspaceSettings(second, 'plugins');
+  const dialog = await openWorkspaceSettings(app, second, 'plugins');
   await dialog.getByPlaceholder('Search plugins').fill('Daily Notes');
   await expect(dialog.getByRole('switch', { name: 'Enable Daily Notes' })).not.toBeChecked();
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   expect(await getSetting(second, pluginsKey(other)).then((s: any) => s?.enabled?.['daily-calendar'])).not.toBe(true);
   // And its panel is not offered there.
   await second.getByRole('button', { name: 'Show panel', exact: true }).click();
@@ -211,11 +220,11 @@ test('a plugin switched on in one workspace is off in another', async ({ app, pa
 });
 
 test('a plugin whose connector is not set up offers to set it up, in Settings at Connectors', async ({ app, page }) => {
-  const dialog = await openWorkspaceSettings(page, 'plugins');
+  const dialog = await openWorkspaceSettings(app, page, 'plugins');
   const row = dialog.locator('[data-plugin-row="ai-openai"]');
   await expect(row).toContainText('Set up OpenAI in Settings');
-  const [settings] = await Promise.all([app.waitForEvent('window'), row.getByRole('button', { name: 'Set up', exact: true }).click()]);
-  await settings.waitForLoadState('domcontentloaded');
+  const settings = dialog.page();
+  await row.getByRole('button', { name: 'Set up', exact: true }).click();
   await expect(settings.locator('[data-settings-section="connectors"]')).toBeVisible();
 });
 
@@ -232,7 +241,7 @@ test('Settings sections switch, and asking again brings the same window forward 
   const settings = await openSettings(app, page, 'appearance');
   const sections = settings.getByRole('navigation', { name: 'Settings sections' });
   const title = settings.getByRole('heading', { level: 1 });
-  await expect(sections.getByRole('button').first()).toHaveText('Workspaces');
+  await expect(sections.getByRole('button').first()).toHaveText('General');
   for (const [row, heading] of [['Keyboard', 'Keyboard'], ['Editor', 'Editor'], ['Connectors', 'Connectors'], ['Workspaces', 'Workspaces'], ['About', 'About'], ['Appearance', 'Appearance']]) {
     await sections.getByRole('button', { name: row, exact: true }).click();
     await expect(title).toHaveText(heading);
@@ -245,16 +254,16 @@ test('Settings sections switch, and asking again brings the same window forward 
   await expect(title).toHaveText('Workspaces');
   expect(app.windows()).toHaveLength(2);
   // The old ids still open something sensible.
-  await openSettings(app, page, 'connectors', () => api(page, 'api.windowControls.openPage("plugins")'));
-  await expect(title).toHaveText('Connectors');
-  await openSettings(app, page, 'appearance', () => api(page, 'api.windowControls.openPage("workspace")'));
-  await expect(title).toHaveText('Appearance');
+  await openSettings(app, page, 'plugins', () => api(page, 'api.windowControls.openPage("plugins")'));
+  await expect(title).toHaveText('Plugins & integrations');
+  await openSettings(app, page, 'general', () => api(page, 'api.windowControls.openPage("workspace")'));
+  await expect(title).toHaveText('General');
   expect(app.windows()).toHaveLength(2);
 });
 
 test('Workspace settings… in the switcher opens General, and a rename there reaches the switcher', async ({ app, page, workspace }) => {
   await expect(page.locator('.note-row').first()).toBeVisible();
-  const dialog = await openWorkspaceSettings(page, 'general');
+  const dialog = await openWorkspaceSettings(app, page, 'general');
   await expect(dialog.getByRole('heading', { name: 'General' })).toBeVisible();
   await expect(dialog.getByLabel('Folder')).toHaveText(workspace);
 
@@ -262,7 +271,7 @@ test('Workspace settings… in the switcher opens General, and a rename there re
   await expect(name).toHaveValue('workspace');
   await name.fill('Field notes');
   await dialog.getByRole('button', { name: 'Save name' }).click();
-  await expect(dialog.getByRole('navigation', { name: 'Workspace settings sections' })).toContainText('Field notes');
+  await expect(name).toHaveValue('Field notes');
   // The dialog is modal, so the switcher behind it is reachable once it closes.
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Workspace menu' })).toContainText('Field notes');
@@ -270,7 +279,7 @@ test('Workspace settings… in the switcher opens General, and a rename there re
   // The Settings window no longer has a section for one workspace.
   const settings = await openSettings(app, page, 'appearance');
   await expect(settings.getByRole('group', { name: 'This workspace' })).toHaveCount(0);
-  await expect(settings.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'General' })).toHaveCount(0);
+  await expect(settings.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'General' })).toBeVisible();
 });
 
 test('Settings opened from a window with no workspace still opens, with no opener', async ({ app, page }) => {

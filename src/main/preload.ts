@@ -196,6 +196,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     close: (sessionId: string) => ipcRenderer.invoke('htmx-views:close', sessionId),
     resetApproval: (relativePath: string) => ipcRenderer.invoke('htmx-views:reset-approval', relativePath),
     listTrusted: () => ipcRenderer.invoke('htmx-views:list-trusted'),
+    onTrustChanged: (callback: (relativePath: string) => void) => {
+      const listener = (_event: unknown, relativePath: string) => callback(relativePath);
+      ipcRenderer.on('htmx-views:trust-changed', listener);
+      return () => ipcRenderer.removeListener('htmx-views:trust-changed', listener);
+    },
   },
   cookies: {
     importChrome: (domain: string) => ipcRenderer.invoke('cookies:import-chrome', domain),

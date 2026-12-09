@@ -273,6 +273,7 @@ export interface ElectronAPI {
     /** Stop trusting a view: forgets it and stops a running session. */
     resetApproval: (relativePath: string) => Promise<{ success: boolean }>;
     listTrusted: () => Promise<{ success: boolean; views: TrustedHtmlView[] }>;
+    onTrustChanged: (callback: (relativePath: string) => void) => () => void;
   };
   journal: {
     list: (relativePath?: string) => Promise<JournalEntry[]>;

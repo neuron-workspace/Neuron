@@ -59,7 +59,6 @@ export interface GroupContext {
   /** The surface a file opens in, and whether a by-kind surface applies (image, media, text), which has no source view. */
   surfaceFor: (path: string) => { Surface?: Surface; byKind: boolean };
   fileSize: (path: string) => number | undefined;
-  onTagClick: (tag: string) => void;
   /** What a group shows with no file: the workspace explorer. */
   home: ReactNode;
   /** Open a file: in group `group`, or the focused one. */
@@ -203,12 +202,12 @@ function GroupBody({ ctx, path }: { ctx: GroupContext; path: string }) {
   const preview = <MDXPreview onToggleTask={toggleTask} mdxContent={content} colorScheme={colorScheme} onLineClick={lineClick} notes={notes} wikiIndex={ctx.wikiIndex} notePath={path} onWikiLinkClick={open} revealLines={false} />;
 
   if (mode === 'live') {
-    return <MDXPreview key={path} editable mdxContent={content} onChangeSource={change} onToggleTask={toggleTask} colorScheme={colorScheme} tagSuggestions={tags} onTagClick={ctx.onTagClick} notes={notes} wikiIndex={ctx.wikiIndex} notePath={path} onWikiLinkClick={open} onRequestRawMode={() => setMode('split')} removeEmptyFrontmatter={properties.removeEmpty} defaultPropertiesCollapsed={properties.collapsedByDefault} />;
+    return <MDXPreview key={path} editable mdxContent={content} onChangeSource={change} onToggleTask={toggleTask} colorScheme={colorScheme} tagSuggestions={tags} notes={notes} wikiIndex={ctx.wikiIndex} notePath={path} onWikiLinkClick={open} onRequestRawMode={() => setMode('split')} removeEmptyFrontmatter={properties.removeEmpty} defaultPropertiesCollapsed={properties.collapsedByDefault} />;
   }
   if (mode === 'reading') {
     return (
       <div className="h-full" onDoubleClick={() => setMode('live')}>
-        <MDXPreview onToggleTask={toggleTask} mdxContent={content} colorScheme={colorScheme} onLineClick={lineClick} tagSuggestions={tags} onTagClick={ctx.onTagClick} notes={notes} wikiIndex={ctx.wikiIndex} notePath={path} onWikiLinkClick={open} showProperties={properties.showInReading} defaultPropertiesCollapsed={properties.collapsedByDefault} />
+        <MDXPreview onToggleTask={toggleTask} mdxContent={content} colorScheme={colorScheme} onLineClick={lineClick} tagSuggestions={tags} notes={notes} wikiIndex={ctx.wikiIndex} notePath={path} onWikiLinkClick={open} showProperties={properties.showInReading} defaultPropertiesCollapsed={properties.collapsedByDefault} />
       </div>
     );
   }

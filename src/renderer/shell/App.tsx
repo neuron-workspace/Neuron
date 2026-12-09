@@ -10,11 +10,9 @@ import { isCsvPath } from '../features/database/csv-table';
 import { requestReveal } from '../features/search/reveal';
 import { canSplit } from '../features/editor/tabs';
 import FileActionDialog, { type FileAction } from './FileActionDialog';
-import { noteTags } from '../lib/note-tags';
 import CommandPalette from '../features/search/CommandPalette';
 import ChromeImportDialog from './ChromeImportDialog';
 import EditorGroups, { EditorGroupHeader, ShellSplitZones } from '../features/editor/EditorGroup';
-import WorkspaceSettingsDialog, { type WorkspaceSettingsSection } from '../features/workspace/WorkspaceSettingsDialog';
 import type { SettingsSection } from '../../shared/workspace-windows';
 import ComponentGallery from '../features/settings/ComponentGallery';
 import { TooltipProvider } from '../components/ui/tooltip';
@@ -35,7 +33,7 @@ import { registerTerminalOpener } from '../features/terminal/terminal-bus';
 import { type SidebarMode } from './ActivityRail';
 import { useWorkbenchLayout } from './useWorkbenchLayout';
 import { PRESETS } from '../lib/theme';
-import { isSearchableText, isUrl, NO_FILES, SHELL_CONFIG, type EditorMode, type View } from './app-shared';
+import { isSearchableText, isUrl, SHELL_CONFIG, type EditorMode, type View } from './app-shared';
 import { NoticeCallout, ShellNotices, TerminalShortcut, WorkspacePanelsApplier } from './AppParts';
 import { useAppSettings } from './useAppSettings';
 import { useSavedLayouts } from './useSavedLayouts';
@@ -51,7 +49,6 @@ import { useKeybindings } from './useKeybindings';
 export default function App() {
   const [view, setView] = useState<View>('notes');
   const [editorModes, setEditorModes] = useState<Record<string, EditorMode>>({});
-  const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // A notice that reports what Neuron did rather than what went wrong.
   const [info, setInfo] = useState<string | null>(null);
@@ -68,9 +65,7 @@ export default function App() {
   const openSettings = useCallback((section: SettingsSection) => {
     void window.electronAPI?.windowControls?.openPage(section);
   }, []);
-  // Plugins are switched on per workspace, so they are set in this window.
-  const [workspaceSettings, setWorkspaceSettings] = useState<WorkspaceSettingsSection | null>(null);
-  const openPlugins = useCallback(() => setWorkspaceSettings('plugins'), []);
+  const openPlugins = useCallback(() => openSettings('plugins'), [openSettings]);
 
   const sidebarOpen = layout.sidebar;
   const rightPanelOpen = layout.rightPanel;
@@ -144,18 +139,11 @@ export default function App() {
     repository, notes, notesData, wikiIndex, tags, entries, noteSet, textFiles, explorerFiles, explorerOther, explorerFolders,
     explorerFolder, navigateExplorer, explorerRecents, clearExplorerRecents, revealFile, colorScheme, wide, propsSettings,
     editorModes, setEditorModes, surfaceSourceMode, setSurfaceSourceMode, docs, saveStates, writeDoc, conflicts, keepMyVersion, takeDiskVersion,
-    setSelectedTag, atHome, setEditor, handleSelectNote, openToSide, closeTab, goHome, focusEditorGroup, splitEditor, moveEditorTab,
+    atHome, setEditor, handleSelectNote, openToSide, closeTab, goHome, focusEditorGroup, splitEditor, moveEditorTab,
     createNote, createSectionFolder, openWebsite, setFileAction, moveInto,
   });
 
   // --- Derived --------------------------------------------------------------
-  const filteredNotes = useMemo(
-    () => (selectedTag
-      ? notesData.filter(note => noteTags(note.content).includes(selectedTag)).map(note => note.path)
-      : notes),
-    [selectedTag, notesData, notes],
-  );
-
   // CSV tables are found by name in the sidebar search; their contents are not read for it.
   const searchableFiles = useMemo(
     () => [...notesData, ...notes.filter(isCsvPath).map((path) => ({ path, content: '' }))],
@@ -229,7 +217,6 @@ export default function App() {
             onChangeNote={handleContentChange}
             colorScheme={colorScheme}
             tagSuggestions={tags}
-            onTagClick={setSelectedTag}
             removeEmptyFrontmatter={propsSettings.removeEmpty}
             defaultPropertiesCollapsed={propsSettings.collapsedByDefault}
           />
@@ -262,7 +249,7 @@ export default function App() {
             onToggleGraph={showOrToggleGraph}
             onToggleBottomPanel={() => setBottomPanelOpen((v) => !v)}
             onManageWorkspaces={() => openSettings('workspaces')}
-            onOpenWorkspaceSettings={() => setWorkspaceSettings('general')}
+            onOpenWorkspaceSettings={() => openSettings('general')}
             onOpenCommandPalette={() => setPaletteOpen(true)}
             onOpenSettings={() => openSettings('appearance')}
             onOpenPlugins={openPlugins}
@@ -285,13 +272,13 @@ export default function App() {
             <Workbench layout={layout} onLayoutChange={patchLayout} onOpenMarketplace={openPlugins}
               sidebar={
                 <Sidebar
-                  workspaceMenu={<WorkspaceDropdown repository={repository} recents={recents} onOpenRepo={openRepository} onCreateRepo={createRepository} onSwitchRepo={switchRepository} onReloadRecents={reloadRepoState} onOpenWorkspaceSettings={() => setWorkspaceSettings('general')} onManageWorkspaces={() => openSettings('workspaces')} />}
+                  workspaceMenu={<WorkspaceDropdown repository={repository} recents={recents} onOpenRepo={openRepository} onCreateRepo={createRepository} onSwitchRepo={switchRepository} onReloadRecents={reloadRepoState} onOpenWorkspaceSettings={() => openSettings('general')} onManageWorkspaces={() => openSettings('workspaces')} />}
                   collapsed={layout.sidebarCollapsed}
                   onToggleCollapsed={() => patchLayout({ sidebarCollapsed: !layout.sidebarCollapsed })}
                   onSelectMode={(mode) => { setSidebarMode(mode); setView('notes'); }}
                   sidebarSide={layout.sidebarSide}
                   onMoveSidebar={(side) => patchLayout({ sidebarSide: side })}
-                  notes={filteredNotes}
+                  notes={notes}
                   notesData={searchableFiles}
                   selectedNote={selectedNote}
                   onSelectNote={handleSelectNote}
@@ -304,17 +291,14 @@ export default function App() {
                   view={view}
                   mode={sidebarMode}
                   repositoryName={repository.name}
-                  folders={selectedTag ? createdFolders : treeFolders}
-                  otherFiles={selectedTag ? NO_FILES : otherFiles}
-                  openFiles={selectedTag ? NO_FILES : openFiles}
-                  textFiles={selectedTag ? NO_FILES : searchTextFiles}
+                  folders={treeFolders}
+                  otherFiles={otherFiles}
+                  openFiles={openFiles}
+                  textFiles={searchTextFiles}
                   fileSize={fileSizeOf}
                   onOpenAt={openAt}
                   onReveal={revealFile}
                   revealedFolder={revealedFolder}
-                  tags={tags}
-                  onSelectTag={setSelectedTag}
-                  selectedTag={selectedTag}
                   onFileAction={setFileAction}
                   onMoveInto={moveInto}
                 />
@@ -393,16 +377,6 @@ export default function App() {
           onFocusNextGroup={focusNextGroup}
           bindings={bindings}
         />
-        {repository && (
-          <WorkspaceSettingsDialog
-            section={workspaceSettings}
-            onSectionChange={setWorkspaceSettings}
-            workspace={repository}
-            layout={layout}
-            onOpenDock={(dock) => patchLayout({ [`${dock}Panel`]: true })}
-            onRenamed={() => void reloadRepoState()}
-          />
-        )}
       </TooltipProvider>
       </ExplorerProvider>
     </PluginProvider>

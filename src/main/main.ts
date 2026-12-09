@@ -21,9 +21,9 @@ import { isWatchLimitError, watchWorkspace } from './workspace-watcher';
 // IPC handlers live in ./ipc, one module per channel group; this file boots the
 // app, makes windows and points them at workspaces.
 import {
-  appWindows, repoOf, focusWindow, diagnostics, readSettings, writeSettings, isInstallWorkspace, usableRepo, savedRepo, repoInfo, type AppWindow,
+  appWindows, entryOf, repoOf, focusWindow, diagnostics, readSettings, writeSettings, isInstallWorkspace, usableRepo, savedRepo, repoInfo, type AppWindow,
 } from './ipc/context';
-import { registerWindowIpc, clearSettingsOpener } from './ipc/window';
+import { registerWindowIpc, clearSettingsOpener, openSettingsOpener } from './ipc/window';
 import { registerSettingsIpc, migrateConnectorSecrets } from './ipc/settings';
 import { registerTerminalIpc, disposeWindowPtys, killAllPtys } from './ipc/terminal';
 import { registerAiIpc } from './ipc/ai';
@@ -383,15 +383,11 @@ app.on('second-instance', (_event, commandLine) => {
 });
 
 initHtmxViews({
-  getRepoRoot: repoOf,
-  getSetting: (key) => {
-    const settings = readSettings();
-    return key in settings ? settings[key] : null;
-  },
-  setSetting: (key, value) => {
-    const settings = readSettings();
-    settings[key] = value;
-    writeSettings(settings);
+  getRepoRoot: repoOf, getSettingsRepoRoot: (event) => repoOf(event) ?? (entryOf(event)?.kind === 'settings' ? openSettingsOpener() : null),
+  getSetting: (key) => { const settings = readSettings(); return key in settings ? settings[key] : null; },
+  setSetting: (key, value) => { const settings = readSettings(); settings[key] = value; writeSettings(settings); },
+  onApprovalReset: (root, rel, senderId) => {
+    for (const [id, entry] of appWindows) if (id !== senderId && entry.kind === 'workspace' && entry.repo === root && !entry.window.isDestroyed()) entry.window.webContents.send('htmx-views:trust-changed', rel);
   },
 });
 

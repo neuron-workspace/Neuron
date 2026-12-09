@@ -17,7 +17,7 @@ const end = process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End';
 
 test('Reading, Live and Split show the note, and an edit in Split\'s source reaches the file', async ({ page, workspace }) => {
   await openNote(page, 'alpha.md');
-  await expect(mode(page)).toHaveValue('reading');
+  await expect(mode(page)).toHaveText('Reading');
   const header = group(page, 0).locator('header');
   await expect(header.getByLabel('View mode')).toBeVisible();
   await expect(header.getByLabel('Full width')).toBeVisible();
@@ -27,10 +27,10 @@ test('Reading, Live and Split show the note, and an edit in Split\'s source reac
   await expect(breadcrumb).toHaveCSS('pointer-events', 'none');
   await expect(group(page, 0).locator('article.preview-prose h1')).toHaveText('alpha');
 
-  await mode(page).selectOption('live');
+  await mode(page).click(); await page.getByRole('menuitemcheckbox', { name: ('live').charAt(0).toUpperCase() + ('live').slice(1), exact: true }).click();
   await expect(group(page, 0).locator('[data-live-preview]')).toBeVisible();
 
-  await mode(page).selectOption('split');
+  await mode(page).click(); await page.getByRole('menuitemcheckbox', { name: ('split').charAt(0).toUpperCase() + ('split').slice(1), exact: true }).click();
   const source = group(page, 0).locator('.cm-content');
   await expect(source).toBeVisible();
   await source.click();
@@ -46,7 +46,7 @@ test('Split right from a tab\'s menu shows the note in two groups that stay in s
   await expect(page.locator('[data-editor-group]')).toHaveCount(2);
   await expect(group(page, 1).getByLabel('Note path')).toContainText('beta.md');
 
-  await mode(page).selectOption('live');
+  await mode(page).click(); await page.getByRole('menuitemcheckbox', { name: ('live').charAt(0).toUpperCase() + ('live').slice(1), exact: true }).click();
   await group(page, 0).locator('p[data-live-line]').filter({ hasText: 'A paragraph' }).click();
   await page.keyboard.press(end);
   await page.keyboard.insertText(' Shared.');

@@ -238,38 +238,17 @@ export async function openSettings(app: ElectronApplication, page: Page, section
 }
 
 /**
- * Open this workspace window's Workspace settings dialog and return it.
- * Plugins opens through the palette, which is there whatever the sidebar
- * shows; General through the workspace switcher.
+ * Open the workspace section in the shared Settings window and return it.
  */
-export async function openWorkspaceSettings(page: Page, section: 'plugins' | 'general' = 'plugins') {
-  if (section === 'plugins') {
-    await page.getByRole('button', { name: /Search & commands/ }).click();
-    const palette = page.locator('[role="dialog"]');
-    await palette.locator('input').first().fill('Plugins');
-    await palette.getByRole('option', { name: /Plugins & integrations/ }).click();
-  } else {
-    await page.getByRole('button', { name: 'Workspace menu' }).click();
-    await page.getByRole('menuitem', { name: 'Workspace settings…' }).click();
-  }
-  const dialog = page.locator('[data-workspace-settings]');
-  await expect(dialog).toHaveAttribute('data-workspace-settings', section);
-  return dialog;
+export async function openWorkspaceSettings(app: ElectronApplication, page: Page, section: 'plugins' | 'general' = 'plugins') {
+  const settings = await openSettings(app, page, section);
+  return settings.locator(`[data-settings-section="${section}"]`);
 }
 
-/**
- * Switch a built-in plugin on or off for this window's workspace, in its
- * Workspace settings dialog, then close the dialog. `app` is unused now that
- * this happens in the workspace window; it stays so callers need not change.
- */
-export async function setPluginEnabled(_app: ElectronApplication, page: Page, name: string, on = true) {
-  const dialog = await openWorkspaceSettings(page, 'plugins');
-  await dialog.getByPlaceholder('Search plugins').fill(name);
-  const toggle = dialog.getByRole('switch', { name: `Enable ${name}` });
-  await expect(toggle).toBeVisible();
-  await toggle.setChecked(on);
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(dialog).toHaveCount(0);
+export async function setPluginEnabled(app: ElectronApplication, page: Page, name: string, on = true) {
+  const section = await openWorkspaceSettings(app, page, 'plugins');
+  await section.getByPlaceholder('Search plugins').fill(name);
+  await section.getByRole('switch', { name: `Enable ${name}` }).setChecked(on);
 }
 
 /**

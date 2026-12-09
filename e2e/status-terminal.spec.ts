@@ -71,7 +71,7 @@ test.describe('the status bar save state', () => {
   test('goes Saving… then Saved, and says Save failed when the write fails', async ({ page, workspace }) => {
     const file = join(workspace, 'note.md');
     await openNote(page, 'note.md');
-    await page.getByLabel('View mode').first().selectOption('live');
+    await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('live').charAt(0).toUpperCase() + ('live').slice(1), exact: true }).click();
     const status = page.locator('footer.status-bar');
     await expect(status).toContainText('Saved locally');
 

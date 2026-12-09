@@ -43,7 +43,6 @@ export interface SurfaceProps {
   /** Editor color scheme for the internal shell editor panel. */
   colorScheme?: 'light' | 'dark';
   tagSuggestions?: string[];
-  onTagClick?: (tag: string) => void;
   removeEmptyFrontmatter?: boolean;
   defaultPropertiesCollapsed?: boolean;
   /** Size on disk in bytes, from the workspace listing, when known. */

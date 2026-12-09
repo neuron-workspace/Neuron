@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { FolderGit2, FolderSync, Info, Keyboard, Palette, PencilLine, Plug, Settings } from 'lucide-react';
+import { Blocks, SlidersHorizontal, FolderGit2, FolderSync, Info, Keyboard, Palette, PencilLine, Plug, Settings } from 'lucide-react';
 import type { RecentWorkspace } from '../../electron.d';
 import { settingsSectionOf, type SettingsSection } from '../../../shared/workspace-windows';
 import type { Appearance } from '../../lib/theme';
@@ -9,8 +9,15 @@ import { AboutSettings, AppearanceSettings, EditorSettings, KeyboardSettings, ty
 import ConnectorsPage from './ConnectorsPage';
 import RepositoriesPage from '../workspace/RepositoriesPage';
 import SyncPage from './SyncPage';
+import PluginsPage from './PluginsPage';
+import { WorkspacePluginSettings } from '../../plugins/host';
+import { WorkspaceGeneral } from '../workspace/WorkspaceSettingsDialog';
+import { DEFAULT_LAYOUT } from '../../lib/layout';
+import type { RepositoryInfo } from '../../electron.d';
 
 const APP_SECTIONS: { id: SettingsSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: 'general', label: 'General', icon: SlidersHorizontal },
+  { id: 'plugins', label: 'Plugins & integrations', icon: Blocks },
   { id: 'workspaces', label: 'Workspaces', icon: FolderGit2 },
   { id: 'sync', label: 'Sync', icon: FolderSync },
   { id: 'appearance', label: 'Appearance', icon: Palette },
@@ -21,6 +28,8 @@ const APP_SECTIONS: { id: SettingsSection; label: string; icon: React.ComponentT
 ];
 
 const HEADINGS: Record<SettingsSection, { title: string; description?: string }> = {
+  general: { title: 'General', description: 'These apply to this workspace only.' },
+  plugins: { title: 'Plugins & integrations', description: 'Plugins are enabled for this workspace.' },
   appearance: { title: 'Appearance', description: 'Presets update the whole workspace immediately.' },
   keyboard: { title: 'Keyboard' },
   editor: { title: 'Editor' },
@@ -47,6 +56,7 @@ export function SectionRow({ label, icon: Icon, selected, onSelect }: { label: s
 }
 
 interface SettingsWindowProps {
+  workspace: RepositoryInfo | null;
   appearance: Appearance;
   onAppearanceChange: (appearance: Appearance) => void;
   bindings: Bindings;
@@ -93,6 +103,8 @@ export default function SettingsWindow(props: SettingsWindowProps) {
   const HeadingIcon = APP_SECTIONS.find((row) => row.id === section)!.icon;
   let content: React.ReactNode;
   switch (section) {
+    case 'general': content = props.workspace ? <WorkspaceGeneral workspace={props.workspace} onRenamed={reload} /> : <p>Open a workspace to manage its settings.</p>; break;
+    case 'plugins': content = props.workspace ? <WorkspacePluginSettings workspace={props.workspace.path}><PluginsPage layout={DEFAULT_LAYOUT} /></WorkspacePluginSettings> : <p>Open a workspace to manage its plugins.</p>; break;
     case 'appearance': content = <AppearanceSettings appearance={props.appearance} onAppearanceChange={props.onAppearanceChange} />; break;
     case 'keyboard': content = <KeyboardSettings bindings={props.bindings} onBindingsChange={props.onBindingsChange} />; break;
     case 'editor': content = <EditorSettings properties={props.properties} onPropertiesChange={props.onPropertiesChange} />; break;
@@ -109,9 +121,13 @@ export default function SettingsWindow(props: SettingsWindowProps) {
       </header>
       <div className="flex min-h-0 flex-1 gap-2 px-2 pb-2">
         <nav aria-label="Settings sections" className="flex w-[200px] shrink-0 flex-col gap-0.5 overflow-y-auto p-1">
-          <p className="px-2 pb-1 text-xs text-[var(--ink-muted)]">Neuron</p>
-          {sections.map((row) => (
-            <SectionRow key={row.id} label={row.label} icon={row.icon} selected={section === row.id} onSelect={() => setSection(row.id)} />
+          {['Workspace settings', 'Global settings'].map((group, index) => (
+            <div key={group} className={index ? 'mt-4' : ''}>
+              <p className="px-2 pb-1 text-xs text-[var(--ink-muted)]">{group}</p>
+              {sections.filter((row) => index === 0 ? ['general', 'plugins', 'connectors'].includes(row.id) : !['general', 'plugins', 'connectors'].includes(row.id)).map((row) => (
+                <SectionRow key={row.id} label={row.label} icon={row.icon} selected={section === row.id} onSelect={() => setSection(row.id)} />
+              ))}
+            </div>
           ))}
         </nav>
         <main className="shell-card relative flex min-w-0 flex-1 flex-col" data-settings-section={section}>

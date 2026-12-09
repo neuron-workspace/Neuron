@@ -126,9 +126,12 @@ export function HtmxViewSurface({ path, colorScheme }: SurfaceProps) {
   }, [path, open]);
 
   // Trust taken back from Workspace settings: main already stopped the session.
-  useEffect(() => onViewTrustChanged((changed) => {
-    if (changed === path && !declinedRef.current) void open();
-  }), [path, open]);
+  useEffect(() => {
+    const reopen = (changed: string) => { if (changed === path && !declinedRef.current) void open(); };
+    const offDom = onViewTrustChanged(reopen);
+    const offIpc = window.electronAPI.htmxViews.onTrustChanged?.(reopen);
+    return () => { offDom(); offIpc?.(); };
+  }, [path, open]);
 
   useEffect(() => {
     const wv = webviewRef.current;

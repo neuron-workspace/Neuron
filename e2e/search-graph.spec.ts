@@ -45,7 +45,7 @@ test.describe('search', () => {
   test('finds a note by name and by its text, shows the line, and opens with the cursor on it', async ({ page }) => {
     // Split, so there is a source editor for the cursor to be in.
     await openNote(page, 'alpha.md');
-    await page.getByLabel('View mode').first().selectOption('split');
+    await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('split').charAt(0).toUpperCase() + ('split').slice(1), exact: true }).click();
     await openSearch(page);
 
     await query(page, 'alpha');

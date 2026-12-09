@@ -55,9 +55,9 @@ test('note path sits on the canvas and scrolls with each note view', async ({ pa
   };
   const preview = group(page, 0).locator('.reading-column');
   await check(preview.getByLabel('Note path'), group(page, 0).locator('[data-background]'), preview.locator('article'));
-  await page.getByLabel('View mode').first().selectOption('live');
+  await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('live').charAt(0).toUpperCase() + ('live').slice(1), exact: true }).click();
   await check(preview.getByLabel('Note path'), group(page, 0).locator('[data-background]'), preview.locator('article'));
-  await page.getByLabel('View mode').first().selectOption('split');
+  await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('split').charAt(0).toUpperCase() + ('split').slice(1), exact: true }).click();
   const source = group(page, 0).locator('[data-note-source]');
   await check(source.getByLabel('Note path'), source.locator('.cm-scroller'), source.locator('.cm-line').first());
   await check(preview.getByLabel('Note path'), group(page, 0).locator('[data-background]'), preview.locator('article'));
@@ -131,7 +131,7 @@ test('typing in a note open in two groups shows in both and saves once', async (
   await splitFromMenu(page, 0, 'alpha', 'Split right');
   await expect(groups(page)).toHaveCount(2);
 
-  await group(page, 0).getByLabel('View mode').selectOption('live');
+  await group(page, 0).getByLabel('View mode').click(); await page.getByRole('menuitemcheckbox', { name: ('live').charAt(0).toUpperCase() + ('live').slice(1), exact: true }).click();
   await expect(group(page, 0).locator('[data-live-preview]')).toBeVisible();
   await group(page, 0).locator('p[data-live-line]').filter({ hasText: 'A paragraph' }).click();
   await page.keyboard.press('End');
@@ -253,16 +253,16 @@ test('the view mode belongs to the file: switching it in one group switches it i
   await expect(groups(page)).toHaveCount(2);
   const mode = (index: number) => group(page, index).getByLabel('View mode');
 
-  await expect(mode(0)).toHaveValue('reading');
-  await mode(0).selectOption('live');
-  await expect(mode(0)).toHaveValue('live');
-  await expect(mode(1)).toHaveValue('live');
+  await expect(mode(0)).toHaveText('Reading');
+  await mode(0).click(); await page.getByRole('menuitemcheckbox', { name: ('live').charAt(0).toUpperCase() + ('live').slice(1), exact: true }).click();
+  await expect(mode(0)).toHaveText('Live');
+  await expect(mode(1)).toHaveText('Live');
   await expect(group(page, 1).locator('[data-live-preview]')).toBeVisible();
 
   // Another file keeps its own mode.
   await tab(page, 0, 'beta').click();
-  await expect(mode(0)).toHaveValue('reading');
-  await expect(mode(1)).toHaveValue('live');
+  await expect(mode(0)).toHaveText('Reading');
+  await expect(mode(1)).toHaveText('Live');
 });
 
 test('the old side pane setting becomes a second group, once', async ({ page }) => {

@@ -72,7 +72,7 @@ interface BoxProps {
 /** Horizontal flex. `<Row gap="md" align="center">` */
 export function Row({ children, gap, align, justify, pad, wrap }: BoxProps) {
   return (
-    <div className={['flex min-w-0 max-w-full', wrap === 'false' ? 'flex-nowrap' : 'flex-wrap',
+    <div className={['mdx-row flex min-w-0 max-w-full', wrap === 'false' ? 'flex-nowrap' : 'flex-wrap',
       pick(GAP, gap, 'md'), pick(ALIGN, align, 'stretch'), pick(JUSTIFY, justify, 'start'),
       pick(PAD, pad, 'none')].join(' ')}>
       {children}

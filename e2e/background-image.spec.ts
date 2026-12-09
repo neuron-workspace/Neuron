@@ -21,7 +21,7 @@ test('image backgrounds preserve theme colors and stay hidden in properties', as
   await expect(column).toHaveCSS('border-top-style', 'solid');
   expect(parseFloat(await column.evaluate((el) => getComputedStyle(el).borderTopWidth))).toBeCloseTo(1, 0);
   expect(await column.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
-  await page.getByLabel('View mode').first().selectOption('live');
+  await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('live').charAt(0).toUpperCase() + ('live').slice(1), exact: true }).click();
   const props = page.getByRole('region', { name: 'Document properties', exact: true });
   await expect(props.getByText('background', { exact: true })).toHaveCount(0);
   await props.getByRole('button', { name: 'Status', exact: true }).filter({ hasText: 'Draft' }).click();
@@ -37,6 +37,6 @@ test('layout-only frontmatter leaves no empty properties wrapper', async ({ page
   await openNote(page, 'layout-only.mdx');
   const wrapper = page.locator('.preview-prose.mx-auto.mb-2');
   await expect(wrapper).toHaveCount(0);
-  await page.getByLabel('View mode').first().selectOption('live');
+  await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('live').charAt(0).toUpperCase() + ('live').slice(1), exact: true }).click();
   await expect(wrapper).toHaveCount(0);
 });

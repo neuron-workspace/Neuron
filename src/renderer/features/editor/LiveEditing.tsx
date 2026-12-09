@@ -57,16 +57,13 @@ export function LiveBlock({ children, range, editing, name = 'block', trailing }
     </div>
   );
 
-  // Add chrome to the existing block element: no wrapper changes its margins.
-  return <>{cloneElement(children, {
+  return <div className="live-block-wrap"><div className="live-block-toolbar">
+    <button ref={button} type="button" className="live-edit-button live-edit-action" aria-label={'Edit ' + name}
+      onClick={(event) => { event.stopPropagation(); editing.open(range); }}><Pencil className="h-3 w-3" aria-hidden />Edit</button>
+  </div>{cloneElement(children, {
     className: [children.props.className, 'live-block'].filter(Boolean).join(' '),
-    'data-source-start': range.startLine,
-    'data-source-end': range.endLine,
-  }, children.props.children,
-  <button key="edit" ref={button} type="button" className="live-edit-button live-edit-action" aria-label={'Edit ' + name}
-    onClick={(event) => { event.stopPropagation(); editing.open(range); }}>
-    <Pencil className="h-3 w-3" aria-hidden />Edit
-  </button>)}{trailing}</>;
+    'data-source-start': range.startLine, 'data-source-end': range.endLine,
+  })}{trailing}</div>;
 }
 
 /**

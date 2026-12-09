@@ -51,8 +51,8 @@ for (const junk of ['', 'Plugins', 'settings', 'repositories', ' plugins', 'plug
 // Old ids still work: Plugins became Connectors, and the workspace's own
 // settings moved into its window, so that one lands on Appearance.
 for (const id of SETTINGS_SECTIONS) assert.equal(settingsSectionOf(id), id);
-assert.equal(settingsSectionOf('plugins'), 'connectors');
-assert.equal(settingsSectionOf('workspace'), 'appearance');
-assert.equal(isSettingsSection('plugins'), false, 'an alias is not itself a section');
+assert.equal(settingsSectionOf('plugins'), 'plugins');
+assert.equal(settingsSectionOf('workspace'), 'general');
+assert.equal(isSettingsSection('workspace'), false, 'an alias is not itself a section');
 
 console.log('workspace windows: all checks passed');

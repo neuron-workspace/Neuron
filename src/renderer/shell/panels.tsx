@@ -1,3 +1,5 @@
+import { ChevronDown } from 'lucide-react';
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem } from '../components/ui/dropdown-menu';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactCodeMirrorRef } from '@uiw/react-codemirror';
 import { cursorToLine, useReveal } from '../features/search/reveal';
@@ -75,10 +77,17 @@ export type EditMode = 'reading' | 'live' | 'split';
 export const EDITOR_MODE_SLOT = 'editor-mode-slot';
 
 export function ViewModeSelect({ value, onChange }: { value: EditMode; onChange: (mode: EditMode) => void }) {
-  return <select aria-label="View mode" value={value} onChange={(event) => onChange(event.target.value as EditMode)}
-    className="interactive h-6 rounded-md bg-transparent px-1 text-xs text-[var(--ink-secondary)] hover:bg-[var(--surface-hover)]">
-    <option value="reading">Reading</option><option value="live">Live</option><option value="split">Split</option>
-  </select>;
+  const picked = useRef(false);
+  return <DropdownMenu>
+    <DropdownMenuTrigger asChild><button aria-label="View mode" className="interactive flex h-6 items-center gap-1 rounded-md px-1 text-xs text-[var(--ink-secondary)] hover:bg-[var(--surface-hover)]">
+      {value[0].toUpperCase() + value.slice(1)} <ChevronDown className="h-3 w-3" />
+    </button></DropdownMenuTrigger>
+    <DropdownMenuContent align="end" className="min-w-[8.5rem] data-[state=closed]:!animate-none"
+      onCloseAutoFocus={(event) => { if (picked.current) { picked.current = false; event.preventDefault(); } }}>
+      {(['reading', 'live', 'split'] as const).map((mode) =>
+        <DropdownMenuCheckboxItem key={mode} checked={value === mode} onSelect={() => { picked.current = true; onChange(mode); }}>{mode[0].toUpperCase() + mode.slice(1)}</DropdownMenuCheckboxItem>)}
+    </DropdownMenuContent>
+  </DropdownMenu>;
 }
 
 // The main slot in a neuron.config shell. Three views like the standalone editor:
@@ -176,7 +185,7 @@ function EditorPanel({ surface }: PanelContext) {
         )}
         {mode === 'live' && <MDXPreview key={selectedNote} editable mdxContent={noteContent} onChangeSource={onChangeNote} colorScheme={scheme} wikiIndex={wikiIndex} notePath={selectedNote} onWikiLinkClick={openNote}
           onToggleTask={(line, checked) => { const next = toggleTaskLine(noteContent, line, checked); if (next !== null) onChangeNote(next); }}
-          onRequestRawMode={() => setMode('split')} tagSuggestions={surface.tagSuggestions} onTagClick={surface.onTagClick}
+          onRequestRawMode={() => setMode('split')} tagSuggestions={surface.tagSuggestions}
           removeEmptyFrontmatter={surface.removeEmptyFrontmatter} defaultPropertiesCollapsed={surface.defaultPropertiesCollapsed} />}
         {mode === 'split' && (
           <div className="flex h-full divide-x divide-[var(--divider)]">

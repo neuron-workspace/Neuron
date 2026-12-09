@@ -74,7 +74,7 @@ test('badges, numeric columns, cell spans and flashcard toggling preserve their 
   await expect(page.locator('.col-span-2')).toHaveCSS('grid-column-end', 'span 2');
   await expect(page.locator('.col-span-2').locator('..')).toHaveCSS('display', 'contents');
   for (const mode of ['Reading', 'Live']) {
-    await page.getByLabel('View mode').first().selectOption(mode.toLowerCase());
+    await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: (mode.toLowerCase()).charAt(0).toUpperCase() + (mode.toLowerCase()).slice(1), exact: true }).click();
     await expect(page.getByText('A hidden answer.', { exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Show answer', exact: true }).click();
     await expect(page.getByText('A hidden answer.', { exact: true })).toBeVisible();
@@ -129,7 +129,7 @@ test('nested prose preserves source paragraph gaps and an even callout backgroun
     await page.reload();
     await openNote(page, 'nested-rhythm.mdx');
     for (const mode of ['Reading', 'Live']) {
-      await page.getByLabel('View mode').first().selectOption(mode.toLowerCase());
+      await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: (mode.toLowerCase()).charAt(0).toUpperCase() + (mode.toLowerCase()).slice(1), exact: true }).click();
       await page.getByRole('button', { name: 'Show answer', exact: true }).click();
       const topGap = await page.locator('.preview-prose > [data-gap] + p').first().evaluate((p) => getComputedStyle(p).marginTop);
       for (const container of ['.callout-body', '.mdx-card', '.mdx-flashcard-answer']) {
@@ -146,6 +146,32 @@ test('nested prose preserves source paragraph gaps and an even callout backgroun
       await expect(first).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
       await page.getByRole('button', { name: 'Hide answer', exact: true }).click();
     }
+  }
+});
+
+test('side-by-side columns share space unless widths are specified', async ({ page, workspace, app }) => {
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1600, 1000));
+  const { writeFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  writeFileSync(join(workspace, 'column-widths.mdx'), [
+    '---', 'fullWidth: true', '---',
+    '<Row>', '<Card title="Short">', 'One', '</Card>', '<Card title="Longer title">', 'Two', '</Card>', '</Row>', '',
+    '<Columns>', '<Column>', 'Short', '</Column>', '<Column>', 'A much longer column of text', '</Column>', '</Columns>', '',
+    '<Columns>', '<Column width="30%">', 'Narrow', '</Column>', '<Column width="70%">', 'Wide', '</Column>', '</Columns>',
+  ].join('\n'));
+  await page.getByRole('button', { name: 'Refresh explorer' }).click();
+  await openNote(page, 'column-widths.mdx');
+  for (const mode of ['Reading', 'Live']) {
+    await page.getByLabel('View mode').first().click();
+    await page.getByRole('menuitemcheckbox', { name: mode, exact: true }).click();
+    const rowItems = page.locator('.mdx-row > *');
+    expect(Math.abs((await rowItems.nth(0).boundingBox())!.width - (await rowItems.nth(1).boundingBox())!.width)).toBeLessThan(2);
+    const rows = page.locator('.mdx-columns-row');
+    const equal = rows.nth(0).locator(':scope > [data-column]');
+    const specified = rows.nth(1).locator(':scope > [data-column]');
+    const width = async (items: typeof equal, index: number) => (await items.nth(index).boundingBox())!.width;
+    expect(Math.abs(await width(equal, 0) - await width(equal, 1))).toBeLessThan(2);
+    expect((await width(specified, 0)) / (await width(specified, 1))).toBeCloseTo(3 / 7, 1);
   }
 });
 
@@ -194,8 +220,10 @@ test('reading view keeps prose hierarchy, links and full-width measure consisten
   expect(parseFloat(await heading.evaluate(el => getComputedStyle(el).fontSize))).toBeGreaterThan(parseFloat(await paragraph.evaluate(el => getComputedStyle(el).fontSize)));
   const left = (selector: string) => article.locator(selector).first().evaluate(el => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft));
   expect(Math.abs(await left('h3') - await left(':scope > p'))).toBeLessThan(1);
-  for (const target of [paragraph, callout.locator('xpath=..'), article.locator(':scope > div:not(:has(.callout))').first()]) {
-    await expect(target).toHaveCSS('max-width', '960px');
+  await expect(paragraph).toHaveCSS('max-width', '960px');
+  const articleWidth = (await article.boundingBox())!.width;
+  for (const target of [callout, article.locator('hr').first(), article.locator('.mdx-divider')]) {
+    expect((await target.boundingBox())!.width).toBeGreaterThan(articleWidth - 2);
   }
   const link = paragraph.getByRole('button', { name: /Open note/ });
   await expect(link).toHaveCSS('text-decoration-line', 'underline');

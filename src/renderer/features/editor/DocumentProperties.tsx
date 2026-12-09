@@ -19,7 +19,6 @@ export interface DocumentPropertiesProps {
   onChangeDoc?: (next: string) => void; // omit for read-only (preview / reading)
   onViewRaw?: () => void;                // escape hatch to raw/source editing
   tagSuggestions?: string[];
-  onTagClick?: (tag: string) => void;
   removeEmpty?: boolean;                 // setting: strip block when empty
   defaultCollapsed?: boolean;            // collapse state is editor UI state, not saved to the file
   hideWhenEmpty?: boolean;               // setting: no panel when no frontmatter
@@ -38,7 +37,7 @@ export const hiddenProperty = (key: string) => FULL_WIDTH_KEY.test(key) || key =
 const SUGGESTED = ['tags', 'aliases', 'status', 'due', 'priority', 'created', 'updated', 'completed'];
 
 export default function DocumentProperties(props: DocumentPropertiesProps) {
-  const { doc, onChangeDoc, onViewRaw, tagSuggestions = [], onTagClick, removeEmpty = true, defaultCollapsed = false } = props;
+  const { doc, onChangeDoc, onViewRaw, tagSuggestions = [], removeEmpty = true, defaultCollapsed = false } = props;
   const parsed = useMemo(() => parseFrontmatter(doc), [doc]);
   const readOnly = !onChangeDoc;
   const [adding, setAdding] = useState(false);
@@ -151,7 +150,7 @@ export default function DocumentProperties(props: DocumentPropertiesProps) {
               isFirst={i === 0}
               isLast={i === count - 1}
               tagSuggestions={tagSuggestions}
-              onTagClick={onTagClick}
+
               onValue={(v) => setValue(p.key, v)}
               onRename={(nk) => renameKey(p.key, nk)}
               onDelete={() => deleteKey(p.key)}
@@ -192,7 +191,6 @@ interface RowProps {
   isFirst: boolean;
   isLast: boolean;
   tagSuggestions: string[];
-  onTagClick?: (tag: string) => void;
   onValue: (v: unknown) => void;
   onRename: (newKey: string) => void;
   onDelete: () => void;
@@ -236,7 +234,7 @@ function PropertyRow(p: RowProps) {
       </div>
 
       <div role="cell" className="min-w-0 flex-1">
-        <PropertyValueEditor property={property} readOnly={readOnly} inputId={inputId} tagSuggestions={p.tagSuggestions} onTagClick={p.onTagClick} onValue={p.onValue} onViewRaw={p.onViewRaw} />
+        <PropertyValueEditor property={property} readOnly={readOnly} inputId={inputId} tagSuggestions={p.tagSuggestions} onValue={p.onValue} onViewRaw={p.onViewRaw} />
       </div>
 
       {!readOnly && (
@@ -266,7 +264,6 @@ interface ValueProps {
   readOnly: boolean;
   inputId: string;
   tagSuggestions: string[];
-  onTagClick?: (tag: string) => void;
   onValue: (v: unknown) => void;
   onViewRaw?: () => void;
 }
@@ -274,7 +271,7 @@ interface ValueProps {
 const INPUT_CLS = 'w-full min-w-0 rounded border border-transparent bg-transparent px-1 py-0.5 text-[13px] leading-5 text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:bg-[var(--canvas)] focus:outline-none';
 const VALUE_CLS = 'block w-full min-w-0 whitespace-pre-wrap break-words rounded px-1 py-0.5 text-left text-[13px] leading-5 text-[var(--ink)]';
 
-function PropertyValueEditor({ property, readOnly, inputId, tagSuggestions, onTagClick, onValue, onViewRaw }: ValueProps) {
+function PropertyValueEditor({ property, readOnly, inputId, tagSuggestions, onValue, onViewRaw }: ValueProps) {
   const { type, value } = property;
 
   if (type === 'unknown' || !property.editable) {
@@ -296,7 +293,7 @@ function PropertyValueEditor({ property, readOnly, inputId, tagSuggestions, onTa
   }
 
   if (type === 'tags' || type === 'aliases' || type === 'list') {
-    return <ChipEditor id={inputId} values={Array.isArray(value) ? (value as string[]) : []} readOnly={readOnly} suggestions={type === 'tags' ? tagSuggestions : []} onTagClick={type === 'tags' ? onTagClick : undefined} onChange={onValue} label={property.label} />;
+    return <ChipEditor id={inputId} values={Array.isArray(value) ? (value as string[]) : []} readOnly={readOnly} suggestions={type === 'tags' ? tagSuggestions : []} onChange={onValue} label={property.label} />;
   }
 
   if (type === 'number') {
@@ -404,7 +401,7 @@ function NumberEditor({ id, value, readOnly, onChange, label }: { id: string; va
   );
 }
 
-function ChipEditor({ id, values, readOnly, suggestions, onTagClick, onChange, label }: { id: string; values: string[]; readOnly: boolean; suggestions: string[]; onTagClick?: (t: string) => void; onChange: (v: string[]) => void; label: string }) {
+function ChipEditor({ id, values, readOnly, suggestions, onChange, label }: { id: string; values: string[]; readOnly: boolean; suggestions: string[]; onChange: (v: string[]) => void; label: string }) {
   const [draft, setDraft] = useState('');
   const listId = `${id}-suggest`;
   const add = (raw: string) => {
@@ -417,9 +414,7 @@ function ChipEditor({ id, values, readOnly, suggestions, onTagClick, onChange, l
     <div className="flex flex-wrap items-center gap-1.5">
       {values.map((v) => (
         <span key={v} className={`${CHIP_CLASS} inline-flex max-w-full items-center gap-1 bg-[color-mix(in_srgb,var(--ink-secondary)_18%,transparent)] text-[var(--ink-secondary)]`}>
-          {onTagClick ? (
-            <button type="button" className="interactive min-w-0 break-words hover:text-[var(--accent-strong)]" onClick={() => onTagClick(v)} title={`Search #${v}`}>{v}</button>
-          ) : <span className="min-w-0 break-words">{v}</span>}
+          <span className="min-w-0 break-words">{v}</span>
           {!readOnly && (
             <button type="button" aria-label={`Remove ${v}`} className="interactive shrink-0 text-[var(--ink-muted)] hover:text-[var(--danger)]" onClick={() => onChange(values.filter((x) => x !== v))}>
               <X className="h-3 w-3" />

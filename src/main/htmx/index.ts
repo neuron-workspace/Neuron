@@ -15,8 +15,10 @@ import { isViewPath, manifestPathFor, legacyManifestPathFor, defaultViewName } f
 interface Deps {
   /** The workspace of the window that sent the request; views are served against that root only. */
   getRepoRoot: (event: import('electron').IpcMainInvokeEvent) => string | null;
+  getSettingsRepoRoot?: (event: import('electron').IpcMainInvokeEvent) => string | null;
   getSetting: (key: string) => unknown;
   setSetting: (key: string, value: unknown) => void;
+  onApprovalReset?: (root: string, relativePath: string, senderId: number) => void;
 }
 
 /**
@@ -250,7 +252,7 @@ export function initHtmxViews(deps: Deps): void {
 
   // Take trust back: the record goes and a running session stops at once.
   ipcMain.handle('htmx-views:reset-approval', (_event, relativePath: string) => {
-    const root = deps.getRepoRoot(_event);
+    const root = (deps.getSettingsRepoRoot ?? deps.getRepoRoot)(_event);
     if (!root) return { success: false };
     const resolved = resolveInWorkspace(root, relativePath);
     if (!resolved) return { success: false };
@@ -259,12 +261,13 @@ export function initHtmxViews(deps: Deps): void {
     if (approvals[key]) { delete approvals[key]; deps.setSetting(APPROVALS_KEY, approvals); }
     const session = sessions.findByPath(root, resolved.rel);
     if (session) sessions.revoke(session.id);
+    deps.onApprovalReset?.(root, resolved.rel, _event.sender?.id ?? -1);
     return { success: true };
   });
 
   /** The views trusted in this window's workspace, for Workspace settings. */
   ipcMain.handle('htmx-views:list-trusted', (_event) => {
-    const root = deps.getRepoRoot(_event);
+    const root = (deps.getSettingsRepoRoot ?? deps.getRepoRoot)(_event);
     if (!root) return { success: false, views: [] };
     const prefix = `${root}::`;
     const views = Object.entries(readApprovals())

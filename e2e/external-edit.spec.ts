@@ -13,7 +13,7 @@ for (const mode of ['Reading', 'Live']) {
     await expect(page.locator('.note-row').first()).toBeVisible();
     await page.getByRole('button', { name: 'Refresh explorer' }).click();
     await openNote(page, 'external.mdx');
-    await page.getByLabel('View mode').first().selectOption(mode.toLowerCase());
+    await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: (mode.toLowerCase()).charAt(0).toUpperCase() + (mode.toLowerCase()).slice(1), exact: true }).click();
     await expect(page.getByText('First version.')).toBeVisible();
 
     writeFileSync(file, '# External\n\nSecond version.\n');
@@ -28,7 +28,7 @@ test('an edit made after an outside change keeps the outside change', async ({ p
   await expect(page.locator('.note-row').first()).toBeVisible();
   await page.getByRole('button', { name: 'Refresh explorer' }).click();
   await openNote(page, 'external.mdx');
-  await page.getByLabel('View mode').first().selectOption('live');
+  await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('live').charAt(0).toUpperCase() + ('live').slice(1), exact: true }).click();
   writeFileSync(file, '# External\n\nFrom outside.\n');
   const line = page.locator('p[data-live-line]').filter({ hasText: 'From outside.' });
   await expect(line).toBeVisible({ timeout: 10_000 });

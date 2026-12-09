@@ -47,7 +47,7 @@ test('single clicks in the tree reuse one preview tab; a double click keeps it',
 test('editing in Live keeps the preview; switching modes does not', async ({ page, workspace }) => {
   await row(page, 'alpha').click();
   await expectTabs(page, ['alpha'], 'alpha');
-  await page.getByLabel('View mode').first().selectOption('live');
+  await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('live').charAt(0).toUpperCase() + ('live').slice(1), exact: true }).click();
   await expect(page.locator('[data-live-preview]')).toBeVisible();
   await expectTabs(page, ['alpha'], 'alpha');
 
@@ -105,7 +105,7 @@ test('opening from the palette is a look, like a single click: it replaces the p
   await expectTabs(page, ['alpha', 'gamma'], 'gamma');
   await expect(page.getByLabel('Note path')).toHaveText('gamma.md');
 
-  await page.getByLabel('View mode').first().selectOption('live');
+  await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('live').charAt(0).toUpperCase() + ('live').slice(1), exact: true }).click();
   await page.locator('p[data-live-line]').filter({ hasText: 'A paragraph' }).click();
   await page.keyboard.press('End');
   await page.keyboard.insertText(' Kept.');

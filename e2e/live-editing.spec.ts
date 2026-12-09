@@ -30,7 +30,7 @@ async function ready(page: Page) {
 }
 
 async function live(page: Page) {
-  await page.getByLabel('View mode').first().selectOption('live');
+  await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('live').charAt(0).toUpperCase() + ('live').slice(1), exact: true }).click();
   await expect(page.locator('[data-live-preview]')).toBeVisible();
 }
 async function blur(page: Page) {
@@ -75,7 +75,7 @@ test('Live keeps Reading typography and component DOM without a CodeMirror docum
   await expect(page.locator('.cm-editor')).toHaveCount(0);
   // Text written in the file is editable in place inside components too.
   await expect(prose.locator('.callout [contenteditable="true"]').first()).toBeVisible();
-  await page.getByLabel('View mode').first().selectOption('reading');
+  await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('reading').charAt(0).toUpperCase() + ('reading').slice(1), exact: true }).click();
   await prose.locator('h1').dblclick();
   await expect(page.locator('[data-live-preview]')).toBeVisible();
 });
@@ -121,9 +121,13 @@ test('bold text and an atomic wiki link survive editing the surrounding paragrap
 
 test('Callout Edit writes only its block, Done renders it, and Cancel discards its draft', async ({ page, workspace }) => {
   await live(page);
-  const block = page.locator('.live-block').filter({ has: page.locator('.callout') });
+  const block = page.locator('.live-block-wrap').filter({ has: page.locator('.callout') });
   await block.hover();
-  await block.getByRole('button', { name: 'Edit Callout', exact: true }).click();
+  const edit = block.getByRole('button', { name: 'Edit Callout', exact: true });
+  const buttonBox = await edit.boundingBox();
+  const contentBox = await block.locator('.callout').boundingBox();
+  expect(buttonBox!.y + buttonBox!.height).toBeLessThanOrEqual(contentBox!.y);
+  await edit.click();
   const changed = callout.replace('Callout **body**.', 'Changed **body**.\nAnother line.');
   await source(page, changed);
   await page.getByRole('button', { name: 'Done', exact: true }).click();
@@ -255,7 +259,7 @@ test('a task inside a component ticks its own line, in Live and in Reading', asy
   const task = page.locator('.callout input[type="checkbox"]');
   await task.click();
   await expect.poll(() => file(workspace)).toBe(components.replace('- [ ] inner task', '- [x] inner task'));
-  await page.getByLabel('View mode').first().selectOption('reading');
+  await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('reading').charAt(0).toUpperCase() + ('reading').slice(1), exact: true }).click();
   await page.locator('.callout input[type="checkbox"]').click();
   await expect.poll(() => file(workspace)).toBe(components);
 });
@@ -272,7 +276,7 @@ test('a table cell is edited in place, rewriting only its row', async ({ page, w
 
 test('a database view stays read-only: its data is not the note’s text', async ({ page, workspace }) => {
   await openComponents(page, workspace);
-  const view = page.locator('.live-block').filter({ has: page.getByRole('button', { name: 'Edit DbView', exact: true }) });
+  const view = page.locator('.live-block-wrap').filter({ has: page.getByRole('button', { name: 'Edit DbView', exact: true }) });
   await expect(view).toBeVisible();
   await expect(view.locator('[contenteditable="true"], [contenteditable="plaintext-only"]')).toHaveCount(0);
 });

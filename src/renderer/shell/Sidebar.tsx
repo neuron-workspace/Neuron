@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { GripVertical, ChevronDown, ChevronRight, ChevronsDownUp, FileCode2, FilePlus2, FolderClosed, FolderOpen, FolderPlus, Plus, RefreshCw, Search, Table2, Tag, Trash2, X } from 'lucide-react';
+import { GripVertical, ChevronDown, ChevronRight, ChevronsDownUp, FileCode2, FilePlus2, FolderClosed, FolderOpen, FolderPlus, Plus, RefreshCw, Search, Table2, Trash2, X } from 'lucide-react';
 import ActivityRail, { type SidebarMode } from './ActivityRail';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../components/ui/dropdown-menu';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '../components/ui/context-menu';
@@ -49,9 +49,6 @@ interface SidebarProps {
   onOpenAt?: (path: string, line: number) => void;
   onReveal: (path: string) => void;
   revealedFolder: string | null;
-  tags: string[];
-  onSelectTag: (tag: string | null) => void;
-  selectedTag: string | null;
   /** Rename (F2) or Move to… a file or folder. */
   onFileAction?: (action: FileAction) => void;
   /** A file or folder dropped onto a folder ('' for the root). */
@@ -159,7 +156,7 @@ export default function Sidebar(props: SidebarProps) {
       <GripVertical className="h-4 w-4" />
     </button>
   );
-  const { notes, notesData, selectedNote, onSelectNote, onDeleteNote, onRequestCreate, onRequestCreateFolder, onRefresh, view, mode, repositoryName, tags, onSelectTag, selectedTag } = props;
+  const { notes, notesData, selectedNote, onSelectNote, onDeleteNote, onRequestCreate, onRequestCreateFolder, onRefresh, view, mode, repositoryName } = props;
   const [search, setSearch] = useState('');
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   // Folders start collapsed by default — collapse them all when a workspace's
@@ -345,7 +342,7 @@ export default function Sidebar(props: SidebarProps) {
 
   return (
     <aside aria-label="Workspace sidebar" data-sidebar-collapsed={props.collapsed} className="nav-surface flex h-full w-full shrink-0 select-none flex-col">
-      <ActivityRail view={view} sidebarMode={mode} sidebarOpen tagCount={tags.length} collapsed={props.collapsed} onToggleCollapsed={props.onToggleCollapsed} onSelectMode={props.onSelectMode} dragHandle={dragHandle} workspaceMenu={props.workspaceMenu} sidebarSide={props.sidebarSide}>
+      <ActivityRail view={view} sidebarMode={mode} sidebarOpen collapsed={props.collapsed} onToggleCollapsed={props.onToggleCollapsed} onSelectMode={props.onSelectMode} dragHandle={dragHandle} workspaceMenu={props.workspaceMenu} sidebarSide={props.sidebarSide}>
       {mode === 'files' && (
         <section aria-label="Explorer" className="flex min-h-0 flex-1 flex-col">
           <div className="flex h-7 shrink-0 items-center justify-between px-2">
@@ -382,6 +379,7 @@ export default function Sidebar(props: SidebarProps) {
       {mode === 'search' && (
         <section aria-label="Search notes" className="flex min-h-0 flex-1 flex-col">
           <div className="p-3">
+            <button type="button" className="interactive mb-2 text-xs text-[var(--ink-secondary)]" onClick={() => props.onSelectMode('files')}>Back to files</button>
             <label className="relative block">
               <span className="sr-only">Search notes</span>
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ink-muted)]" />
@@ -434,23 +432,6 @@ export default function Sidebar(props: SidebarProps) {
         </section>
       )}
 
-      {mode === 'tags' && (
-        <section aria-label="Tag filters" className="flex min-h-0 flex-1 flex-col">
-          <div className="flex items-center justify-between px-3 py-2 text-xs text-[var(--ink-muted)]">
-            <span className="flex items-center gap-1.5 font-semibold text-[var(--ink)]"><Tag className="h-3.5 w-3.5 text-[var(--ink-muted)]" />Tags</span>
-            {selectedTag && <button className="interactive text-[var(--ink)] hover:text-[var(--ink)]" onClick={() => onSelectTag(null)}>Clear filter</button>}
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto p-3">
-            {tags.length === 0 ? (
-              <p className="px-1 py-6 text-center text-xs leading-5 text-[var(--ink-muted)]">No tags yet. Add #tags to your notes to filter by them.</p>
-            ) : (
-              <div className="flex flex-wrap gap-1.5">
-                {tags.map((tag) => <button key={tag} aria-pressed={selectedTag === tag} className="tag-button interactive px-2 font-sans text-[10px]" onClick={() => onSelectTag(selectedTag === tag ? null : tag)}>#{tag}</button>)}
-              </div>
-            )}
-          </div>
-        </section>
-      )}
       </ActivityRail>
     </aside>
   );
