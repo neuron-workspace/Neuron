@@ -11,6 +11,9 @@ import DbView from '../database/DbView';
 import { Row, Col, Grid, Cell, Card, Stat, Divider, Flashcard, Columns } from './mdx-layout';
 import { moveColumn, resolveWidths, splitColumns, writeColumnWidths } from '../database/columns';
 import { Chart, DataForm, DataStat } from './mdx-data';
+import { DataKanban } from './DataKanban';
+import { MdxGraph } from './MdxGraph';
+import type { NoteData } from '../graph/GraphCanvas';
 import InsertMenu, { firstDatabase, snippetFor, type InsertKind } from './InsertMenu';
 import DocumentProperties, { hiddenProperty } from './DocumentProperties';
 import { applyFrontmatter, isFullWidth, parseFrontmatter } from '../../../shared/frontmatter';
@@ -49,6 +52,8 @@ interface MDXPreviewProps {
   notes?: string[];
   /** The workspace's link index, aliases included. Built from `notes` when not given. */
   wikiIndex?: WikiIndex;
+  /** Full workspace note contents, passed to embedded `<Graph />` blocks. */
+  notesData?: NoteData[];
   /** The note shown, which links resolve from: a file in its own folder wins. */
   notePath?: string | null;
   onWikiLinkClick?: (note: string) => void;
@@ -116,7 +121,7 @@ function parseTableDivider(row: string): TableAlignment[] | null {
 // 2. MDX RENDERER ENGINE WITH ERROR LEDGER
 // ==========================================
 
-export default function MDXPreview({ mdxContent, colorScheme = 'dark', onLineClick, showProperties = true, tagSuggestions = [], notes = NO_NOTES, wikiIndex, notePath, onWikiLinkClick, onToggleTask, defaultPropertiesCollapsed = false, editable = false, onChangeSource, onRequestRawMode, removeEmptyFrontmatter = true, revealLines = true }: MDXPreviewProps) {
+export default function MDXPreview({ mdxContent, colorScheme = 'dark', onLineClick, showProperties = true, tagSuggestions = [], notes = NO_NOTES, wikiIndex, notesData, notePath, onWikiLinkClick, onToggleTask, defaultPropertiesCollapsed = false, editable = false, onChangeSource, onRequestRawMode, removeEmptyFrontmatter = true, revealLines = true }: MDXPreviewProps) {
   const [blankLine, setBlankLine] = useState<number | null>(null);
   const [active, setActive] = useState<BlockDraft | null>(null);
   const [inserting, setInserting] = useState<{ range: SourceRange; anchor: DOMRect } | null>(null);
@@ -199,7 +204,7 @@ export default function MDXPreview({ mdxContent, colorScheme = 'dark', onLineCli
     const at = inserting;
     setInserting(null);
     if (!at) return;
-    const data = ['stat', 'chart', 'form', 'dbview'].includes(kind) ? await firstDatabase().catch(() => null) : null;
+    const data = ['stat', 'chart', 'form', 'dbview', 'kanban'].includes(kind) ? await firstDatabase().catch(() => null) : null;
     const { lines, cursor } = snippetFor(kind, data);
     changeRange(at.range, lines);
     editing.open({ startLine: at.range.startLine, endLine: at.range.startLine + lines.length - 1 }, cursor);
@@ -538,6 +543,8 @@ export default function MDXPreview({ mdxContent, colorScheme = 'dark', onLineCli
         // With a source the number is counted from a table, not typed.
         Stat: (a) => (a.raw.source !== undefined ? <DataStat {...a.raw} label={a.label} /> : <Stat {...a} />),
         Chart: (a) => <Chart label={a.label ?? a.title} raw={a.raw} />,
+        Kanban: (a) => <DataKanban title={a.label ?? a.title} raw={a.raw} />,
+        Graph: (a) => <MdxGraph label={a.label ?? a.title} raw={a.raw} notesData={notesData} notePath={notePath} onSelectNote={onWikiLinkClick} />,
         Form: (a) => <DataForm title={a.title} raw={a.raw} />,
         Run: (a) => <Run {...a} />,
         Divider: (a) => <Divider {...a} />,
@@ -605,7 +612,7 @@ export default function MDXPreview({ mdxContent, colorScheme = 'dark', onLineCli
 
       const err = new Error(`Component "<${tagName} />" is not registered in Neuron.`) as MDXParseError;
       err.block = jsxStr;
-      err.remediation = `Register component "${tagName}" in src/renderer/features/editor/MDXPreview.tsx or use supported components: <Badge />, <Callout />, <Run />, <DbView />, <Columns />, <Stat />, <Chart />, and <Form />.`;
+      err.remediation = `Register component "${tagName}" in src/renderer/features/editor/MDXPreview.tsx or use supported components: <Badge />, <Callout />, <Run />, <DbView />, <Columns />, <Stat />, <Chart />, <Kanban />, <Graph />, and <Form />.`;
       throw err;
 
     } catch (caughtError: unknown) {

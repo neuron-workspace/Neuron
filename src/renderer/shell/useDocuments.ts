@@ -90,7 +90,7 @@ export function useDocuments({ editor, selectedNote, setEditor, setNotesData, se
       const adopt = (content: string) => {
         if (!onDisk.current.has(path)) onDisk.current.set(path, content);
         setDocs((current) => (path in current ? current : { ...current, [path]: content }));
-        setSaveStates((current) => ({ ...current, [path]: 'saved' }));
+        setSaveStates((current) => (current[path] === 'saved' ? current : { ...current, [path]: 'saved' }));
       };
       // Media streams from neuron-file://; its bytes never come through here.
       if (isMediaPath(path)) { adopt(''); continue; }
@@ -117,7 +117,7 @@ export function useDocuments({ editor, selectedNote, setEditor, setNotesData, se
     if (conflictsRef.current[path]) return null;
     const version = (saveVersions.current.get(path) ?? 0) + 1;
     saveVersions.current.set(path, version);
-    setSaveStates((current) => ({ ...current, [path]: 'saving' }));
+    setSaveStates((current) => (current[path] === 'saving' ? current : { ...current, [path]: 'saving' }));
     savingDocs.current.add(path);
     inFlight.current.set(path, [...(inFlight.current.get(path) ?? []), value]);
     let result: { success: boolean; error?: string; conflict?: boolean };
@@ -133,11 +133,12 @@ export function useDocuments({ editor, selectedNote, setEditor, setNotesData, se
     if (result.conflict) {
       // Not written: the user picks a version (ExternalChangeBar).
       setConflict(path, true);
-      setSaveStates((current) => (path in current ? { ...current, [path]: 'error' } : current));
+      setSaveStates((current) => (path in current && current[path] !== 'error' ? { ...current, [path]: 'error' } : current));
       return null;
     }
     if (result.success) { onDisk.current.set(path, value); failedSaves.current.delete(path); } else failedSaves.current.add(path);
-    setSaveStates((current) => (path in current ? { ...current, [path]: result.success ? 'saved' : 'error' } : current));
+    const nextState: SaveState = result.success ? 'saved' : 'error';
+    setSaveStates((current) => (path in current && current[path] !== nextState ? { ...current, [path]: nextState } : current));
     if (result.success && path === SHELL_CONFIG) offerShellConfig(value);
     if (!result.success) setNotice(`Changes to “${path}” could not be saved.`);
     return result;

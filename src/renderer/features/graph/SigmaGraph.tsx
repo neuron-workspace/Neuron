@@ -4,6 +4,7 @@ import { LocateFixed, RotateCcw, Search, Settings2, Share2 } from 'lucide-react'
 import { type GraphNode, type GraphEdge, KnowledgeGraph, GRAPH_DEFAULTS, GRAPH_RANGES, graphPreferences, seedPositions, type GraphPreferences, type Positions } from './knowledge-graph';
 import { settleLayout } from './graph-layout';
 import { fitCamera } from './graph-fit';
+import { noteTags } from '../../lib/note-tags';
 import type { GraphCanvasProps } from './GraphCanvas';
 
 const labels = { gravity: 'Centre / gravity', repel: 'Repel', attraction: 'Link attraction', distance: 'Link distance', nodeSize: 'Node size', linkThickness: 'Link thickness', labelThreshold: 'Label fade threshold', depth: 'Steps from this note' };
@@ -202,11 +203,24 @@ export default function SigmaGraph(props: GraphCanvasProps) {
 
   useEffect(() => {
     const g = model.current.graph;
-    filter.current = (preferences.local || props.scope === 'active')
-      ? model.current.local(props.selectedNote ?? '', preferences.depth)
-      : props.scope === 'folder' ? new Set(g.nodes().filter(id => id.startsWith(props.folder ?? ''))) : null;
+    const mode = props.scope ?? (preferences.local ? 'active' : 'repo');
+    if (mode === 'active') {
+      filter.current = model.current.local(props.selectedNote ?? '', props.depth ?? preferences.depth);
+    } else if (mode === 'folder') {
+      const prefix = (props.folder ?? '').trim().replace(/^\/+|\/+$/g, '');
+      filter.current = prefix
+        ? new Set(g.nodes().filter(id => id === prefix || id.startsWith(prefix + '/')))
+        : null;
+    } else if (mode === 'tag') {
+      const wanted = (props.tag ?? '').trim().replace(/^#/, '').toLowerCase();
+      filter.current = wanted
+        ? new Set(props.notesData.filter(n => !n.path.startsWith('.neuron/') && noteTags(n.content).some(t => t.toLowerCase() === wanted)).map(n => n.path))
+        : new Set();
+    } else {
+      filter.current = null;
+    }
     renderer.current?.refresh();
-  }, [preferences, props.selectedNote, props.scope, props.folder, revision, query, props.searchQuery]);
+  }, [preferences, props.selectedNote, props.scope, props.folder, props.tag, props.depth, props.notesData, revision, query, props.searchQuery]);
 
   const focus = (id: string) => {
     const sigma = renderer.current;
@@ -219,8 +233,10 @@ export default function SigmaGraph(props: GraphCanvasProps) {
     if (props.selectedNote) focus(props.selectedNote);
   }, [props.selectedNote, key]);
   useEffect(() => {
-    if (!running && !userNavigated.current && props.selectedNote) focus(props.selectedNote);
-  }, [revision, running]);
+    if (running || userNavigated.current) return;
+    if (props.compact && (props.scope === 'folder' || props.scope === 'tag')) fit();
+    else if (props.selectedNote) focus(props.selectedNote);
+  }, [revision, running, props.compact, props.scope]);
 
   const apply = (next: GraphPreferences) => { pref.current = next; setPreferences(next); renderer.current?.refresh(); };
   const update = (next: GraphPreferences) => { apply(next); saveRef.current(); };
@@ -268,7 +284,7 @@ export default function SigmaGraph(props: GraphCanvasProps) {
 
   // A host can pin the graph to the open note; the switch then shows that, and cannot be changed.
   const forced = props.scope === 'active';
-  const aroundNote = forced || preferences.local;
+  const aroundNote = props.scope ? forced : preferences.local;
   const emptyAround = aroundNote && !!key && !props.selectedNote;
   const groupHeading = 'text-[11px] font-medium uppercase tracking-wide text-[var(--ink-muted)]';
   const slider = (name: keyof typeof GRAPH_RANGES) => {

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 // on disk -- a sync client, git, another editor -- never appeared, and the next
 // edit in Neuron saved over it.
 
-for (const mode of ['Reading', 'Live']) {
+for (const mode of ['Read', 'Live']) {
   test(`an open note shows a change made on disk (${mode})`, async ({ page, workspace }) => {
     const file = join(workspace, 'external.mdx');
     writeFileSync(file, '# External\n\nFirst version.\n');

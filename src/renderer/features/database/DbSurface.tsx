@@ -161,6 +161,23 @@ export function DbSurface({ path, content, onChangeNote, saveState }: SurfacePro
   const [dragRowId, setDragRowId] = useState<string | null>(null);
   const [dropTarget, setDropTargetState] = useState<{ column: string; beforeRowId: string | null } | null>(null);
   const dropTargetRef = useRef<{ column: string; beforeRowId: string | null } | null>(null);
+  const endDrag = () => {
+    setDragRowId(null);
+    dropTargetRef.current = null;
+    setDropTargetState(null);
+  };
+  useEffect(() => {
+    if (!dragRowId) return;
+    const cancel = () => window.setTimeout(endDrag, 0);
+    window.addEventListener('dragend', cancel, true);
+    window.addEventListener('drop', cancel, true);
+    window.addEventListener('blur', cancel);
+    return () => {
+      window.removeEventListener('dragend', cancel, true);
+      window.removeEventListener('drop', cancel, true);
+      window.removeEventListener('blur', cancel);
+    };
+  }, [dragRowId]);
   const [focusRequest, setFocusRequest] = useState<{ rowId: string } | null>(null);
   const pendingOpen = useRef<string | null>(null);
   const stagedOnly = useRef(false);
@@ -531,7 +548,6 @@ export function DbSurface({ path, content, onChangeNote, saveState }: SurfacePro
     dropTargetRef.current = target;
     setDropTargetState(target);
   };
-  const endDrag = () => { setDragRowId(null); setDropTarget(null); };
   const isRowDrag = (e: React.DragEvent) => e.dataTransfer.types.includes(ROW_MIME);
 
   /** Move a card, then keep focus on it and say where it went. */
@@ -572,7 +588,7 @@ export function DbSurface({ path, content, onChangeNote, saveState }: SurfacePro
         </div>
       )}
       <div className="flex min-h-0 flex-1 items-stretch gap-3 overflow-x-auto pb-2" role="list" aria-label={`Board grouped by ${groupName}`}>
-        {board.columns.filter((column) => column.option || column.rows.length > 0 || dragRowId !== null).map((column) => {
+        {board.columns.filter((column) => column.option || column.rows.length > 0).map((column) => {
           const rows = drawn ? column.rows.filter((r) => drawn.has(r.id)) : column.rows;
           const label = columnLabel(column, groupName);
           const targeted = dropTarget?.column === column.id;
@@ -584,8 +600,9 @@ export function DbSurface({ path, content, onChangeNote, saveState }: SurfacePro
               role="listitem"
               aria-label={label}
               data-board-column={column.id}
-              className={`flex w-[272px] shrink-0 flex-col rounded-lg ${targeted && sorted ? 'bg-[var(--surface)]' : ''}`}
+              className={`flex min-w-[172px] flex-1 basis-[190px] max-w-[272px] flex-col rounded-lg ${targeted && sorted ? 'bg-[var(--surface)]' : ''}`}
               onDragOver={(e) => { if (!isRowDrag(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setDropTarget({ column: column.id, beforeRowId: null }); }}
+              onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropTarget(dropTargetRef.current?.column === column.id ? null : dropTargetRef.current); }}
               onDrop={(e) => dropOn(e, column)}
             >
               <BoardColumnHeader column={column} groupName={groupName} count={column.rows.length}>
@@ -628,7 +645,7 @@ export function DbSurface({ path, content, onChangeNote, saveState }: SurfacePro
                             onDragStart={(e) => {
                               e.dataTransfer.setData(ROW_MIME, row.id);
                               e.dataTransfer.effectAllowed = 'move';
-                              // Re-rendering inside dragstart (the "No" column appears) can cancel the drag in Chromium.
+                              // Deferring opacity past dragstart prevents Chromium from cancelling the drag snapshot.
                               window.setTimeout(() => setDragRowId(row.id), 0);
                             }}
                             onDragEnd={endDrag}
@@ -772,7 +789,7 @@ export function DbSurface({ path, content, onChangeNote, saveState }: SurfacePro
       {saveNotice}
       <div className="sr-only" aria-live="polite">{announcement}</div>
       {rowEditor}
-      <div className={`mx-auto max-w-6xl px-6 py-6 vw-content space-y-3 ${fill ? 'flex h-full min-h-0 flex-col' : ''}`}>
+      <div className={`mx-auto ${mode === 'board' ? 'max-w-[1440px]' : 'max-w-6xl'} px-6 py-6 vw-content space-y-3 ${fill ? 'flex h-full min-h-0 flex-col' : ''}`}>
         <div className="flex flex-wrap items-center gap-2">
           {tableCount > 1 && <Button variant="ghost" size="sm" onClick={() => selectTable(null)} aria-label="Back to schema overview"><ArrowLeft /> Schema</Button>}
           <h1 className="mr-auto flex items-center gap-2 text-base font-semibold tracking-tight"><Database className="h-4 w-4 text-[var(--accent-strong)]" /> {doc.name}</h1>
@@ -817,6 +834,7 @@ export function DbSurface({ path, content, onChangeNote, saveState }: SurfacePro
             <input className={`${TOOL_FIELD_BASE} !w-36 px-2.5`} placeholder="Contains…" value={filterValue ?? ''} onChange={(e) => setFilter(filterProp, e.target.value, false)} onBlur={flush} aria-label="Filter value" />
           ))}
           {mode !== 'table' && cardPropsMenu}
+          {saveState === 'saving' && <span role="status" data-db-saving className="text-[12px] text-[var(--ink-muted)]">Saving…</span>}
           <span className="ml-auto whitespace-nowrap text-[12px] text-[var(--ink-muted)]">{visibleRows.length} / {doc.rows.length} rows</span>
         </div>
 

@@ -286,8 +286,11 @@ body.platform-darwin .status-bar {
 .field:hover { border-color: color-mix(in oklch, var(--divider) 55%, var(--ink-muted)); }
 .field:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 1px var(--accent); }
 
+.tree-children { position: relative; animation: tree-reveal 140ms var(--ease-out); }
+.tree-children::before { content: ""; position: absolute; left: var(--tree-guide-left); top: 2px; bottom: 2px; border-left: 1px solid var(--divider); pointer-events: none; }
+@keyframes tree-reveal { from { opacity: 0; transform: translateY(-2px); } to { opacity: 1; transform: none; } }
 .note-row {
-  min-height: 28px;
+  min-height: 30px;
   border: 1px solid transparent;
   border-radius: 6px;
   color: var(--ink-secondary);
@@ -338,6 +341,7 @@ body.platform-darwin .status-bar {
   width: 6px;
   height: 6px;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent) 15%, transparent);
 }
@@ -512,6 +516,7 @@ body.platform-darwin .status-bar {
 ::-webkit-scrollbar-thumb {
   background: var(--divider);
   border-radius: 999px;
+  corner-shape: round;
   transition: background-color 160ms var(--ease-out);
 }
 

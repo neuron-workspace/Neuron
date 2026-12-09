@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { GripVertical, ChevronDown, ChevronRight, ChevronsDownUp, FileCode2, FilePlus2, FolderClosed, FolderOpen, FolderPlus, Plus, RefreshCw, Search, Table2, Trash2, X } from 'lucide-react';
+import { GripVertical, ChevronDown, ChevronRight, ChevronsDownUp, FileText, FilePlus2, FolderClosed, FolderOpen, FolderPlus, Plus, RefreshCw, Search, Table2, Trash2, X } from 'lucide-react';
 import ActivityRail, { type SidebarMode } from './ActivityRail';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../components/ui/dropdown-menu';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '../components/ui/context-menu';
@@ -98,6 +98,16 @@ interface TreeNode {
   files: { name: string; path: string; other?: boolean }[];
 }
 
+function sortTree(node: TreeNode): TreeNode {
+  node.files.sort((a, b) => a.name.localeCompare(b.name));
+  if (node.folders.size > 1) {
+    const entries = [...node.folders.entries()].sort((a, b) => a[1].name.localeCompare(b[1].name));
+    node.folders = new Map(entries);
+  }
+  for (const child of node.folders.values()) sortTree(child);
+  return node;
+}
+
 function buildTree(paths: string[], other: ReadonlySet<string> = new Set()): TreeNode {
   const root: TreeNode = { name: '', path: '', folders: new Map(), files: [] };
   for (const full of paths) {
@@ -114,7 +124,7 @@ function buildTree(paths: string[], other: ReadonlySet<string> = new Set()): Tre
     }
     if (fileName) node.files.push({ name: fileName, path: full, other: other.has(full) });
   }
-  return root;
+  return sortTree(root);
 }
 
 const NONE: string[] = [];
@@ -144,6 +154,17 @@ function ToolbarButton({ label, onClick, busy, children }: { label: string; onCl
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
     </Tooltip>
+  );
+}
+
+function SplitFileName({ name }: { name: string }) {
+  const dot = name.lastIndexOf('.');
+  if (dot <= 0) return <span className="truncate font-sans text-[12px]">{name}</span>;
+  return (
+    <span className="truncate font-sans text-[12px]">
+      {name.slice(0, dot)}
+      <span className="text-[var(--ink-muted)]">{name.slice(dot)}</span>
+    </span>
   );
 }
 
@@ -248,7 +269,7 @@ export default function Sidebar(props: SidebarProps) {
           <div className="note-row group interactive mb-0.5 flex items-center gap-2 pr-2" data-selected={isSelected} data-other-file={file.path} style={{ paddingLeft: `${8 + depth * 14}px` }}>
             <button aria-pressed={isSelected} title={`${file.name} (Neuron does not open this kind of file)`} className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left text-[var(--ink-muted)]" onClick={() => { setSelectedOther(file.path); setPendingDelete(null); }}>
               <OtherFileIcon path={file.path} className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate font-sans text-[12px]">{file.name}</span>
+              <SplitFileName name={file.name} />
             </button>
           </div>
         </ContextMenuTrigger>
@@ -268,12 +289,12 @@ export default function Sidebar(props: SidebarProps) {
         {...(props.onMoveInto ? dragPath(file.path, false) : {})}>
         <button aria-current={isSelected ? 'page' : undefined} className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left" onClick={() => { onSelectNote(file.path); setSelectedOther(null); setPendingDelete(null); }} onDoubleClick={() => props.onKeepNote?.(file.path)}
           onKeyDown={(event) => { if (event.key === 'F2' && props.onFileAction) { event.preventDefault(); props.onFileAction({ kind: 'rename', path: file.path, folder: false }); } }}>
-          {openSet.has(file.path)
+          {openSet.has(file.path) || !/\.(md|mdx|csv)$/i.test(file.name)
             ? <OtherFileIcon path={file.path} className={cn('h-3.5 w-3.5 shrink-0', isSelected ? 'text-[var(--ink)]' : 'text-[var(--ink-muted)]')} />
             : /\.csv$/i.test(file.name)
             ? <Table2 className={cn('h-3.5 w-3.5 shrink-0', isSelected ? 'text-[var(--ink)]' : 'text-[var(--ink-muted)]')} />
-            : <FileCode2 className={cn('h-3.5 w-3.5 shrink-0', isSelected ? 'text-[var(--ink)]' : 'text-[var(--ink-muted)]')} />}
-          <span className="truncate font-sans text-[12px]">{file.name.replace(/\.(md|mdx)$/, '')}</span>
+            : <FileText className={cn('h-3.5 w-3.5 shrink-0', isSelected ? 'text-[var(--ink)]' : 'text-[var(--ink-muted)]')} />}
+          <SplitFileName name={file.name} />
         </button>
         {isConfirming ? (
           <button aria-busy={deletingNote === file.path} disabled={deletingNote === file.path} className="interactive min-h-[28px] rounded px-1.5 py-1 text-[10px] font-semibold text-[var(--danger)] hover:bg-[var(--danger-surface)]" onClick={() => handleDelete(file.path)}>
@@ -305,13 +326,12 @@ export default function Sidebar(props: SidebarProps) {
     // Search mode force-opens every folder so matches aren't hidden inside a
     // collapsed folder; the explorer respects the collapsed set (default: all).
     const isOpen = mode === 'search' ? true : !collapsed.has(node.path);
-    const files = [...node.files];
     return (
       <div key={node.path} data-revealed-folder={node.path === props.revealedFolder}>
         {(() => { const row = (
         <div className="note-row group interactive mb-0.5 flex items-center gap-1.5 pr-2" data-tree-folder={node.path} style={{ paddingLeft: `${8 + depth * 14}px` }}
           {...(props.onMoveInto ? dragPath(node.path, true) : {})} {...dropOnFolder(node.path, props.onMoveInto)}>
-          <button className="flex min-w-0 flex-1 items-center gap-1.5 py-1 text-left" onClick={() => toggleFolder(node.path)}
+          <button aria-expanded={isOpen} className="flex min-w-0 flex-1 items-center gap-1.5 py-1 text-left" onClick={() => toggleFolder(node.path)}
             onKeyDown={(event) => { if (event.key === 'F2' && props.onFileAction) { event.preventDefault(); props.onFileAction({ kind: 'rename', path: node.path, folder: true }); } }}>
             <ChevronRight className={cn('h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)] transition-transform', isOpen && 'rotate-90')} />
             {isOpen ? <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[var(--ink)]" /> : <FolderClosed className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />}
@@ -323,9 +343,9 @@ export default function Sidebar(props: SidebarProps) {
         </div>
         ); return props.onFileAction ? withFileMenu(row, node.path, true) : row; })()}
         {isOpen && (
-          <div>
-            {[...node.folders.values()].sort((a, b) => a.name.localeCompare(b.name)).map((child) => renderFolder(child, depth + 1))}
-            {files.sort((a, b) => a.name.localeCompare(b.name)).map((file) => renderFile(file, depth + 1))}
+          <div className="tree-children" style={{ "--tree-guide-left": `${15 + depth * 14}px` } as React.CSSProperties}>
+            {[...node.folders.values()].map((child) => renderFolder(child, depth + 1))}
+            {node.files.map((file) => renderFile(file, depth + 1))}
           </div>
         )}
       </div>
@@ -334,8 +354,8 @@ export default function Sidebar(props: SidebarProps) {
 
   const noteTree = (
     <div data-sidebar-tree className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3" {...dropOnFolder('', props.onMoveInto)}>
-      {[...tree.folders.values()].sort((a, b) => a.name.localeCompare(b.name)).map((child) => renderFolder(child, 0))}
-      {[...tree.files].sort((a, b) => a.name.localeCompare(b.name)).map((file) => renderFile(file, 0))}
+      {[...tree.folders.values()].map((child) => renderFolder(child, 0))}
+      {tree.files.map((file) => renderFile(file, 0))}
       {filtered.length === 0 && openFiles.length === 0 && otherFiles.length === 0 && props.folders.length === 0 && <div className="px-2 py-8 text-center text-xs leading-5 text-[var(--ink-muted)]">{query ? 'No notes match your search.' : 'No notes yet. Create one to start writing.'}</div>}
     </div>
   );
@@ -406,11 +426,11 @@ export default function Sidebar(props: SidebarProps) {
                   )}
                 >
                   <div className="flex items-center gap-1.5">
-                    {fileKind(hit.path) === 'text' || !isListedFile(hit.path)
+                    {fileKind(hit.path) === 'text' || !isListedFile(hit.path) || !/\.(md|mdx|csv)$/i.test(hit.path)
                       ? <OtherFileIcon path={hit.path} aria-hidden className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
                       : /\.csv$/i.test(hit.path)
                       ? <Table2 aria-hidden className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
-                      : <FileCode2 aria-hidden className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />}
+                      : <FileText aria-hidden className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />}
                     <span className="truncate text-xs font-medium text-[var(--ink)]">{hit.path}</span>
                   </div>
                   {/* The line that matched, so a body hit does not look like a

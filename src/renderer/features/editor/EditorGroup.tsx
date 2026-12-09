@@ -4,6 +4,7 @@ import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import Editor from './Editor';
 import MDXPreview from './MDXPreview';
 import FullWidthToggle from './FullWidthToggle';
+import PageMenu from './PageMenu';
 import BrowserView from '../../shell/BrowserView';
 import NoteTabs, { readDraggedTab, TAB_MIME } from './NoteTabs';
 import { Segmented } from '../../components/ui/segmented';
@@ -114,7 +115,7 @@ export function EditorGroupHeader({ ctx, state, index, showsHome, inLayout = fal
       );
     } else if (!Surface) {
       controls = (
-        <div className="flex shrink-0 items-center gap-3">
+        <div className="flex shrink-0 items-center gap-1">
           {/\.(md|mdx)$/i.test(path) && <FullWidthToggle doc={content} onChange={(value) => ctx.onChange(path, value)} removeEmpty={ctx.properties.removeEmpty} />}
           {/* In a layout workspace the editor panel owns the view mode and
               renders its switch into this slot, so it shares the note header
@@ -123,6 +124,7 @@ export function EditorGroupHeader({ ctx, state, index, showsHome, inLayout = fal
           {inLayout
             ? <div id={EDITOR_MODE_SLOT} className="flex items-center" />
             : <ViewModeSelect value={editorModeFor(ctx, path)} onChange={(mode) => ctx.onEditorMode(path, mode)} />}
+          {/\.(md|mdx)$/i.test(path) && <PageMenu key={path} path={path} doc={content} onChange={(value) => ctx.onChange(path, value)} removeEmpty={ctx.properties.removeEmpty} onEditSource={() => ctx.onEditorMode(path, 'split')} />}
         </div>
       );
     }
@@ -199,15 +201,15 @@ function GroupBody({ ctx, path }: { ctx: GroupContext; path: string }) {
       <Editor ref={editorRef} value={content} onChange={change} colorScheme={colorScheme} notePath={/\.(md|mdx)$/i.test(path) ? path : undefined} />
     </WikiCompletionContext.Provider>
   );
-  const preview = <MDXPreview onToggleTask={toggleTask} mdxContent={content} colorScheme={colorScheme} onLineClick={lineClick} notes={notes} wikiIndex={ctx.wikiIndex} notePath={path} onWikiLinkClick={open} revealLines={false} />;
+  const preview = <MDXPreview onToggleTask={toggleTask} mdxContent={content} colorScheme={colorScheme} onLineClick={lineClick} notes={notes} wikiIndex={ctx.wikiIndex} notesData={ctx.notesData} notePath={path} onWikiLinkClick={open} revealLines={false} />;
 
   if (mode === 'live') {
-    return <MDXPreview key={path} editable mdxContent={content} onChangeSource={change} onToggleTask={toggleTask} colorScheme={colorScheme} tagSuggestions={tags} notes={notes} wikiIndex={ctx.wikiIndex} notePath={path} onWikiLinkClick={open} onRequestRawMode={() => setMode('split')} removeEmptyFrontmatter={properties.removeEmpty} defaultPropertiesCollapsed={properties.collapsedByDefault} />;
+    return <MDXPreview key={path} editable mdxContent={content} onChangeSource={change} onToggleTask={toggleTask} colorScheme={colorScheme} tagSuggestions={tags} notes={notes} wikiIndex={ctx.wikiIndex} notesData={ctx.notesData} notePath={path} onWikiLinkClick={open} onRequestRawMode={() => setMode('split')} removeEmptyFrontmatter={properties.removeEmpty} defaultPropertiesCollapsed={properties.collapsedByDefault} />;
   }
   if (mode === 'reading') {
     return (
       <div className="h-full" onDoubleClick={() => setMode('live')}>
-        <MDXPreview onToggleTask={toggleTask} mdxContent={content} colorScheme={colorScheme} onLineClick={lineClick} tagSuggestions={tags} notes={notes} wikiIndex={ctx.wikiIndex} notePath={path} onWikiLinkClick={open} showProperties={properties.showInReading} defaultPropertiesCollapsed={properties.collapsedByDefault} />
+        <MDXPreview onToggleTask={toggleTask} mdxContent={content} colorScheme={colorScheme} onLineClick={lineClick} tagSuggestions={tags} notes={notes} wikiIndex={ctx.wikiIndex} notesData={ctx.notesData} notePath={path} onWikiLinkClick={open} showProperties={properties.showInReading} defaultPropertiesCollapsed={properties.collapsedByDefault} />
       </div>
     );
   }

@@ -80,50 +80,55 @@ export function useEditorContexts(deps: EditorContextsDeps) {
   }), [atHome, repository, explorerFiles, explorerOther, entries, explorerFolders, notesData, explorerFolder, navigateExplorer,
     handleSelectNote, openToSide, createNote, createSectionFolder, revealFile, editorModes, explorerRecents, clearExplorerRecents, moveInto]);
 
+  const onEditorMode = useCallback((path: string, mode: EditorMode) => setEditorModes((prev) => ({ ...prev, [path]: mode })), [setEditorModes]);
+  const onSurfaceSource = useCallback((path: string, source: boolean) => setSurfaceSourceMode((prev) => ({ ...prev, [path]: source })), [setSurfaceSourceMode]);
+  const onUseDisk = useCallback((path: string) => { void takeDiskVersion(path); }, [takeDiskVersion]);
+  const fileSize = useCallback((path: string) => entries?.info[path]?.size, [entries]);
+  const onOpen = useCallback((path: string, group?: number) => handleSelectNote(path, { group }), [handleSelectNote]);
+  const onKeep = useCallback((group: number, path: string) => setEditor((current) => mapGroup(current, group, (tabs) => keepTab(tabs, path))), [setEditor]);
+  const onNewTab = useCallback((group: number) => goHome('', group), [goHome]);
+  const onNewBrowser = useCallback((group: number) => { focusEditorGroup(group); openWebsite(); }, [focusEditorGroup, openWebsite]);
+  const onSplit = useCallback((group: number, path: string, direction: SplitDirection, move?: boolean) => splitEditor(direction, group, path, move), [splitEditor]);
+
+  const home = useMemo(() => (
+    // What used to be a blank "Choose a note to begin" panel. Nothing selected
+    // means the explorer at the workspace root; the tabs, if any, are untouched.
+    <WorkspaceExplorer
+      repositoryName={explorerState.repositoryName}
+      paths={explorerState.paths}
+      otherFiles={explorerState.otherFiles}
+      fileInfo={explorerState.fileInfo}
+      skipped={explorerState.skipped}
+      truncated={explorerState.truncated}
+      onReveal={explorerState.reveal}
+      folder={explorerState.folder}
+      onNavigate={explorerState.navigate}
+      onOpenFile={explorerState.openFile}
+      recents={explorerState.recents}
+      onClearRecents={explorerState.clearRecents}
+      folders={explorerState.folders}
+      notesData={explorerState.notesData}
+      onCreateNote={explorerState.createNote}
+      onCreateFolder={explorerState.createFolder}
+      onOpenToSide={explorerState.openToSide}
+      onFileAction={explorerState.fileAction}
+      onMoveInto={explorerState.moveInto}
+    />
+  ), [explorerState]);
+
   // What every editor group shares: the files' one copy and one save path, and
   // the actions each group's tabs and drops call with its index.
   const groupContext = useMemo<GroupContext>(() => ({
     notes, wikiIndex, tags, notesData, colorScheme, wide, properties: propsSettings,
-    editorModes, onEditorMode: (path, mode) => setEditorModes((prev) => ({ ...prev, [path]: mode })),
-    surfaceSource: surfaceSourceMode, onSurfaceSource: (path, source) => setSurfaceSourceMode((prev) => ({ ...prev, [path]: source })),
+    editorModes, onEditorMode, surfaceSource: surfaceSourceMode, onSurfaceSource,
     docs, saveStates, onChange: writeDoc,
-    conflicts, onKeepMine: keepMyVersion, onUseDisk: (path) => { void takeDiskVersion(path); },
-    surfaceFor, fileSize: (path) => entries?.info[path]?.size,
-    home: (
-      // What used to be a blank "Choose a note to begin" panel. Nothing selected
-      // means the explorer at the workspace root; the tabs, if any, are untouched.
-      <WorkspaceExplorer
-        repositoryName={explorerState.repositoryName}
-        paths={explorerState.paths}
-        otherFiles={explorerState.otherFiles}
-        fileInfo={explorerState.fileInfo}
-        skipped={explorerState.skipped}
-        truncated={explorerState.truncated}
-        onReveal={explorerState.reveal}
-        folder={explorerState.folder}
-        onNavigate={explorerState.navigate}
-        onOpenFile={explorerState.openFile}
-        recents={explorerState.recents}
-        onClearRecents={explorerState.clearRecents}
-        folders={explorerState.folders}
-        notesData={explorerState.notesData}
-        onCreateNote={explorerState.createNote}
-        onCreateFolder={explorerState.createFolder}
-        onOpenToSide={explorerState.openToSide}
-        onFileAction={explorerState.fileAction}
-        onMoveInto={explorerState.moveInto}
-      />
-    ),
-    onOpen: (path, group) => handleSelectNote(path, { group }),
-    onKeep: (group, path) => setEditor((current) => mapGroup(current, group, (tabs) => keepTab(tabs, path))),
-    onClose: closeTab,
-    onNewTab: (group) => goHome('', group),
-    onNewBrowser: (group) => { focusEditorGroup(group); openWebsite(); },
-    onFocus: focusEditorGroup,
-    onSplit: (group, path, direction, move) => splitEditor(direction, group, path, move),
-    onMoveTab: moveEditorTab,
-  }), [notes, wikiIndex, tags, notesData, colorScheme, wide, propsSettings, editorModes, surfaceSourceMode, docs, saveStates, writeDoc, surfaceFor, entries,
-    conflicts, keepMyVersion, takeDiskVersion, explorerState, handleSelectNote, closeTab, goHome, focusEditorGroup, openWebsite, splitEditor, moveEditorTab]);
+    conflicts, onKeepMine: keepMyVersion, onUseDisk,
+    surfaceFor, fileSize, home,
+    onOpen, onKeep, onClose: closeTab, onNewTab, onNewBrowser,
+    onFocus: focusEditorGroup, onSplit, onMoveTab: moveEditorTab,
+  }), [notes, wikiIndex, tags, notesData, colorScheme, wide, propsSettings, editorModes, onEditorMode, surfaceSourceMode, onSurfaceSource,
+    docs, saveStates, writeDoc, conflicts, keepMyVersion, onUseDisk, surfaceFor, fileSize, home,
+    onOpen, onKeep, closeTab, onNewTab, onNewBrowser, focusEditorGroup, onSplit, moveEditorTab]);
 
   return { surfaceFor, explorerState, groupContext };
 }

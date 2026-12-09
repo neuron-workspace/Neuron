@@ -73,7 +73,7 @@ test('badges, numeric columns, cell spans and flashcard toggling preserve their 
   await expect(page.locator('.preview-prose th').nth(2)).toHaveCSS('text-align', 'left');
   await expect(page.locator('.col-span-2')).toHaveCSS('grid-column-end', 'span 2');
   await expect(page.locator('.col-span-2').locator('..')).toHaveCSS('display', 'contents');
-  for (const mode of ['Reading', 'Live']) {
+  for (const mode of ['Read', 'Live']) {
     await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: (mode.toLowerCase()).charAt(0).toUpperCase() + (mode.toLowerCase()).slice(1), exact: true }).click();
     await expect(page.getByText('A hidden answer.', { exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Show answer', exact: true }).click();
@@ -128,7 +128,7 @@ test('nested prose preserves source paragraph gaps and an even callout backgroun
     await page.evaluate((preset) => (window as any).electronAPI.settings.set('appearance', { preset, markdownOverrides: {} }), preset);
     await page.reload();
     await openNote(page, 'nested-rhythm.mdx');
-    for (const mode of ['Reading', 'Live']) {
+    for (const mode of ['Read', 'Live']) {
       await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: (mode.toLowerCase()).charAt(0).toUpperCase() + (mode.toLowerCase()).slice(1), exact: true }).click();
       await page.getByRole('button', { name: 'Show answer', exact: true }).click();
       const topGap = await page.locator('.preview-prose > [data-gap] + p').first().evaluate((p) => getComputedStyle(p).marginTop);
@@ -161,7 +161,7 @@ test('side-by-side columns share space unless widths are specified', async ({ pa
   ].join('\n'));
   await page.getByRole('button', { name: 'Refresh explorer' }).click();
   await openNote(page, 'column-widths.mdx');
-  for (const mode of ['Reading', 'Live']) {
+  for (const mode of ['Read', 'Live']) {
     await page.getByLabel('View mode').first().click();
     await page.getByRole('menuitemcheckbox', { name: mode, exact: true }).click();
     const rowItems = page.locator('.mdx-row > *');

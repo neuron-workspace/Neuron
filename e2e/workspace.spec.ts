@@ -96,7 +96,7 @@ test('properties wrap at 720px, collapse and keep typed value controls', async (
   await props.getByRole('button', { name: /^Properties ·/ }).click();
   await expect(props.getByLabel('Description', { exact: true })).toBeVisible();
   await expect.poll(() => readFileSync(file, 'utf8')).toContain('2026-11-19');
-  await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('reading').charAt(0).toUpperCase() + ('reading').slice(1), exact: true }).click();
+  await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: 'Read', exact: true }).click();
   await expect(props.getByRole('button', { name: 'Add property', exact: true })).toHaveCount(0);
   await expect(props.getByRole('link', { name: 'example.com' })).toBeVisible();
 });

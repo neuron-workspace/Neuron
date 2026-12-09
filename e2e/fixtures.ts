@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 // tsconfigs, so there is nothing to type here.
 // @ts-expect-error -- untyped .mjs helper, covered by tools/procs.test.mjs
 import { shutdown, sweepStrandedApps } from '../tools/scripts/procs.mjs';
+import { recordTiming, timeStep } from './timing';
 
 const repoRoot = resolve(__dirname, '..');
 
@@ -180,7 +181,7 @@ export const test = base.extend<AppFixture>({
     }
   },
 
-  page: async ({ app }, use) => {
+  page: async ({ app, launchTiming }, use) => {
     const page = await app.firstWindow();
     page.on('console', (message) => {
       if (/Content Security Policy|\[CSP\]/i.test(message.text())) console.warn(message.text());
@@ -195,6 +196,7 @@ export const test = base.extend<AppFixture>({
     // them over -- a slow machine, not a broken app.
     await page.waitForLoadState('domcontentloaded', { timeout: 90_000 });
     await page.evaluate(watchCsp);
+    if (launchTiming.startedAt > 0) recordTiming('open-workspace', 'first-window-ready', performance.now() - launchTiming.startedAt);
     await use(page);
   },
 });
@@ -208,18 +210,20 @@ export const expect = test.expect;
  * close the palette.
  */
 export async function openNote(page: Page, path: string) {
-  const trigger = page.getByRole('button', { name: /Search & commands/ });
-  await expect(trigger).toBeVisible();
-  await trigger.click();
+  return timeStep('open-note', path, async () => {
+    const trigger = page.getByRole('button', { name: /Search & commands/ });
+    await expect(trigger).toBeVisible();
+    await trigger.click();
 
-  const dialog = page.locator('[role="dialog"]');
-  await expect(dialog).toBeVisible();
+    const dialog = page.locator('[role="dialog"]');
+    await expect(dialog).toBeVisible();
 
-  // Filter first. The unfiltered list is long enough that the wanted entry may
-  // be scrolled out of view, and a click on an off-screen item never lands.
-  await dialog.getByRole('combobox').or(dialog.locator('input')).first().fill(path);
-  await dialog.getByText(path, { exact: false }).first().click();
-  await expect(dialog).toBeHidden();
+    // Filter first. The unfiltered list is long enough that the wanted entry may
+    // be scrolled out of view, and a click on an off-screen item never lands.
+    await dialog.getByRole('combobox').or(dialog.locator('input')).first().fill(path);
+    await dialog.getByText(path, { exact: false }).first().click();
+    await expect(dialog).toBeHidden();
+  });
 }
 
 /**
@@ -228,13 +232,15 @@ export async function openNote(page: Page, path: string) {
  * the sidebar does.
  */
 export async function openSettings(app: ElectronApplication, page: Page, section: string, trigger?: () => Promise<unknown>): Promise<Page> {
-  const ask = () => (trigger ? trigger() : page.evaluate((s) => (window as unknown as { electronAPI: any }).electronAPI.windowControls.openPage(s), section));
-  let settings = app.windows().find((w) => w.url().includes('window=settings'));
-  if (settings) await ask();
-  else [settings] = await Promise.all([app.waitForEvent('window'), ask()]);
-  await settings.waitForLoadState('domcontentloaded');
-  await expect(settings.locator(`[data-settings-section="${section}"]`)).toBeVisible();
-  return settings;
+  return timeStep('open-settings', section, async () => {
+    const ask = () => (trigger ? trigger() : page.evaluate((s) => (window as unknown as { electronAPI: any }).electronAPI.windowControls.openPage(s), section));
+    let settings = app.windows().find((w) => w.url().includes('window=settings'));
+    if (settings) await ask();
+    else [settings] = await Promise.all([app.waitForEvent('window'), ask()]);
+    await settings.waitForLoadState('domcontentloaded');
+    await expect(settings.locator(`[data-settings-section="${section}"]`)).toBeVisible();
+    return settings;
+  });
 }
 
 /**

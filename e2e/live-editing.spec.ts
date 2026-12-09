@@ -75,7 +75,7 @@ test('Live keeps Reading typography and component DOM without a CodeMirror docum
   await expect(page.locator('.cm-editor')).toHaveCount(0);
   // Text written in the file is editable in place inside components too.
   await expect(prose.locator('.callout [contenteditable="true"]').first()).toBeVisible();
-  await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('reading').charAt(0).toUpperCase() + ('reading').slice(1), exact: true }).click();
+  await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: 'Read', exact: true }).click();
   await prose.locator('h1').dblclick();
   await expect(page.locator('[data-live-preview]')).toBeVisible();
 });
@@ -259,7 +259,7 @@ test('a task inside a component ticks its own line, in Live and in Reading', asy
   const task = page.locator('.callout input[type="checkbox"]');
   await task.click();
   await expect.poll(() => file(workspace)).toBe(components.replace('- [ ] inner task', '- [x] inner task'));
-  await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('reading').charAt(0).toUpperCase() + ('reading').slice(1), exact: true }).click();
+  await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: 'Read', exact: true }).click();
   await page.locator('.callout input[type="checkbox"]').click();
   await expect.poll(() => file(workspace)).toBe(components);
 });

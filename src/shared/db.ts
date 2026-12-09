@@ -351,8 +351,8 @@ export function visibleRows(table: DbTable): DbRow[] {
  * Board columns: first the rows with no value (or a value naming no option),
  * then one column per option in option order. Empty when nothing can group.
  */
-export function boardColumns(table: DbTable, rows: DbRow[] = visibleRows(table)): { groupBy: string | null; columns: BoardColumn[] } {
-  const { groupBy } = resolveView(table);
+export function boardColumns(table: DbTable, rows: DbRow[] = visibleRows(table), by?: string): { groupBy: string | null; columns: BoardColumn[] } {
+  const groupBy = by ?? resolveView(table).groupBy;
   if (!groupBy) return { groupBy: null, columns: [] };
   const options = table.schema.properties[groupBy].options ?? [];
   const none: BoardColumn = { id: '', option: null, rows: [] };
@@ -370,12 +370,12 @@ export function boardColumns(table: DbTable, rows: DbRow[] = visibleRows(table))
  * `rows`, the file's only ordering. `beforeRowId: null` moves it to the end.
  * Unknown ids and moves that change nothing return the same table.
  */
-export function moveRow(table: DbTable, rowId: string, to: { group?: string; beforeRowId?: string | null }): DbTable {
+export function moveRow(table: DbTable, rowId: string, to: { group?: string; groupBy?: string; beforeRowId?: string | null }): DbTable {
   const from = table.rows.findIndex((r) => r.id === rowId);
   if (from < 0) return table;
   let row = table.rows[from];
   if (to.group !== undefined) {
-    const { groupBy } = resolveView(table);
+    const groupBy = to.groupBy ?? resolveView(table).groupBy;
     if (!groupBy) return table;
     const options = table.schema.properties[groupBy].options ?? [];
     if (to.group !== '' && !options.some((o) => o.id === to.group)) return table;

@@ -1,7 +1,10 @@
-import { File, FileArchive, FileAudio, FileCode, FileImage, FileSpreadsheet, FileText, FileVideo, type LucideProps } from 'lucide-react';
+import { Database, File, FileArchive, FileAudio, FileCode, FileImage, FileJson, FileSpreadsheet, FileText, FileVideo, Network, type LucideProps } from 'lucide-react';
 import { extensionOf, fileKind, type FileKind } from '../../shared/file-kinds';
 
 const KINDS: Record<string, typeof File> = {
+  md: FileText, mdx: FileText,
+  db: Database, canvas: Network,
+  html: FileCode, htm: FileCode, json: FileJson, yaml: FileCode, yml: FileCode,
   png: FileImage, jpg: FileImage, jpeg: FileImage, gif: FileImage, svg: FileImage, webp: FileImage, bmp: FileImage, ico: FileImage, avif: FileImage, heic: FileImage,
   txt: FileText, log: FileText, pdf: FileText, doc: FileText, docx: FileText, rtf: FileText, odt: FileText,
   csv: FileSpreadsheet, tsv: FileSpreadsheet, xls: FileSpreadsheet, xlsx: FileSpreadsheet, ods: FileSpreadsheet,

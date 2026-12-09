@@ -8,8 +8,10 @@ export interface GraphCanvasProps {
   searchQuery?: string;
   emptyHint?: string;
   compact?: boolean;
-  scope?: 'repo' | 'active' | 'folder';
+  scope?: 'repo' | 'active' | 'folder' | 'tag';
   folder?: string;
+  tag?: string;
+  depth?: number;
 }
 const SigmaGraph = lazy(() => import('./SigmaGraph'));
 

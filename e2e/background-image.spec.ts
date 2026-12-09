@@ -40,3 +40,32 @@ test('layout-only frontmatter leaves no empty properties wrapper', async ({ page
   await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('live').charAt(0).toUpperCase() + ('live').slice(1), exact: true }).click();
   await expect(wrapper).toHaveCount(0);
 });
+
+test('page menu sets background image from workspace picker and toggles full width', async ({ page, workspace }) => {
+  mkdirSync(join(workspace, 'assets'), { recursive: true });
+  writeFileSync(join(workspace, 'assets', 'hero.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/a9sAAAAASUVORK5CYII=', 'base64'));
+  writeFileSync(join(workspace, 'page-menu-note.mdx'), '# Page Menu\n\nBody text.\n');
+  await page.getByRole('button', { name: 'Refresh explorer' }).click();
+  await openNote(page, 'page-menu-note.mdx');
+
+  const [fwBox, vmBox, pmBox] = await Promise.all([
+    page.getByLabel('Full width').first().boundingBox(),
+    page.getByLabel('View mode').first().boundingBox(),
+    page.getByLabel('Page menu').first().boundingBox(),
+  ]);
+  expect(fwBox!.x).toBeLessThan(vmBox!.x);
+  expect(vmBox!.x).toBeLessThan(pmBox!.x);
+  expect(Math.abs(fwBox!.height - pmBox!.height)).toBeLessThanOrEqual(1);
+
+  await page.getByLabel('Page menu').first().click();
+  await page.getByRole('menuitemcheckbox', { name: 'Full width' }).click();
+  await expect.poll(() => readFileSync(join(workspace, 'page-menu-note.mdx'), 'utf8')).toContain('fullWidth: true');
+
+  await page.getByLabel('Page menu').first().click();
+  await page.getByRole('menuitem', { name: 'Background image…' }).click();
+  await page.getByLabel('Choose background image').selectOption('assets/hero.png');
+  await expect(page.getByLabel('Background image path or URL')).toHaveValue('assets/hero.png');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => readFileSync(join(workspace, 'page-menu-note.mdx'), 'utf8')).toContain('background: assets/hero.png');
+  await expect(page.locator('[data-background]')).toHaveCSS('background-image', /neuron-file/);
+});

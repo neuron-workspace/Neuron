@@ -36,12 +36,16 @@ export function useWorkspaceFiles({ repository, setEditor, setNotice }: Workspac
   // --- Notes ----------------------------------------------------------------
   // Every file and folder, for the tree and the explorer. A failed listing
   // leaves the previous one: it only adds to what notes already show.
+  const tagCache = useRef(new WeakMap<NoteData, string[]>());
   const loadEntries = useCallback(() => window.electronAPI.listEntries().catch(() => null), []);
   const loadNotes = useCallback(async () => {
     if (!window.electronAPI) return;
     try {
-      // Together, so the sidebar's first collapse sees every folder at once.
-      const [fileList, listing] = await Promise.all([window.electronAPI.listNotes(), loadEntries()]);
+      // One workspace walk: derive the note list from entries unless truncated.
+      const listing = await loadEntries();
+      const fileList = listing && !listing.truncated
+        ? listing.files.filter(isListedFile).sort()
+        : await window.electronAPI.listNotes();
       setNotes(fileList);
       if (listing) setEntries(listing);
       // An image or text file open in a tab is not a note but is still there.
@@ -107,9 +111,17 @@ export function useWorkspaceFiles({ repository, setEditor, setNotice }: Workspac
   }, [repositoryPath]);
 
   useEffect(() => {
-      const allTags = new Set<string>();
-      notesData.forEach(note => noteTags(note.content).forEach(tag => allTags.add(tag)));
-      setTags(Array.from(allTags).sort((a, b) => a.localeCompare(b)));
+    const allTags = new Set<string>();
+    for (const note of notesData) {
+      let cached = tagCache.current.get(note);
+      if (!cached) {
+        cached = noteTags(note.content);
+        tagCache.current.set(note, cached);
+      }
+      for (const tag of cached) allTags.add(tag);
+    }
+    const next = Array.from(allTags).sort((a, b) => a.localeCompare(b));
+    setTags((prev) => (prev.length === next.length && prev.every((t, i) => t === next[i]) ? prev : next));
   }, [notesData]);
 
   return {

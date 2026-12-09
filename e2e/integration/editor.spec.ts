@@ -17,10 +17,11 @@ const end = process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End';
 
 test('Reading, Live and Split show the note, and an edit in Split\'s source reaches the file', async ({ page, workspace }) => {
   await openNote(page, 'alpha.md');
-  await expect(mode(page)).toHaveText('Reading');
+  await expect(mode(page)).toHaveText('Read');
   const header = group(page, 0).locator('header');
   await expect(header.getByLabel('View mode')).toBeVisible();
   await expect(header.getByLabel('Full width')).toBeVisible();
+  await expect(header.getByLabel('Page menu')).toBeVisible();
   await expect(header.getByRole('status')).toHaveCount(0);
   const breadcrumb = group(page, 0).getByLabel('Note path');
   await expect(breadcrumb).toHaveCSS('position', 'absolute');
@@ -62,7 +63,7 @@ test('Split right from a tab\'s menu shows the note in two groups that stay in s
 test('single clicks in the tree reuse one preview tab, and a double click keeps it', async ({ page }) => {
   const strip = page.getByRole('navigation', { name: 'Open notes' });
   const tabs = strip.locator('button:not([aria-label])');
-  const row = (name: string) => page.locator('[data-sidebar-tree]').getByRole('button', { name, exact: true });
+  const row = (name: string) => page.locator('[data-sidebar-tree]').getByRole('button', { name: new RegExp(`^${name}(\\.mdx?)?$`) });
 
   await row('alpha').click();
   await row('beta').click();

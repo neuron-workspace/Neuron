@@ -157,7 +157,7 @@ test.describe('split, line clicks and tasks', () => {
     const file = join(workspace, 'notes', 'tasks.md');
     const lines = () => readFileSync(file, 'utf8').split('\n');
     await openNote(page, 'notes/tasks.md');
-    await expect(mode(page)).toHaveText('Reading');
+    await expect(mode(page)).toHaveText('Read');
     const box = (text: string) => group(page, 0).locator('li').filter({ hasText: text }).locator('input.task-checkbox');
 
     // Reading: the third task.

@@ -66,4 +66,10 @@ test('sidebar header groups Move with the mirrored collapse control', async ({ p
   await expect.poll(async () => (await collapse.boundingBox())!.x < (await move.boundingBox())!.x).toBe(true);
   await expect(page.getByRole('button', { name: 'Workspace home', exact: true })).toHaveCount(0);
   await expect(sidebar.getByRole('button', { name: 'New note', exact: true })).toBeVisible();
+  const folder = sidebar.locator('[data-tree-folder]').first().locator('button').first();
+  await expect(folder).toHaveAttribute('aria-expanded', 'false');
+  await folder.click();
+  await expect(folder).toHaveAttribute('aria-expanded', 'true');
+  await expect(sidebar.locator('.tree-children').first()).toBeVisible();
+  await expect(sidebar.locator('.note-row').first()).toHaveCSS('corner-shape', /squircle|superellipse\(2\)/);
 });

@@ -11,7 +11,7 @@ const strip = (page: Page) => page.getByRole('navigation', { name: 'Open notes' 
 // The tab buttons themselves: the close, new-tab and website buttons are labelled.
 const tabs = (page: Page) => strip(page).locator('button:not([aria-label])');
 const tab = (page: Page, name: string) => strip(page).getByRole('button', { name, exact: true });
-const row = (page: Page, name: string) => page.locator('[data-sidebar-tree]').getByRole('button', { name, exact: true });
+const row = (page: Page, name: string) => page.locator('[data-sidebar-tree]').getByRole('button', { name: new RegExp(`^${name}(\\.mdx?)?$`) });
 
 async function expectTabs(page: Page, names: string[], preview: string | null) {
   await expect(tabs(page)).toHaveText(names);

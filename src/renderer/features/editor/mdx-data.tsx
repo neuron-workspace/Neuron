@@ -60,7 +60,7 @@ export function useDataSource(source: string | undefined, table: string | undefi
   return state;
 }
 
-type DataAttrs = Record<string, string | undefined>;
+export type DataAttrs = Record<string, string | undefined>;
 
 /** Rows after `where`, or the first thing that went wrong. */
 function useRows(attrs: DataAttrs) {
@@ -146,7 +146,7 @@ export function BarChart({ groups, width, own }: { groups: Group[]; width: numbe
   );
 }
 
-export function LineChart({ groups, width }: { groups: Group[]; width: number }) {
+function PlotChart({ groups, width, filled = false }: { groups: Group[]; width: number; filled?: boolean }) {
   const height = 200;
   const pad = { left: 40, right: 12, top: 10, bottom: 24 };
   const plotW = Math.max(20, width - pad.left - pad.right);
@@ -156,6 +156,11 @@ export function LineChart({ groups, width }: { groups: Group[]; width: number })
   const y = (v: number) => pad.top + plotH - (v / top) * plotH;
   const every = Math.max(1, Math.ceil(groups.length / Math.max(1, Math.floor(plotW / 64))));
   const path = groups.map((g, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(g.value).toFixed(1)}`).join(' ');
+  const baseY = y(0).toFixed(1);
+  const area = !filled || groups.length === 0 ? ''
+    : groups.length > 1
+      ? `M${x(0).toFixed(1)},${baseY} ${groups.map((g, i) => `L${x(i).toFixed(1)},${y(g.value).toFixed(1)}`).join(' ')} L${x(groups.length - 1).toFixed(1)},${baseY} Z`
+      : `M${(x(0) - 8).toFixed(1)},${baseY} L${(x(0) - 8).toFixed(1)},${y(groups[0].value).toFixed(1)} L${(x(0) + 8).toFixed(1)},${y(groups[0].value).toFixed(1)} L${(x(0) + 8).toFixed(1)},${baseY} Z`;
   return (
     <svg width={width} height={height} aria-hidden data-chart-plot>
       {[0, top / 2, top].map((tick) => (
@@ -164,6 +169,7 @@ export function LineChart({ groups, width }: { groups: Group[]; width: number })
           <text x={pad.left - 6} y={y(tick)} textAnchor="end" dominantBaseline="central" {...AXIS}>{formatNumber(tick)}</text>
         </g>
       ))}
+      {area && <path d={area} fill="color-mix(in srgb, var(--accent) 22%, transparent)" data-area-fill />}
       <path d={path} fill="none" stroke="var(--accent)" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
       {groups.map((g, i) => (
         <g key={g.key} data-point>
@@ -174,6 +180,14 @@ export function LineChart({ groups, width }: { groups: Group[]; width: number })
       ))}
     </svg>
   );
+}
+
+export function LineChart({ groups, width }: { groups: Group[]; width: number }) {
+  return <PlotChart groups={groups} width={width} />;
+}
+
+export function AreaChart({ groups, width }: { groups: Group[]; width: number }) {
+  return <PlotChart groups={groups} width={width} filled />;
 }
 
 export function PieChart({ groups, width, own }: { groups: Group[]; width: number; own: boolean }) {
@@ -214,13 +228,13 @@ export function PieChart({ groups, width, own }: { groups: Group[]; width: numbe
   );
 }
 
-const CHART_TYPES = new Set(['bar', 'line', 'pie', 'number']);
+const CHART_TYPES = new Set(['bar', 'line', 'area', 'pie', 'number']);
 const STEPS = new Set<DateStep>(['day', 'week', 'month']);
 
 /**
  * `<Chart type="pie" source="Planner.db" table="tasks" group="status" />`,
- * `type="line" x="due" by="week"`, `type="number"`. Drawn in SVG at the width
- * it is given; the numbers are also in a table for screen readers.
+ * `type="line" x="due" by="week"`, `type="area" x="due"`, `type="number"`. Drawn
+ * in SVG at the width it is given; the numbers are also in a table for screen readers.
  */
 export function Chart({ label, raw = {} }: { label?: ReactNode; raw?: DataAttrs }) {
   const type = (raw.type ?? 'bar').trim().toLowerCase();
@@ -234,19 +248,24 @@ export function Chart({ label, raw = {} }: { label?: ReactNode; raw?: DataAttrs 
   let groups: Group[] = [];
   let own = false;
   let number: number | null = null;
-  if (!CHART_TYPES.has(type)) error = `Unknown chart type "${type}". Use bar, line, pie or number.`;
+  if (!CHART_TYPES.has(type)) error = `Unknown chart type "${type}". Use bar, line, area, pie or number.`;
   else if (state.status === 'ready' && rows && !error) {
     if (type === 'number') {
       const result = measureRows(state.data, rows, measure);
       error = result.error ?? null;
       number = result.value;
-    } else if (type === 'line') {
-      if (!raw.x) error = 'A line chart needs x="a date column".';
-      else {
+    } else if (type === 'line' || type === 'area') {
+      if (raw.x) {
         const step = (raw.by ?? 'day').trim().toLowerCase() as DateStep;
         const result = groupByDate(state.data, rows, raw.x, STEPS.has(step) ? step : 'day', measure);
         error = result.error ?? null;
         groups = result.groups;
+      } else if (type === 'area' && raw.group) {
+        const result = groupRows(state.data, rows, raw.group, measure);
+        error = result.error ?? null;
+        groups = result.groups;
+      } else {
+        error = `A ${type} chart needs x="a date column".`;
       }
     } else if (!raw.group) error = `A ${type} chart needs group="a column".`;
     else {
@@ -272,6 +291,7 @@ export function Chart({ label, raw = {} }: { label?: ReactNode; raw?: DataAttrs 
     <div role="img" aria-label={summary}>
       {width > 0 && (type === 'bar' ? <BarChart groups={groups} width={width} own={own} />
         : type === 'line' ? <LineChart groups={groups} width={width} />
+        : type === 'area' ? <AreaChart groups={groups} width={width} />
         : <PieChart groups={groups} width={width} own={own} />)}
     </div>
   );
@@ -283,7 +303,7 @@ export function Chart({ label, raw = {} }: { label?: ReactNode; raw?: DataAttrs 
       {!error && !empty && type !== 'number' && state.status === 'ready' && (
         <table className="sr-only">
           <caption>{named ?? 'Chart data'}</caption>
-          <thead><tr><th scope="col">{type === 'line' ? raw.x : raw.group}</th><th scope="col">{what}</th></tr></thead>
+          <thead><tr><th scope="col">{raw.x ? raw.x : raw.group}</th><th scope="col">{what}</th></tr></thead>
           <tbody>{groups.map((g) => <tr key={g.key}><th scope="row">{g.label}</th><td>{formatNumber(g.value)}</td></tr>)}</tbody>
         </table>
       )}

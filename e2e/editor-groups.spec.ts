@@ -14,7 +14,7 @@ const strip = (page: Page, index: number) => group(page, index).getByRole('navig
 // The tab buttons themselves: the close, new-tab and website buttons are labelled.
 const tabsOf = (page: Page, index: number) => strip(page, index).locator('button:not([aria-label])');
 const tab = (page: Page, index: number, name: string) => strip(page, index).getByRole('button', { name, exact: true });
-const row = (page: Page, name: string) => page.locator('[data-sidebar-tree]').getByRole('button', { name, exact: true });
+const row = (page: Page, name: string) => page.locator('[data-sidebar-tree]').getByRole('button', { name: new RegExp(`^${name}(\\.mdx?)?$`) });
 
 async function runCommand(page: Page, name: string) {
   await page.getByRole('button', { name: /Search & commands/ }).click();
@@ -253,7 +253,7 @@ test('the view mode belongs to the file: switching it in one group switches it i
   await expect(groups(page)).toHaveCount(2);
   const mode = (index: number) => group(page, index).getByLabel('View mode');
 
-  await expect(mode(0)).toHaveText('Reading');
+  await expect(mode(0)).toHaveText('Read');
   await mode(0).click(); await page.getByRole('menuitemcheckbox', { name: ('live').charAt(0).toUpperCase() + ('live').slice(1), exact: true }).click();
   await expect(mode(0)).toHaveText('Live');
   await expect(mode(1)).toHaveText('Live');
@@ -261,7 +261,7 @@ test('the view mode belongs to the file: switching it in one group switches it i
 
   // Another file keeps its own mode.
   await tab(page, 0, 'beta').click();
-  await expect(mode(0)).toHaveText('Reading');
+  await expect(mode(0)).toHaveText('Read');
   await expect(mode(1)).toHaveText('Live');
 });
 

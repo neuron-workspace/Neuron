@@ -161,7 +161,7 @@ export default function NoteTabs({ tabs, previewTab = null, activeTab, focused =
         aria-label="New tab"
         data-workspace-home
         title="New tab"
-        className="interactive grid h-[18px] w-[18px] self-center mx-1 shrink-0 place-items-center text-[var(--ink-muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)]"
+        className="interactive grid h-[18px] w-[18px] self-center mx-1 shrink-0 place-items-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)]"
         onClick={onNewTab}
       >
         <Plus className="h-3 w-3" />
@@ -170,7 +170,7 @@ export default function NoteTabs({ tabs, previewTab = null, activeTab, focused =
         type="button"
         aria-label="Open website tab"
         title="Open website tab"
-        className="interactive grid h-[18px] w-[18px] self-center mx-1 shrink-0 place-items-center text-[var(--ink-muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)]"
+        className="interactive grid h-[18px] w-[18px] self-center mx-1 shrink-0 place-items-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)]"
         onClick={onNewBrowser}
       >
         <Globe className="h-3 w-3" />

@@ -1,4 +1,4 @@
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Eye, Pencil, Columns2 } from 'lucide-react';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem } from '../components/ui/dropdown-menu';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactCodeMirrorRef } from '@uiw/react-codemirror';
@@ -78,14 +78,17 @@ export const EDITOR_MODE_SLOT = 'editor-mode-slot';
 
 export function ViewModeSelect({ value, onChange }: { value: EditMode; onChange: (mode: EditMode) => void }) {
   const picked = useRef(false);
+  const modes = { reading: { label: 'Read', Icon: Eye }, live: { label: 'Live', Icon: Pencil }, split: { label: 'Split', Icon: Columns2 } };
+  const current = modes[value] ?? modes.reading;
+  const CurrentIcon = current.Icon;
   return <DropdownMenu>
-    <DropdownMenuTrigger asChild><button aria-label="View mode" className="interactive flex h-6 items-center gap-1 rounded-md px-1 text-xs text-[var(--ink-secondary)] hover:bg-[var(--surface-hover)]">
-      {value[0].toUpperCase() + value.slice(1)} <ChevronDown className="h-3 w-3" />
+    <DropdownMenuTrigger asChild><button aria-label="View mode" className="interactive flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-[var(--ink-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)]">
+      <CurrentIcon className="h-3.5 w-3.5" aria-hidden /> {current.label} <ChevronDown className="h-3 w-3" />
     </button></DropdownMenuTrigger>
     <DropdownMenuContent align="end" className="min-w-[8.5rem] data-[state=closed]:!animate-none"
       onCloseAutoFocus={(event) => { if (picked.current) { picked.current = false; event.preventDefault(); } }}>
       {(['reading', 'live', 'split'] as const).map((mode) =>
-        <DropdownMenuCheckboxItem key={mode} checked={value === mode} onSelect={() => { picked.current = true; onChange(mode); }}>{mode[0].toUpperCase() + mode.slice(1)}</DropdownMenuCheckboxItem>)}
+        <DropdownMenuCheckboxItem key={mode} checked={value === mode} onSelect={() => { picked.current = true; onChange(mode); }}>{(() => { const Icon = modes[mode].Icon; return <><Icon className="mr-2 h-3.5 w-3.5" aria-hidden />{modes[mode].label}</>; })()}</DropdownMenuCheckboxItem>)}
     </DropdownMenuContent>
   </DropdownMenu>;
 }
@@ -180,17 +183,17 @@ function EditorPanel({ surface }: PanelContext) {
       <div className="min-h-0 flex-1">
         {mode === 'reading' && (
           <div className="h-full overflow-auto" onDoubleClick={() => setMode('live')}>
-            <MDXPreview mdxContent={noteContent} onToggleTask={(line, checked) => { const next = toggleTaskLine(noteContent, line, checked); if (next !== null) onChangeNote(next); }} onLineClick={() => undefined} wikiIndex={wikiIndex} notePath={selectedNote} onWikiLinkClick={openNote} />
+            <MDXPreview mdxContent={noteContent} onToggleTask={(line, checked) => { const next = toggleTaskLine(noteContent, line, checked); if (next !== null) onChangeNote(next); }} onLineClick={() => undefined} wikiIndex={wikiIndex} notesData={surface.notesData} notePath={selectedNote} onWikiLinkClick={openNote} />
           </div>
         )}
-        {mode === 'live' && <MDXPreview key={selectedNote} editable mdxContent={noteContent} onChangeSource={onChangeNote} colorScheme={scheme} wikiIndex={wikiIndex} notePath={selectedNote} onWikiLinkClick={openNote}
+        {mode === 'live' && <MDXPreview key={selectedNote} editable mdxContent={noteContent} onChangeSource={onChangeNote} colorScheme={scheme} wikiIndex={wikiIndex} notesData={surface.notesData} notePath={selectedNote} onWikiLinkClick={openNote}
           onToggleTask={(line, checked) => { const next = toggleTaskLine(noteContent, line, checked); if (next !== null) onChangeNote(next); }}
           onRequestRawMode={() => setMode('split')} tagSuggestions={surface.tagSuggestions}
           removeEmptyFrontmatter={surface.removeEmptyFrontmatter} defaultPropertiesCollapsed={surface.defaultPropertiesCollapsed} />}
         {mode === 'split' && (
           <div className="flex h-full divide-x divide-[var(--divider)]">
             <div className="min-w-0 flex-1"><WikiCompletionContext.Provider value={{ index: wikiIndex, from: selectedNote }}><Editor ref={source} value={noteContent} onChange={onChangeNote} colorScheme={scheme} notePath={selectedNote} /></WikiCompletionContext.Provider></div>
-            <div className="min-w-0 flex-1 overflow-auto"><MDXPreview mdxContent={noteContent} onToggleTask={(line, checked) => { const next = toggleTaskLine(noteContent, line, checked); if (next !== null) onChangeNote(next); }} onLineClick={() => undefined} wikiIndex={wikiIndex} notePath={selectedNote} onWikiLinkClick={openNote} revealLines={false} /></div>
+            <div className="min-w-0 flex-1 overflow-auto"><MDXPreview mdxContent={noteContent} onToggleTask={(line, checked) => { const next = toggleTaskLine(noteContent, line, checked); if (next !== null) onChangeNote(next); }} onLineClick={() => undefined} wikiIndex={wikiIndex} notesData={surface.notesData} notePath={selectedNote} onWikiLinkClick={openNote} revealLines={false} /></div>
           </div>
         )}
       </div>
@@ -220,7 +223,7 @@ function PreviewPanel({ spec, surface }: PanelContext) {
   const path = typeof spec.path === 'string' ? spec.path : surface.selectedNote;
   const note = surface.notesData.find((item) => item.path === path);
   const wikiIndex = useWikiIndex(surface.notesData);
-  return <MDXPreview mdxContent={note?.content ?? ''} onLineClick={() => undefined} wikiIndex={wikiIndex} notePath={path} onWikiLinkClick={surface.onSelectNote} />;
+  return <MDXPreview mdxContent={note?.content ?? ''} onLineClick={() => undefined} wikiIndex={wikiIndex} notesData={surface.notesData} notePath={path} onWikiLinkClick={surface.onSelectNote} />;
 }
 
 registerPanel('editor', EditorPanel);
