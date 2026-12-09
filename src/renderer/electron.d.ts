@@ -162,7 +162,8 @@ export interface ElectronAPI {
 
   /** Setup is restricted to Settings; workspace actions use the sender's workspace. */
   sync: {
-    webDavSetup: (dir: string, target: { url: string }, credentials: { username: string; password: string }) => Promise<SyncResult>;
+    webDavFingerprint: (dir: string, target: { url: string }) => Promise<SyncResult & { fingerprint?: string | null }>;
+    webDavSetup: (dir: string, target: { url: string; spkiPin?: string }, credentials: { username: string; password: string }) => Promise<SyncResult>;
     webDavNow: () => Promise<SyncResult>;
     onWebDavStatus: (callback: (status: import('../shared/sync-status').SyncStatus) => void) => () => void;
     /** False in a packaged build until sync's security gates pass (D39). */

@@ -22,6 +22,7 @@ import { WebDavRunner } from '../sync/webdav-runner';
 import { WebDavScheduler } from '../sync/webdav-scheduler';
 import { parseWebDavTarget, parseWebDavCredentials, WebDavCredentialStore, type WebDavTarget } from '../sync/webdav-setup';
 import { WebDavClient, probeWebDav } from '../sync/webdav-client';
+import { discoverSpki } from '../sync/sync-network';
 import { openSafe } from '../safe-fs';
 import {
   appWindows, entryOf, diagnostics, readSettings, writeSettings, isInstallWorkspace, usableRepo, CLOUD_HINTS, repoInfo, isFolder,
@@ -344,12 +345,23 @@ export function registerSyncIpc(): void {
     });
   });
 
+  ipcMain.handle('webdav:fingerprint', async (event, dir: unknown, rawTarget: unknown, ...extra: unknown[]) => {
+    const workspace = syncTarget(event, dir);
+    if (!workspace || extra.length) return { success: false, error: 'Not available here.' };
+    try {
+      const target = parseWebDavTarget(rawTarget);
+      if (target.spkiPin) throw new Error('Invalid WebDAV settings.');
+      return { success: true, fingerprint: new URL(target.url).protocol === 'https:' ? await discoverSpki(new URL(target.url)) : null };
+    } catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) }; }
+  });
+
   ipcMain.handle('webdav:setup', async (event, dir: unknown, rawTarget: unknown, rawCredentials: unknown, ...extra: unknown[]) => {
     const workspace = syncTarget(event, dir);
     if (!workspace || extra.length) return { success: false, error: 'Not available here.' };
     if (syncConfigOf(workspace.dir) || webDavConfigOf(workspace.dir) || (pendingSyncSetup.has(folderKey(workspace.dir)) || pairingHosts.has(folderKey(workspace.dir)))) return { success: false, error: 'This workspace already syncs.' };
     try {
       const target = parseWebDavTarget(rawTarget), credentials = parseWebDavCredentials(rawCredentials);
+      if (new URL(target.url).protocol === 'https:' && !target.spkiPin) throw new Error('Confirm the server fingerprint before connecting.');
       const keys = new WebDavCredentialStore(app.getPath('userData'), secretCodec());
       await probeWebDav(new WebDavClient(target.url, credentials.username, credentials.password, { spkiPin: target.spkiPin }));
       // Recheck after the network probe, which may overlap another setup.

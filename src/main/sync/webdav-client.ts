@@ -95,7 +95,7 @@ export class WebDavClient {
     if ((url.protocol === 'http:' && url.hostname !== '127.0.0.1') || url.username || url.password || url.search || url.hash || /%2f|%5c/i.test(url.pathname)) throw new Error('Invalid WebDAV URL');
     const origin = parseEndpoint(url.origin);
     if (!url.pathname.endsWith('/')) url.pathname += '/';
-    this.base = url; this.agents = pinnedAgents(origin, options);
+    this.base = url; this.agents = pinnedAgents(origin, { ...options, trustPinnedKey: !!options.spkiPin });
     parseWebDavCredentials({ username, password });
     this.authorization = `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
   }

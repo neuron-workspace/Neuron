@@ -63,6 +63,8 @@ export function checkSpkiPin(cert: { raw?: Buffer }, pin: string): Error | undef
 export interface NetworkOptions {
   /** base64 SHA-256 of the server's SPKI. Checked after normal certificate validation. */
   spkiPin?: string;
+  /** Trust the pinned key instead of the certificate chain (explicitly confirmed by the user). */
+  trustPinnedKey?: boolean;
   connectMs?: number;
   idleMs?: number;
   /** Test seam: replaces the system resolver. */
@@ -113,9 +115,39 @@ export function pinnedAgents(endpoint: URL, options: NetworkOptions = {}): Pinne
     rejectUnauthorized: true,
     checkServerIdentity: (hostname, cert) => tls.checkServerIdentity(hostname, cert) ?? (spki ? checkSpkiPin(cert, spki) : undefined),
   });
+  if (options.trustPinnedKey) {
+    if (!spki) throw new SyncError('workspace', 'A confirmed certificate pin is required.');
+    (httpsAgent as unknown as { createConnection: unknown }).createConnection = (opts: tls.ConnectionOptions, done: (error: Error | null, socket?: tls.TLSSocket) => void) => {
+      const socket = tls.connect({ ...opts, lookup, rejectUnauthorized: false, minVersion: 'TLSv1.2', session: undefined });
+      const timer = setTimeout(() => socket.destroy(new Error('WebDAV connection timed out.')), options.connectMs ?? NETWORK_DEFAULTS.connectMs);
+      socket.once('secureConnect', () => {
+        clearTimeout(timer);
+        const error = checkSpkiPin(socket.getPeerCertificate(true), spki);
+        if (error) { socket.destroy(error); done(error); } else done(null, socket);
+      });
+      socket.once('error', error => { clearTimeout(timer); done(error); });
+      return undefined;
+    };
+  }
   // Plain http only ever connects to a loopback answer, whatever the endpoint says.
   const httpAgent = new http.Agent({ keepAlive: true, maxSockets: 4, lookup: lookupFor(true) });
   return { httpAgent, httpsAgent, connectMs: options.connectMs ?? NETWORK_DEFAULTS.connectMs, idleMs: options.idleMs ?? NETWORK_DEFAULTS.idleMs };
+}
+
+/** Read only the public key before confirmation; no HTTP request or credentials are sent. */
+export function discoverSpki(endpoint: URL): Promise<string> {
+  if (endpoint.protocol !== 'https:') throw new SyncError('workspace', HTTPS_ONLY);
+  const host = endpoint.hostname.replace(/^\[|\]$/g, '');
+  return new Promise((resolve, reject) => {
+    const socket = tls.connect({ host, port: Number(endpoint.port) || 443, servername: isIP(host) ? undefined : host, rejectUnauthorized: false, minVersion: 'TLSv1.2' });
+    const timer = setTimeout(() => socket.destroy(new Error('WebDAV connection timed out.')), NETWORK_DEFAULTS.connectMs);
+    socket.once('secureConnect', () => {
+      clearTimeout(timer);
+      try { resolve(spkiPin(socket.getPeerCertificate(true))); } catch (error) { reject(error); }
+      socket.destroy();
+    });
+    socket.once('error', error => { clearTimeout(timer); reject(error); });
+  });
 }
 
 /**

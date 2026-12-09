@@ -27,7 +27,7 @@ export function parseWebDavCredentials(raw: unknown): WebDavCredentials {
   return { username: value.username, password: value.password };
 }
 
-interface Entry { username: EncryptedSecret; password: EncryptedSecret; binding: string }
+interface Entry { username: EncryptedSecret; password: EncryptedSecret; pin?: EncryptedSecret; binding: string }
 const bindingOf = (target: WebDavTarget) => createHash('sha256').update(JSON.stringify([target.url, target.spkiPin ?? ''])).digest('hex');
 
 /** Credentials are bound to the exact endpoint and certificate pin, and never exposed to a renderer. */
@@ -36,7 +36,7 @@ export class WebDavCredentialStore {
   save(key: string, target: WebDavTarget, credentials: WebDavCredentials): void {
     const file = loadCredentialFile(this.userData);
     const entries = this.entries(file.webdav);
-    entries[credentialIdOf(key)] = { username: encodeSecret(credentials.username, this.codec), password: encodeSecret(credentials.password, this.codec), binding: bindingOf(target) };
+    entries[credentialIdOf(key)] = { username: encodeSecret(credentials.username, this.codec), password: encodeSecret(credentials.password, this.codec), ...(target.spkiPin ? { pin: encodeSecret(target.spkiPin, this.codec) } : {}), binding: bindingOf(target) };
     file.webdav = entries;
     writePrivate(credentialsFileOf(this.userData), file);
   }
@@ -44,6 +44,7 @@ export class WebDavCredentialStore {
     const entry = this.entries(loadCredentialFile(this.userData).webdav)[credentialIdOf(key)];
     if (!entry) return null;
     if (entry.binding !== bindingOf(target)) throw new Error('The saved WebDAV credentials belong to a different server or certificate.');
+    if (entry.pin && (typeof entry.pin === 'string' || decodeSecret(entry.pin, this.codec) !== target.spkiPin)) throw new Error('The saved WebDAV certificate pin could not be opened or does not match.');
     if (typeof entry.username === 'string' || typeof entry.password === 'string') throw new Error('The saved WebDAV credentials are damaged.');
     const username = decodeSecret(entry.username, this.codec), password = decodeSecret(entry.password, this.codec);
     if (!username || !password) throw new Error('The saved WebDAV credentials could not be opened with this computer’s keychain.');
