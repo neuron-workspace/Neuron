@@ -21,6 +21,11 @@ const bundle = await build({ stdin: { contents: `
   export * from './src/main/workspace-rename';
   export { fileKind } from './src/shared/file-kinds';
   export * from './src/main/safe-fs';
+  export { validPdfExport } from './src/main/ipc/board-export-validation';
+  export { boardImageData } from './src/main/ipc/board-image-data';
+  export { workspaceWritable, isPermissionError } from './src/main/ipc/workspace-permission';
+  export { activityEnabled, setActivityEnabled } from './src/main/ipc/activity';
+  export { compareProviderConflict, resolveProviderConflict } from './src/main/sync/provider-conflicts';
 `, resolveDir: process.cwd(), loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', write: false });
 const policy = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'));
 
@@ -49,11 +54,19 @@ const selected = topLevel.filter(({ node, ast }) => {
   if (ts.isFunctionDeclaration(node)) return helpers.has(node.name?.text);
   return false;
 }).map(statementText).join('\n');
+const nested = [];
+for (const ast of asts) {
+  const visit = (node) => {
+    if (ts.isVariableStatement(node) && node.declarationList.declarations.some((d) => ['listRows', 'providerTarget'].includes(d.name.getText(ast)))) nested.push(node.getText(ast));
+    ts.forEachChild(node, visit);
+  };
+  visit(ast);
+}
 const htmxSource = readFileSync(new URL('../../src/main/htmx/index.ts', import.meta.url), 'utf8');
 const htmxAst = ts.createSourceFile('index.ts', htmxSource, ts.ScriptTarget.Latest, true);
 const calls = [...asts.flatMap((ast) => registrations(ast)), ...registrations(htmxAst)];
 const handlerSource = calls.map((node) => node.getText() + ';').join('\n');
-const { outputText } = ts.transpileModule(selected + '\n' + handlerSource, { compilerOptions: { target: ts.ScriptTarget.ES2022 } });
+const { outputText } = ts.transpileModule(selected + '\n' + nested.join('\n') + '\n' + handlerSource, { compilerOptions: { target: ts.ScriptTarget.ES2022 } });
 const handlers = new Map();
 const mainFrame = {};
 const sender = { id: 1, mainFrame, send: () => {} };
@@ -86,6 +99,12 @@ const context = vm.createContext({
   ipcMain: { handle: (name, fn) => handlers.set(name, fn), on: (name, fn) => handlers.set(name, fn) },
   path, process, randomBytes, Object, Date: { now: () => 123 },
   Buffer,
+  validPdfExport: policy.validPdfExport, boardImageData: policy.boardImageData, workspaceWritable: policy.workspaceWritable, isPermissionError: policy.isPermissionError,
+  activityEnabled: policy.activityEnabled, setActivityEnabled: policy.setActivityEnabled, recentActivity: (dir) => { effect('activity')(dir); return []; },
+  openSettingsOpener: () => '/workspace', usableRepo: () => true, isInstallWorkspace: () => false, isFolder: () => true,
+  listedWorkspaces: (recent) => recent.map((dir) => ({ dir })), listProviderConflicts: async () => [],
+  compareProviderConflict: policy.compareProviderConflict, resolveProviderConflict: policy.resolveProviderConflict, writeJournal: {}, notifySyncChanged: effect('syncChanged'),
+  dialog: { showSaveDialog: async () => { effect('saveDialog')(); return { canceled: true }; } },
   createSaveQueue: policy.createSaveQueue, saveKey: policy.saveKey,
   isOutsideChange: policy.isOutsideChange, SAVE_CONFLICT: policy.SAVE_CONFLICT, saveConflict: policy.saveConflict, textHash: policy.textHash,
   NOTE_READ_LIMIT: policy.NOTE_READ_LIMIT, TOO_LARGE_TO_OPEN: policy.TOO_LARGE_TO_OPEN, TOO_LARGE_TO_SAVE: policy.TOO_LARGE_TO_SAVE,
@@ -106,7 +125,7 @@ const context = vm.createContext({
   resolveInside: policy.resolveInside,
   realpathInside: (...args) => !checkRealPaths || policy.realpathInside(...args),
   resolveInWorkspace: policy.resolveInWorkspace,
-  textGuard: () => 'free', capturePreImage: () => { captures++; },
+  logSave: () => {}, textGuard: () => 'free', capturePreImage: () => { captures++; },
   settingsSectionOf: policy.settingsSectionOf,
   folderKey: policy.folderKey, withName: policy.withName,
   readSettings: () => settings,
@@ -165,6 +184,8 @@ const contracts = {
   'settings:set-secret': ['provider', 'apiKey', 'secret'], 'settings:has-secret': ['provider', 'apiKey'],
   'repository:get-current': [], 'repository:list-recent': [], 'repository:create': [], 'repository:open': [],
   'repository:switch': ['/workspace'], 'repository:set-name': ['/workspace', 'Name'],
+  'repository:activity': [], 'repository:set-activity': [true], 'repository:writable': ['note.md'],
+  'board:image-data': ['image.png'], 'board:export-pdf': ['board', ['data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB']],
   'repository:remove': ['/workspace'], 'repository:reveal': ['/workspace'],
   'templates:list': [], 'templates:create': ['starter'],
   'notes:list': [], 'workspace:entries': [], 'workspace:file-base': [], 'workspace:reveal': ['note.md'],
@@ -181,6 +202,8 @@ const contracts = {
   'htmx-views:open': ['view.html', 'dark'], 'htmx-views:approve': ['view.html', 'a'.repeat(64)],
   'htmx-views:close': ['session-id'], 'htmx-views:reset-approval': ['view.html'], 'htmx-views:list-trusted': [],
   // Sync: the Settings window only (it loads no plugins).
+  'sync:provider-list': [], 'sync:provider-compare': ['/recent', 'note (1).md'],
+  'sync:provider-resolve': ['/recent', 'note (1).md', 'note.md', 'mine', 'a'.repeat(64), 'b'.repeat(64)],
   'sync:available': [], 'sync:status': [], 'sync:list': [], 'sync:setup': ['/recent'], 'sync:confirm': ['/recent', 'ABCD-EFGH-JK'], 'sync:cancel': ['/recent'],
   'sync:join': ['/recent', 'recovery key'], 'sync:now': ['/recent'], 'sync:approve': ['/recent', 'a'.repeat(64)],
   'sync:clear-alarm': ['/recent'], 'sync:disable': ['/recent'],
@@ -259,16 +282,19 @@ const assertFailure = (name, result) => {
   else if (name === 'journal:list') assert.equal(result.length, 0, name);
   else if (name === 'templates:create') assert.equal(typeof result.error, 'string', name);
   else if (name === 'htmx-views:open') assert.equal(result.status, 'error', name);
+  else if (name === 'board:image-data') assert.equal(result, null, name);
+  else if (name === 'repository:writable') assert.equal(result, false, name);
+  else if (name === 'sync:provider-list') assert.equal(result.length, 0, name);
   else if (name === 'sync:list') assert.equal(result.length, 0, name);
   else if (name === 'sync:available') assert.equal(result, false, name);
   else if (name === 'sync:status') assert.equal(result, null, name);
   else assert.equal(result?.success, false, name);
 };
 let badTypes = 0;
-async function rejectArgs(name, args) {
+async function rejectArgs(name, args, senderEvent = event) {
   const before = [writes.length, removed.length, effects.length, revealed.length, captures, JSON.stringify(settings)];
   if (name === 'terminal:spawn') await assert.rejects(async () => handlers.get(name)(event, ...args), /Invalid terminal options/);
-  else assertFailure(name, await handlers.get(name)(event, ...args));
+  else assertFailure(name, await handlers.get(name)(senderEvent, ...args));
   assert.deepEqual([writes.length, removed.length, effects.length, revealed.length, captures, JSON.stringify(settings)], before, `${name}: no side effects`);
   badTypes++;
 }
@@ -279,7 +305,8 @@ for (const [name, args] of Object.entries(contracts)) {
   for (let index = 0; index < args.length; index++) {
     if (name === 'settings:set' && index === 1) continue; // value is intentionally unknown, not a string contract
     for (const bad of wrongTypes) {
-      if (typeof args[index] === 'number' && typeof bad === 'number') continue;
+      if (typeof args[index] === typeof bad && ['number', 'boolean'].includes(typeof bad)) continue;
+      if (name === 'repository:writable' && bad === undefined) continue;
       if (typeof args[index] === 'object' && bad && !Array.isArray(bad) && Object.getPrototypeOf(bad) === Object.prototype) continue;
       if (bad === undefined && ['terminal:spawn', 'journal:list'].includes(name)) continue;
       if (bad === undefined && name === 'htmx-views:open' && index === 1) continue;
@@ -316,6 +343,67 @@ for (const key of ['__proto__', 'constructor', 'prototype']) {
     ['settings:has-secret', [key, 'apiKey']], ['settings:has-secret', ['provider', key]],
     ['repository:set-name', [key, 'Name']],
   ]) await rejectArgs(name, args);
+}
+
+// Exercise the new contracts from their authorized windows, including the real
+// file and conflict validators, and reject other legitimate window kinds.
+{
+  const root = realFs.mkdtempSync(path.join(tmpdir(), 'neuron-contract-'));
+  const frame = {}, contents = { id: 8, mainFrame: frame };
+  const settingsEntry = { window: { webContents: contents, isDestroyed: () => false }, kind: 'settings', repo: null };
+  const settingsEvent = { sender: contents, senderFrame: frame };
+  appWindows.set(8, settingsEntry);
+  const previousSettings = settings;
+  try {
+    entry.repo = root;
+    settings = { repositories: { recent: [root] } };
+    context.openSettingsOpener = () => root;
+    realFs.writeFileSync(path.join(root, 'image.png'), 'image');
+    realFs.writeFileSync(path.join(root, 'note.md'), 'mine');
+    realFs.writeFileSync(path.join(root, 'note (1).md'), 'theirs');
+    assert.equal(await handlers.get('board:image-data')(event, 'image.png'), 'data:image/png;base64,aW1hZ2U=');
+    for (const bad of ['../image.png', '.git/config.png', 'note.md', 'https://example.com/a.png']) await rejectArgs('board:image-data', [bad]);
+    assert.equal((await handlers.get('board:export-pdf')(event, ...contracts['board:export-pdf'])).success, true);
+    effects.splice(0);
+    for (const args of [['../board', contracts['board:export-pdf'][1]], ['board', []], ['board', ['data:image/png;base64,invalid']]]) await rejectArgs('board:export-pdf', args);
+    for (const name of ['board:image-data', 'board:export-pdf', 'repository:writable']) await rejectArgs(name, contracts[name], settingsEvent);
+    assert.equal(await handlers.get('repository:writable')(event), true);
+    assert.equal(await handlers.get('repository:writable')(event, 'note.md'), true);
+    await rejectArgs('repository:writable', ['../outside']);
+    assert.equal((await handlers.get('repository:activity')(event)).enabled, false);
+    assert.equal((await handlers.get('repository:set-activity')(event, true)).success, true);
+    assert.equal((await handlers.get('repository:activity')(settingsEvent)).enabled, true);
+    assert.equal((await handlers.get('repository:set-activity')(settingsEvent, false)).success, true);
+    effects.splice(0);
+    assert.equal((await handlers.get('sync:provider-list')(settingsEvent)).length, 1);
+    const comparison = await handlers.get('sync:provider-compare')(settingsEvent, root, 'note (1).md');
+    assert.equal(comparison.success, true);
+    assert.equal(comparison.comparison.mine, 'mine');
+    assert.equal(comparison.comparison.theirs, 'theirs');
+    const resolution = [root, 'note (1).md', 'note.md', 'mine', comparison.comparison.mineHash, comparison.comparison.theirsHash];
+    for (const name of ['sync:provider-compare', 'sync:provider-resolve']) {
+      const valid = name.endsWith('compare') ? resolution.slice(0, 2) : resolution;
+      for (let i = 0; i < valid.length; i++) {
+        const bad = [...valid]; bad[i] = null;
+        await rejectArgs(name, bad, settingsEvent);
+      }
+      await rejectArgs(name, ['/unknown', ...valid.slice(1)], settingsEvent);
+    }
+    for (const [index, bad] of [[1, '../outside.md'], [2, '../outside.md'], [3, 'invalid'], [4, 'invalid'], [5, 'invalid']]) {
+      const args = [...resolution]; args[index] = bad;
+      await rejectArgs('sync:provider-resolve', args, settingsEvent);
+    }
+    await rejectArgs('sync:provider-compare', [root, '../outside.md'], settingsEvent);
+    assert.equal(realFs.readFileSync(path.join(root, 'note.md'), 'utf8'), 'mine');
+    assert.equal(realFs.readFileSync(path.join(root, 'note (1).md'), 'utf8'), 'theirs');
+    context.writeJournal = { capturePreImage: () => ({ status: 'captured' }) };
+    assert.equal((await handlers.get('sync:provider-resolve')(settingsEvent, ...resolution)).success, true);
+    assert.equal(realFs.existsSync(path.join(root, 'note (1).md')), false);
+  } finally {
+    entry.repo = '/workspace'; settings = previousSettings; appWindows.delete(8);
+    effects.splice(0);
+    realFs.rmSync(root, { recursive: true, force: true });
+  }
 }
 
 // All workspace-relative handlers exercise the real lexical AND realpath policy.
@@ -795,4 +883,3 @@ try {
 }
 
 console.log(`main-guards: ${handlers.size} handlers, ${refused} sender refusals, ${badTypes} argument/path refusals; reveal, 25 MB limit, delete, 5 save scenarios, secrets and ai:complete passed`);
-
