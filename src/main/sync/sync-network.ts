@@ -55,8 +55,11 @@ export function spkiPin(cert: { raw?: Buffer } | Buffer): string {
   return createHash('sha256').update(spki).digest('base64');
 }
 
+/** The `code` of the error a pin mismatch raises, so callers can treat it as a hard stop. */
+export const PIN_MISMATCH = 'ERR_SPKI_PIN_MISMATCH';
+
 export function checkSpkiPin(cert: { raw?: Buffer }, pin: string): Error | undefined {
-  try { return spkiPin(cert) === pin ? undefined : new Error('The server certificate does not match the pinned key.'); }
+  try { return spkiPin(cert) === pin ? undefined : Object.assign(new Error('The server certificate does not match the pinned key.'), { code: PIN_MISMATCH }); }
   catch (e) { return e instanceof Error ? e : new Error(String(e)); }
 }
 
@@ -115,11 +118,13 @@ export function pinnedAgents(endpoint: URL, options: NetworkOptions = {}): Pinne
     rejectUnauthorized: true,
     checkServerIdentity: (hostname, cert) => tls.checkServerIdentity(hostname, cert) ?? (spki ? checkSpkiPin(cert, spki) : undefined),
   });
+  // A self-signed server the user confirmed: the pin replaces the chain, as for a LAN peer.
+  // The pin is checked before the socket reaches a request; no session resumption skips it.
   if (options.trustPinnedKey) {
     if (!spki) throw new SyncError('workspace', 'A confirmed certificate pin is required.');
     (httpsAgent as unknown as { createConnection: unknown }).createConnection = (opts: tls.ConnectionOptions, done: (error: Error | null, socket?: tls.TLSSocket) => void) => {
       const socket = tls.connect({ ...opts, lookup, rejectUnauthorized: false, minVersion: 'TLSv1.2', session: undefined });
-      const timer = setTimeout(() => socket.destroy(new Error('WebDAV connection timed out.')), options.connectMs ?? NETWORK_DEFAULTS.connectMs);
+      const timer = setTimeout(() => socket.destroy(new Error('The server did not answer in time.')), options.connectMs ?? NETWORK_DEFAULTS.connectMs);
       socket.once('secureConnect', () => {
         clearTimeout(timer);
         const error = checkSpkiPin(socket.getPeerCertificate(true), spki);
@@ -134,19 +139,26 @@ export function pinnedAgents(endpoint: URL, options: NetworkOptions = {}): Pinne
   return { httpAgent, httpsAgent, connectMs: options.connectMs ?? NETWORK_DEFAULTS.connectMs, idleMs: options.idleMs ?? NETWORK_DEFAULTS.idleMs };
 }
 
-/** Read only the public key before confirmation; no HTTP request or credentials are sent. */
-export function discoverSpki(endpoint: URL): Promise<string> {
-  if (endpoint.protocol !== 'https:') throw new SyncError('workspace', HTTPS_ONLY);
+/**
+ * Before setup: the server key's pin, and whether the certificate is publicly trusted for
+ * this host name (chain and name both check out). Only a TLS handshake: no HTTP request, no
+ * credentials. Nothing here grants trust; a later connection enforces the pin the user confirms.
+ */
+export function discoverSpki(endpoint: URL, options: Pick<NetworkOptions, 'connectMs'> = {}): Promise<{ pin: string; trusted: boolean }> {
+  if (endpoint.protocol !== 'https:') return Promise.reject(new SyncError('workspace', HTTPS_ONLY));
   const host = endpoint.hostname.replace(/^\[|\]$/g, '');
   return new Promise((resolve, reject) => {
     const socket = tls.connect({ host, port: Number(endpoint.port) || 443, servername: isIP(host) ? undefined : host, rejectUnauthorized: false, minVersion: 'TLSv1.2' });
-    const timer = setTimeout(() => socket.destroy(new Error('WebDAV connection timed out.')), NETWORK_DEFAULTS.connectMs);
+    const timer = setTimeout(() => socket.destroy(new Error('The server did not answer in time.')), options.connectMs ?? NETWORK_DEFAULTS.connectMs);
     socket.once('secureConnect', () => {
       clearTimeout(timer);
-      try { resolve(spkiPin(socket.getPeerCertificate(true))); } catch (error) { reject(error); }
+      try {
+        const cert = socket.getPeerCertificate(true);
+        resolve({ pin: spkiPin(cert), trusted: socket.authorized && !tls.checkServerIdentity(host, cert) });
+      } catch (error) { reject(error); }
       socket.destroy();
     });
-    socket.once('error', error => { clearTimeout(timer); reject(error); });
+    socket.once('error', error => { clearTimeout(timer); reject(new Error(`Could not reach the server: ${error.message}`)); });
   });
 }
 

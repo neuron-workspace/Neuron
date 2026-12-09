@@ -81,12 +81,16 @@ const revealed = [];
 let captures = 0;
 // The keychain the handlers see, and the AI provider stubs; swapped by the secret checks below.
 const keychain = { codec: { available: true } };
+// What the stubbed TLS handshake of webdav:fingerprint reports.
+let discovered = { pin: 'P'.repeat(43) + '=', trusted: false };
 const ai = { generateText: effect('generateText') };
 const context = vm.createContext({
   parseWebDavTarget: policy.parseWebDavTarget, parseWebDavCredentials: policy.parseWebDavCredentials, storeOf: () => null, pendingSyncSetup: new Map(), pairingHosts: new Map(),
   appWindows, ptyOwner: new Map([[7, 1]]), syncHosts: new Map(), webDavHosts: new Map(), syncEnabled: () => true,
   ipcMain: { handle: (name, fn) => handlers.set(name, fn), on: (name, fn) => handlers.set(name, fn) },
-  path, process, randomBytes, Object, Date: { now: () => 123 },
+  path, process, randomBytes, Object, Date: { now: () => 123 }, URL,
+  // The only network step of webdav:fingerprint; denied senders must never reach it.
+  discoverSpki: async (url) => { effects.push(['discoverSpki', url.href]); return discovered; },
   Buffer,
   createSaveQueue: policy.createSaveQueue, saveKey: policy.saveKey,
   isOutsideChange: policy.isOutsideChange, SAVE_CONFLICT: policy.SAVE_CONFLICT, saveConflict: policy.saveConflict, textHash: policy.textHash,
@@ -183,7 +187,9 @@ const contracts = {
   'htmx-views:open': ['view.html', 'dark'], 'htmx-views:approve': ['view.html', 'a'.repeat(64)],
   'htmx-views:close': ['session-id'], 'htmx-views:reset-approval': ['view.html'], 'htmx-views:list-trusted': [],
   // Sync: the Settings window only (it loads no plugins).
-  'webdav:setup': ['/recent', { url: 'https://example.com/dav/' }, { username: 'user', password: 'secret' }], 'webdav:now': [], 'sync:available': [], 'sync:status': [], 'sync:list': [], 'sync:setup': ['/recent'], 'sync:confirm': ['/recent', 'ABCD-EFGH-JK'], 'sync:cancel': ['/recent'],
+  'webdav:setup': ['/recent', { url: 'https://example.com/dav/' }, { username: 'user', password: 'secret' }], 'webdav:now': [],
+  // Opens a TLS handshake to a host the sender names: Settings only, and it returns only the server key's pin.
+  'webdav:fingerprint': ['/recent', { url: 'https://example.com/dav/' }], 'sync:available': [], 'sync:status': [], 'sync:list': [], 'sync:setup': ['/recent'], 'sync:confirm': ['/recent', 'ABCD-EFGH-JK'], 'sync:cancel': ['/recent'],
   'sync:join': ['/recent', 'recovery key'], 'sync:now': ['/recent'], 'sync:approve': ['/recent', 'a'.repeat(64)],
   'sync:clear-alarm': ['/recent'], 'sync:disable': ['/recent'],
   'sync:pair-new': ['/recent', 'start'], 'sync:pair-add': ['/recent', 'accept', 'a'.repeat(32)],
@@ -285,10 +291,29 @@ async function rejectArgs(name, args) {
   badTypes++;
 }
 // A workspace window -- where renderer plugins run -- cannot drive sync at all, even with valid arguments.
-for (const name of Object.keys(contracts).filter((n) => n.startsWith('sync:'))) await rejectArgs(name, contracts[name]);
+for (const name of Object.keys(contracts).filter((n) => n.startsWith('sync:') || n === 'webdav:setup' || n === 'webdav:fingerprint')) await rejectArgs(name, contracts[name]);
 // Exercise WebDAV input validation as an authorized Settings sender, before any network or keychain work.
 entry.kind = 'settings';
 context.usableRepo = () => true;
+for (const args of [
+  ['/unknown', contracts['webdav:fingerprint'][1]],
+  ['/recent', { url: 'https://example.com/dav/', spkiPin: 'A'.repeat(43) + '=' }],
+  ['/recent', { url: 'http://example.com/dav/' }],
+  ['/recent', { url: 'https://example.com/dav/', extra: true }],
+  ['/recent', 'https://example.com/dav/'],
+  [...contracts['webdav:fingerprint'], 'extra'],
+]) await rejectArgs('webdav:fingerprint', args);
+// An untrusted certificate returns its pin to confirm; a trusted one (or loopback http) returns null. Nothing else.
+const fingerprint = async (...args) => JSON.parse(JSON.stringify(await handlers.get('webdav:fingerprint')(event, ...args)));
+assert.deepEqual(await fingerprint(...contracts['webdav:fingerprint']), { success: true, fingerprint: discovered.pin });
+assert.deepEqual(effects.splice(0), [['discoverSpki', 'https://example.com/dav/']]);
+discovered = { pin: discovered.pin, trusted: true };
+assert.deepEqual(await fingerprint(...contracts['webdav:fingerprint']), { success: true, fingerprint: null });
+assert.equal(effects.splice(0).length, 1);
+assert.deepEqual(await fingerprint('/recent', { url: 'http://127.0.0.1:8080/dav/' }), { success: true, fingerprint: null });
+assert.equal(effects.length, 0, 'loopback http needs no handshake');
+// A pin with plain http is refused: it would never be checked.
+assert.match((await handlers.get('webdav:setup')(event, '/recent', { url: 'http://127.0.0.1:8080/dav/', spkiPin: 'A'.repeat(43) + '=' }, { username: 'u', password: 'p' })).error, /HTTPS/);
 for (const args of [
   ['/unknown', ...contracts['webdav:setup'].slice(1)],
   ['/recent', { url: 'http://example.com/' }, { username: 'u', password: 'p' }],

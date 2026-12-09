@@ -4,6 +4,16 @@ WebDAV setup in Neuron is still under development. The information below helps y
 
 WebDAV plain sync stores readable files and their real paths on the server. Choose a dedicated remote folder and protect access to it. Use HTTPS and a separate app password for each device. The server must honor conditional writes and provide strong ETags; a connection test will refuse an incompatible server.
 
+## Self-signed certificates (NAS, home servers)
+
+A server with a publicly trusted certificate connects without extra steps. If the certificate is not publicly trusted (for example, a self-signed certificate on a Synology or QNAP NAS), Settings shows the server's key fingerprint (SPKI-SHA256, base64) before connecting. Compare it with the fingerprint from the server itself, then confirm. On the server, or any computer that reaches it directly, this prints the fingerprint:
+
+```sh
+openssl s_client -connect nas.example:443 </dev/null 2>/dev/null | openssl x509 -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | openssl enc -base64
+```
+
+From then on Neuron trusts only that key for this server. If the key ever changes, sync stops with an explanation, and there is no option to ignore it. If you replaced the certificate yourself, turn off sync for the workspace and set up WebDAV again to confirm the new fingerprint. Plain `http` is allowed only to `127.0.0.1`.
+
 ## Nextcloud
 
 1. In Nextcloud, open your personal settings, then **Security**. Create a device-specific app password and save it when shown.

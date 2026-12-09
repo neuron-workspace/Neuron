@@ -31,6 +31,18 @@ export interface WebDavRunnerDeps extends WorkspaceIODeps {
   createClient?: (target: WebDavTarget, username: string, password: string) => WebDavClient;
 }
 
+const stateDirOf = (userData: string, key: string) => path.join(userData, 'sync', 'webdav', digest(key));
+
+/**
+ * A new setup (another server, account or confirmed pin) starts with no shared base, so files
+ * that differ become conflict copies rather than overwrites. Refused while an old pass still runs.
+ */
+export function forgetWebDavState(userData: string, root: string): void {
+  const key = folderKey(fs.realpathSync(root));
+  if (running.has(key)) throw new Error('A WebDAV pass is still finishing for this workspace. Try again in a moment.');
+  fs.rmSync(stateDirOf(userData, key), { recursive: true, force: true });
+}
+
 /** One configured workspace. Credentials are stored under its canonical root path. */
 export class WebDavRunner {
   constructor(private readonly deps: WebDavRunnerDeps) {}
@@ -45,7 +57,7 @@ export class WebDavRunner {
       const credentials = new WebDavCredentialStore(this.deps.userData, this.deps.codec).get(key, target);
       if (!credentials) throw new Error('The WebDAV credentials are missing.');
       const binding = digest(JSON.stringify([target.url, target.spkiPin ?? '', credentials.username]));
-      const store = new StateStore(path.join(this.deps.userData, 'sync', 'webdav', digest(key)));
+      const store = new StateStore(stateDirOf(this.deps.userData, key));
       const previous = await store.read(stateSchema);
       if (previous && previous.binding !== binding) throw new Error('WebDAV state belongs to a different server or account.');
       const client = this.deps.createClient

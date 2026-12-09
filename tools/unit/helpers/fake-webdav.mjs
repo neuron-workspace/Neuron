@@ -1,10 +1,12 @@
 ﻿import http from 'node:http';
+import https from 'node:https';
 import { once } from 'node:events';
 
-export async function startFakeWebDav() {
+/** `tlsOptions` ({ cert, key } PEM): serve https instead of loopback http. */
+export async function startFakeWebDav(tlsOptions) {
   const files = new Map(), dirs = new Set(['/dav/']);
   const fake = { ignoreIfNoneMatch: false, ignoreIfMatch: false, ignoreOverwrite: false, hostileXml: '', foreignHref: false, requests: [] };
-  const server = http.createServer(async (req, res) => {
+  const handler = async (req, res) => {
     const chunks = []; for await (const chunk of req) chunks.push(chunk);
     const body = Buffer.concat(chunks), path = new URL(req.url, 'http://localhost').pathname;
     fake.requests.push({ method: req.method, path, headers: req.headers });
@@ -34,10 +36,11 @@ export async function startFakeWebDav() {
       return reply(207, `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">${rows}</d:multistatus>`);
     }
     reply(405);
-  });
+  };
+  const server = tlsOptions ? https.createServer(tlsOptions, handler) : http.createServer(handler);
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
-  fake.url = `http://127.0.0.1:${server.address().port}/dav/`;
-  fake.close = () => new Promise((resolve, reject) => server.close(e => e ? reject(e) : resolve()));
+  fake.url = `${tlsOptions ? 'https' : 'http'}://127.0.0.1:${server.address().port}/dav/`;
+  fake.close = () => new Promise((resolve, reject) => { server.closeAllConnections?.(); server.close(e => e ? reject(e) : resolve()); });
   return fake;
 }
 

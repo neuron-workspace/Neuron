@@ -54,4 +54,14 @@ const stopped = new WebDavScheduler({ timers, now: () => now, run: () => new Pro
 stopped.start(); stopped.stop(); releaseStopped(); await flush();
 assert.deepEqual(stoppedEvents.map(s => s.state), ['syncing']);
 assert.equal(pending.size, 0);
+
+// A hard stop (the server key changed): alarm with the reason, no retry, and nothing restarts it.
+let hardCalls = 0;
+const hard = new WebDavScheduler({ timers, now: () => now, run: async () => { hardCalls++; throw Object.assign(new Error('certificate changed'), { hardStop: true }); }, list: async () => [], onStatus: () => {} });
+const halted = await hard.pass();
+assert.equal(halted.state, 'alarm'); assert.equal(halted.reason, 'certificate changed');
+assert.equal(pending.size, 0, 'no retry after a hard stop');
+hard.focus(); hard.touch(); await hard.pass(); await advance(1_000_000);
+assert.equal(hardCalls, 1);
+assert.equal(hard.current().state, 'alarm');
 console.log('WebDAV scheduler tests passed');

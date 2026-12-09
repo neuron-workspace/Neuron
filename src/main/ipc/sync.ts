@@ -18,7 +18,7 @@ import {
   sameOAuthStore, signIn, signOut, storeOf, STORE_NAMES, tokenStoreFor, type OAuthOverrides,
 } from '../sync/store-setup';
 import { createWorkspaceIO } from '../sync/workspace-io';
-import { WebDavRunner } from '../sync/webdav-runner';
+import { WebDavRunner, forgetWebDavState } from '../sync/webdav-runner';
 import { WebDavScheduler } from '../sync/webdav-scheduler';
 import { parseWebDavTarget, parseWebDavCredentials, WebDavCredentialStore, type WebDavTarget } from '../sync/webdav-setup';
 import { WebDavClient, probeWebDav } from '../sync/webdav-client';
@@ -316,7 +316,7 @@ export function registerSyncIpc(): void {
     const host = webDavHosts.get(folderKey(entry.repo))?.host;
     if (!host) return { success: false, error: 'WebDAV is not running for this workspace.' };
     const status = await host.pass();
-    return status.state === 'paused' ? { success: false, error: status.reason } : { success: true };
+    return status.state === 'paused' || status.state === 'alarm' ? { success: false, error: status.reason } : { success: true };
   });
 
   // Whether this build offers sync at all: Settings hides the section when not.
@@ -345,13 +345,18 @@ export function registerSyncIpc(): void {
     });
   });
 
+  // Settings only: the key a server presents, to confirm before setup. null when the certificate
+  // is publicly trusted (or for loopback http), so setup needs no pin.
   ipcMain.handle('webdav:fingerprint', async (event, dir: unknown, rawTarget: unknown, ...extra: unknown[]) => {
     const workspace = syncTarget(event, dir);
     if (!workspace || extra.length) return { success: false, error: 'Not available here.' };
     try {
       const target = parseWebDavTarget(rawTarget);
       if (target.spkiPin) throw new Error('Invalid WebDAV settings.');
-      return { success: true, fingerprint: new URL(target.url).protocol === 'https:' ? await discoverSpki(new URL(target.url)) : null };
+      const url = new URL(target.url);
+      if (url.protocol !== 'https:') return { success: true, fingerprint: null };
+      const { pin, trusted } = await discoverSpki(url);
+      return { success: true, fingerprint: trusted ? null : pin };
     } catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) }; }
   });
 
@@ -360,13 +365,14 @@ export function registerSyncIpc(): void {
     if (!workspace || extra.length) return { success: false, error: 'Not available here.' };
     if (syncConfigOf(workspace.dir) || webDavConfigOf(workspace.dir) || (pendingSyncSetup.has(folderKey(workspace.dir)) || pairingHosts.has(folderKey(workspace.dir)))) return { success: false, error: 'This workspace already syncs.' };
     try {
+      // With a confirmed pin, only that key is trusted; without one, only a publicly trusted certificate.
       const target = parseWebDavTarget(rawTarget), credentials = parseWebDavCredentials(rawCredentials);
-      if (new URL(target.url).protocol === 'https:' && !target.spkiPin) throw new Error('Confirm the server fingerprint before connecting.');
       const keys = new WebDavCredentialStore(app.getPath('userData'), secretCodec());
       await probeWebDav(new WebDavClient(target.url, credentials.username, credentials.password, { spkiPin: target.spkiPin }));
       // Recheck after the network probe, which may overlap another setup.
       if (syncConfigOf(workspace.dir) || webDavConfigOf(workspace.dir) || (pendingSyncSetup.has(folderKey(workspace.dir)) || pairingHosts.has(folderKey(workspace.dir)))) throw new Error('This workspace already syncs.');
       const key = folderKey(workspace.dir);
+      forgetWebDavState(app.getPath('userData'), workspace.dir);
       keys.save(key, target, credentials);
       const settings = readSettings();
       const all = settings.sync && typeof settings.sync === 'object' ? settings.sync as { workspaces?: Record<string, unknown> } : {};
@@ -606,7 +612,7 @@ export function registerSyncIpc(): void {
     const target = syncTarget(event, dir);
     if (!target || extra.length) return { success: false, error: 'Not available here.' };
     const dav = webDavHosts.get(folderKey(target.dir))?.host;
-    if (dav) { const status = await dav.pass(); return status.state === 'paused' ? { success: false, error: status.reason } : { success: true }; }
+    if (dav) { const status = await dav.pass(); return status.state === 'paused' || status.state === 'alarm' ? { success: false, error: status.reason } : { success: true }; }
     return syncAction((host) => host.pass())(event, dir);
   });
   ipcMain.handle('sync:approve', syncAction((host, token) => {

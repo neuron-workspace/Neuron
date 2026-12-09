@@ -248,7 +248,7 @@ function Details({ row, run }: { row: SyncWorkspace; run: (task: () => Promise<S
           <Button className="mt-2" size="sm" onClick={() => run(() => api().approve(row.path, mass.token))}>Apply these changes</Button>
         </div>
       )}
-      {row.status?.state === 'alarm' && (
+      {row.status?.state === 'alarm' && row.storeKind !== 'webdav' && (
         <p className="mt-2 text-xs text-[var(--ink-secondary)]">
           Neuron stopped syncing in both directions because the sync folder looked tampered with or rolled back.
           Check the folder (and its other devices) first.{' '}

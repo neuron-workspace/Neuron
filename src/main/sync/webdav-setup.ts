@@ -17,6 +17,8 @@ export function parseWebDavTarget(raw: unknown): WebDavTarget {
   if (!url.pathname.endsWith('/')) url.pathname += '/';
   const pin = value.spkiPin as string | undefined;
   if (pin !== undefined && !/^[A-Za-z0-9+/]{43}=$/.test(pin)) throw new Error('Invalid certificate pin.');
+  // Plain http never checks a pin, so a pin there would be a promise nothing keeps.
+  if (pin !== undefined && url.protocol !== 'https:') throw new Error('A certificate pin needs an HTTPS URL.');
   return { url: url.href, ...(pin ? { spkiPin: pin } : {}) };
 }
 

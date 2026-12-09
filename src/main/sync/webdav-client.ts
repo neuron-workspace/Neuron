@@ -1,7 +1,7 @@
 ﻿import * as http from 'node:http';
 import * as https from 'node:https';
 import { randomUUID } from 'node:crypto';
-import { parseEndpoint, pinnedAgents, NETWORK_DEFAULTS, type NetworkOptions } from './sync-network';
+import { parseEndpoint, pinnedAgents, NETWORK_DEFAULTS, PIN_MISMATCH, type NetworkOptions } from './sync-network';
 import { SyncError } from './types';
 import { parseWebDavCredentials } from './webdav-setup';
 
@@ -86,16 +86,36 @@ export function parseMultistatus(bytes: Uint8Array, base: URL, requestUrl: URL =
   return entries;
 }
 
+/** The server key differs from the one the user confirmed. A hard stop: the scheduler does not retry. */
+export class WebDavCertificateChanged extends Error {
+  readonly hardStop = true;
+  constructor() {
+    super('The WebDAV server’s certificate changed since you confirmed its fingerprint, so sync stopped and nothing was sent to it. If your server administrator replaced the certificate, turn off sync for this workspace and set up WebDAV again. Otherwise someone may be intercepting the connection.');
+    this.name = 'WebDavCertificateChanged';
+  }
+}
+
+const UNTRUSTED = new Set(['DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'UNABLE_TO_GET_ISSUER_CERT', 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY', 'CERT_UNTRUSTED', 'CERT_HAS_EXPIRED', 'CERT_NOT_YET_VALID', 'ERR_TLS_CERT_ALTNAME_INVALID']);
+function plainTlsError(error: unknown): unknown {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code === PIN_MISMATCH) return new WebDavCertificateChanged();
+  if (typeof code === 'string' && UNTRUSTED.has(code)) return new Error(`This computer does not trust the WebDAV server’s certificate (${code}). For a self-signed server, set up WebDAV again in Settings and confirm its fingerprint.`);
+  return error;
+}
+
 export class WebDavClient {
   private base: URL;
   private agents: ReturnType<typeof pinnedAgents>;
   private authorization: string;
+  /** With `spkiPin`, that key is the only trust (a confirmed self-signed server); without, the system trust store. */
   constructor(endpoint: string, username: string, password: string, options: NetworkOptions = {}) {
     let url: URL; try { url = new URL(endpoint); } catch { throw new Error('Invalid WebDAV URL'); }
-    if ((url.protocol === 'http:' && url.hostname !== '127.0.0.1') || url.username || url.password || url.search || url.hash || /%2f|%5c/i.test(url.pathname)) throw new Error('Invalid WebDAV URL');
+    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && url.hostname === '127.0.0.1')) throw new Error('WebDAV requires an https URL; plain http is allowed only to 127.0.0.1.');
+    if (url.username || url.password || url.search || url.hash || /%2f|%5c/i.test(url.pathname)) throw new Error('Invalid WebDAV URL');
+    if (options.spkiPin !== undefined && url.protocol !== 'https:') throw new Error('A certificate pin needs an HTTPS URL.');
     const origin = parseEndpoint(url.origin);
     if (!url.pathname.endsWith('/')) url.pathname += '/';
-    this.base = url; this.agents = pinnedAgents(origin, { ...options, trustPinnedKey: !!options.spkiPin });
+    this.base = url; this.agents = pinnedAgents(origin, { ...options, trustPinnedKey: options.spkiPin !== undefined });
     parseWebDavCredentials({ username, password });
     this.authorization = `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
   }
@@ -114,7 +134,7 @@ export class WebDavClient {
       });
       req.setTimeout(agent.idleMs, () => req.destroy(new Error('WebDAV request timed out')));
       req.on('socket', socket => { if (socket.connecting) { const timer = setTimeout(() => req.destroy(new Error('WebDAV connection timed out')), agent.connectMs); socket.once('connect', () => clearTimeout(timer)); socket.once('error', () => clearTimeout(timer)); } });
-      req.on('error', reject); req.end(body);
+      req.on('error', error => reject(plainTlsError(error))); req.end(body);
     });
   }
   async get(path: string, maxBytes: number) {
