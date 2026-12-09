@@ -15,9 +15,12 @@ try {
   const store = new PublishTokenStore(dir, codec);
   store.save('netlify', 'secret-token');
   store.save('vercel', 'other-token');
+  const s3 = JSON.stringify({ accessKeyId: 'public-key', secretAccessKey: 'public-secret' });
+  store.save('s3', s3);
+  assert.equal(store.get('s3'), s3);
   assert.equal(store.get('netlify'), 'secret-token');
   assert.equal(store.get('vercel'), 'other-token');
-  assert.doesNotMatch(fs.readFileSync(path.join(dir, 'publish', 'tokens.json'), 'utf8'), /secret-token|other-token/);
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, 'publish', 'tokens.json'), 'utf8'), /secret-token|other-token|public-secret/);
   assert.throws(() => store.save('sync', 'secret'), /provider/);
   assert.throws(() => new PublishTokenStore(dir, { ...codec, available: false }).save('netlify', 'another'), /keychain/);
   assert.equal(store.get('netlify'), 'secret-token');

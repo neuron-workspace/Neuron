@@ -7,7 +7,7 @@ export class PublishTokenStore {
   private readonly file: string;
   constructor(userData: string, private readonly codec: SecretCodec) { this.file = path.join(userData, 'publish', 'tokens.json'); }
   private key(kind: string): string {
-    if (!['cloudflare', 'netlify', 'vercel'].includes(kind)) throw new Error('Invalid publish provider.');
+    if (!['cloudflare', 'netlify', 'vercel', 's3'].includes(kind)) throw new Error('Invalid publish provider.');
     return kind;
   }
   private load(): Record<string, unknown> {

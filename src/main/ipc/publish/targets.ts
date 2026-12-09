@@ -2,16 +2,18 @@ import * as http from 'node:http';
 import * as https from 'node:https';
 import { createHash, randomBytes } from 'node:crypto';
 import { blake3 } from '@noble/hashes/blake3';
+import { createS3Target } from './s3-target';
 import * as path from 'node:path';
 import { readSafeSync } from '../../safe-fs';
 import { isLoopbackAddress, parseEndpoint, pinnedAgents } from '../../sync/sync-network';
-import type { PublishPreview } from '../publish-stage';
+import { scanSecretLabels, type PublishPreview } from '../publish-stage';
 
 export type PublishTarget =
   | { kind: 'cloudflare'; account: string; project: string }
   | { kind: 'netlify'; site: string }
-  | { kind: 'vercel'; project: string; team?: string };
-export interface Deployment { id: string }
+  | { kind: 'vercel'; project: string; team?: string }
+  | { kind: 's3'; endpoint: string; region: string; bucket: string; prefix?: string };
+export interface Deployment { id: string; keys?: string[] }
 export interface TargetAdapter {
   publish(preview: PublishPreview): Promise<Deployment>;
   unpublish(deployment: Deployment): Promise<void>;
@@ -24,7 +26,8 @@ const segment = (value: string) => {
 
 /** A test origin must be a literal loopback address; credentials never go to a configurable host. */
 export function createTarget(target: PublishTarget, token: () => string | null, testOrigin?: string): TargetAdapter {
-  if (!target || !['cloudflare', 'netlify', 'vercel'].includes(target.kind)) throw new Error('Invalid publish provider.');
+  if (!target || !['cloudflare', 'netlify', 'vercel', 's3'].includes(target.kind)) throw new Error('Invalid publish provider.');
+  if (target.kind === 's3') return createS3Target(target, token, testOrigin, validatePreview);
   const origin = testOrigin ? parseEndpoint(testOrigin) : new URL(target.kind === 'cloudflare' ? 'https://api.cloudflare.com' : target.kind === 'netlify' ? 'https://api.netlify.com' : 'https://api.vercel.com');
   if (testOrigin && (origin.protocol !== 'http:' || !isLoopbackAddress(origin.hostname.replace(/^\[|\]$/g, '')))) throw new Error('Invalid test origin.');
   const agents = pinnedAgents(origin);
@@ -58,16 +61,7 @@ export function createTarget(target: PublishTarget, token: () => string | null, 
   const json = (value: unknown) => Buffer.from(JSON.stringify(value));
   return {
     async publish(preview) {
-      if (preview.errors.length || !preview.files.length) throw new Error('The preview cannot be published.');
-      if (preview.files.length > 20000 || preview.files.reduce((sum, file) => sum + file.size, 0) > 100 * 1024 * 1024) throw new Error('The preview is too large.');
-      const seen = new Set<string>();
-      const files = preview.files.map(file => {
-        if (!Number.isSafeInteger(file.size) || file.size < 0 || !/\.html$/i.test(file.path) || !file.path || file.path.includes('\\') || file.path.split('/').some(p => !p || p === '.' || p === '..') || seen.has(file.path.toLowerCase())) throw new Error('Invalid preview path.');
-        seen.add(file.path.toLowerCase());
-        const bytes = readSafeSync(preview.directory, path.join(preview.directory, file.path), 25 * 1024 * 1024);
-        if (bytes.length !== file.size || createHash('sha256').update(bytes).digest('hex') !== file.sha256) throw new Error('The preview changed.');
-        return { path: file.path, bytes, sha: createHash('sha1').update(bytes).digest('hex') };
-      });
+      const files = validatePreview(preview);
       if (target.kind === 'cloudflare') {
         const result = await request('GET', `${cfBase}/upload-token`);
         const jwt = (result.result as Record<string, unknown> | undefined)?.jwt;
@@ -78,7 +72,7 @@ export function createTarget(target: PublishTarget, token: () => string | null, 
         if (missing.success !== true || !Array.isArray(missing.result) || missing.result.some(h => typeof h !== 'string' || !hashes.includes(h))) throw new Error('Invalid publish response.');
         for (const hash of new Set(missing.result as string[])) {
           const f = assets.find(asset => asset.hash === hash)!;
-          const upload = await request('POST', '/client/v4/pages/assets/upload', json([{ key: hash, value: f.bytes.toString('base64'), base64: true, metadata: { contentType: 'text/html; charset=utf-8' } }]), { 'Content-Type': 'application/json' }, jwt);
+          const upload = await request('POST', '/client/v4/pages/assets/upload', json([{ key: hash, value: f.bytes.toString('base64'), base64: true, metadata: { contentType: f.path.endsWith('.html') ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8' } }]), { 'Content-Type': 'application/json' }, jwt);
           if (upload.success !== true) throw new Error('Publish request failed.');
         }
         const upsert = await request('POST', '/client/v4/pages/assets/upsert-hashes', json({ hashes }), { 'Content-Type': 'application/json' }, jwt);
@@ -117,3 +111,18 @@ export function createTarget(target: PublishTarget, token: () => string | null, 
   };
 }
 
+
+function validatePreview(preview: PublishPreview): Array<{ path: string; bytes: Buffer; sha: string }> {
+  if (preview.errors.length || !preview.files.length) throw new Error('The preview cannot be published.');
+  if (preview.files.length > 20000 || preview.files.reduce((sum, file) => sum + file.size, 0) > 100 * 1024 * 1024) throw new Error('The preview is too large.');
+  const seen = new Set<string>();
+  const files = preview.files.map(file => {
+    if (!Number.isSafeInteger(file.size) || file.size < 0 || !(/\.html$/i.test(file.path) || file.path === '_headers' || file.path === 'vercel.json') || !file.path || file.path.includes('\\') || file.path.split('/').some(p => !p || p === '.' || p === '..') || seen.has(file.path.toLowerCase())) throw new Error('Invalid preview path.');
+    seen.add(file.path.toLowerCase());
+    const bytes = readSafeSync(preview.directory, path.join(preview.directory, file.path), 25 * 1024 * 1024);
+    if (bytes.length !== file.size || createHash('sha256').update(bytes).digest('hex') !== file.sha256) throw new Error('The preview changed.');
+    if (scanSecretLabels(bytes.toString('utf8')).length) throw new Error('The preview contains a secret.');
+    return { path: file.path, bytes, sha: createHash('sha1').update(bytes).digest('hex') };
+  });
+  return files;
+}

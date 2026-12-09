@@ -54,6 +54,11 @@ try {
   fs.writeFileSync(path.join(dir, 'index.html'), 'changed');
   await assert.rejects(netlify.publish(preview), /changed/);
   assert.equal(requests.length, before);
+  const secret = Buffer.from('ghp_abcdefghijklmnopqrstuvwxyz0123456789');
+  fs.writeFileSync(path.join(dir, 'index.html'), secret);
+  const secretPreview = { ...preview, files: [{ path: 'index.html', size: secret.length, sha256: createHash('sha256').update(secret).digest('hex') }] };
+  await assert.rejects(netlify.publish(secretPreview), /secret/);
+  assert.equal(requests.length, before);
   fs.writeFileSync(path.join(dir, 'index.html'), bytes);
   fail = true;
   await assert.rejects(netlify.publish(preview), error => error.message === 'Publish request failed.');
