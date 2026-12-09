@@ -281,10 +281,8 @@ registerSyncIpc();
 registerWindowIpc({ createWindow });
 registerSettingsIpc();
 registerWorkspaceIpc({ openWorkspace, bindRepo });
-registerNotesIpc();
-registerTerminalIpc();
-registerAiIpc();
-registerBoardExportIpc();
+registerNotesIpc(); registerTerminalIpc();
+registerAiIpc(); registerBoardExportIpc();
 
 /**
  * neuron-file:// -- workspace images, video and audio (canvas image cards
