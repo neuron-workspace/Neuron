@@ -15,6 +15,7 @@ import type { FileAction } from './FileActionDialog';
 type View = 'notes' | 'gallery';
 
 interface SidebarProps {
+  readOnly?: boolean;
   workspaceMenu: React.ReactNode;
   collapsed: boolean;
   onToggleCollapsed: () => void;
@@ -138,11 +139,11 @@ function allFolderPaths(node: TreeNode, out: string[] = []): string[] {
   return out;
 }
 
-function ToolbarButton({ label, onClick, busy, children }: { label: string; onClick: () => void; busy?: boolean; children: React.ReactNode }) {
+function ToolbarButton({ label, onClick, busy, disabled, children }: { label: string; onClick: () => void; busy?: boolean; disabled?: boolean; children: React.ReactNode }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <button
+        <button disabled={disabled}
           type="button"
           aria-label={label}
           aria-busy={busy}
@@ -255,6 +256,7 @@ export default function Sidebar(props: SidebarProps) {
   };
 
   const handleDelete = async (note: string) => {
+    if (props.readOnly) return;
     setDeletingNote(note);
     const ok = await onDeleteNote(note);
     setDeletingNote(null);
@@ -301,7 +303,7 @@ export default function Sidebar(props: SidebarProps) {
             {deletingNote === file.path ? 'Deleting…' : 'Delete'}
           </button>
         ) : (
-          <button aria-label={`Delete ${file.name}`} title="Delete note" className="interactive grid h-7 w-7 place-items-center rounded text-[var(--ink-muted)] opacity-0 hover:bg-[var(--danger-surface)] hover:text-[var(--danger)] group-focus-within:opacity-100 group-hover:opacity-100" onClick={() => setPendingDelete(file.path)}>
+          <button disabled={props.readOnly} aria-label={`Delete ${file.name}`} title="Delete note" className="interactive grid h-7 w-7 place-items-center rounded text-[var(--ink-muted)] opacity-0 hover:bg-[var(--danger-surface)] hover:text-[var(--danger)] group-focus-within:opacity-100 group-hover:opacity-100" onClick={() => setPendingDelete(file.path)}>
             <Trash2 className="h-3.5 w-3.5" />
           </button>
         )}
@@ -337,7 +339,7 @@ export default function Sidebar(props: SidebarProps) {
             {isOpen ? <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[var(--ink)]" /> : <FolderClosed className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />}
             <span className="truncate text-[12px] font-medium">{node.name}</span>
           </button>
-          <button aria-label={`New note in ${node.name}`} title="New note in section" className="interactive grid h-7 w-7 place-items-center rounded text-[var(--ink-muted)] opacity-0 hover:bg-[var(--surface-hover)] hover:text-[var(--ink)] group-hover:opacity-100" onClick={() => onRequestCreate(node.path)}>
+          <button disabled={props.readOnly} aria-label={`New note in ${node.name}`} title="New note in section" className="interactive grid h-7 w-7 place-items-center rounded text-[var(--ink-muted)] opacity-0 hover:bg-[var(--surface-hover)] hover:text-[var(--ink)] group-hover:opacity-100" onClick={() => onRequestCreate(node.path)}>
             <Plus className="h-3.5 w-3.5" />
           </button>
         </div>
@@ -369,10 +371,10 @@ export default function Sidebar(props: SidebarProps) {
             <span className="text-xs text-[var(--ink-muted)]">Files</span>
             <div className="flex shrink-0 items-center gap-0.5">
               <div className="flex items-center">
-                <ToolbarButton label="New note" onClick={() => onRequestCreate()}><FilePlus2 className="h-3.5 w-3.5" /></ToolbarButton>
+                <ToolbarButton disabled={props.readOnly} label="New note" onClick={() => onRequestCreate()}><FilePlus2 className="h-3.5 w-3.5" /></ToolbarButton>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <button type="button" aria-label="New…" title="New…" className="interactive -ml-0.5 grid h-6 w-4 shrink-0 place-items-center rounded text-[var(--ink-muted)] hover:bg-[var(--surface-hover)]">
+                    <button disabled={props.readOnly} type="button" aria-label="New…" title="New…" className="interactive -ml-0.5 grid h-6 w-4 shrink-0 place-items-center rounded text-[var(--ink-muted)] hover:bg-[var(--surface-hover)]">
                       <ChevronDown className="h-3 w-3" aria-hidden="true" />
                     </button>
                   </DropdownMenuTrigger>
@@ -386,7 +388,7 @@ export default function Sidebar(props: SidebarProps) {
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>
-              <ToolbarButton label="New section" onClick={onRequestCreateFolder}><FolderPlus className="h-3.5 w-3.5" /></ToolbarButton>
+              <ToolbarButton disabled={props.readOnly} label="New section" onClick={onRequestCreateFolder}><FolderPlus className="h-3.5 w-3.5" /></ToolbarButton>
               <ToolbarButton label="Refresh explorer" busy={refreshing} onClick={() => void refresh()}>
                 <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
               </ToolbarButton>

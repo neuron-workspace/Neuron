@@ -32,6 +32,7 @@ export interface SyncWorkspace extends RepositoryInfo {
   /** Setup made a recovery key that has not been confirmed yet. */
   pending: string | null;
   status: import('../shared/sync-status').SyncStatus | null;
+  providerConflicts: string[];
 }
 export type SyncResult = { success: boolean; error?: string };
 /** Where an S3-compatible store is. A blank endpoint means AWS, for the region typed. */
@@ -145,7 +146,7 @@ export interface ElectronAPI {
    * on), a file changed outside Neuron since is not written over: the answer
    * is `conflict: true` and the caller shows ExternalChangeBar.
    */
-  writeNote: (relativePath: string, content: string, base?: string) => Promise<{ success: boolean; error?: string; conflict?: boolean }>;
+  writeNote: (relativePath: string, content: string, base?: string) => Promise<{ success: boolean; error?: string; conflict?: boolean; permissionDenied?: boolean }>;
   deleteNote: (relativePath: string) => Promise<{ success: boolean; error?: string }>;
   createSection: (relativePath: string) => Promise<{ success: boolean; error?: string }>;
   /** Rename or move a file or folder. Refuses to overwrite; moves a managed CSV's settings with it. */
@@ -169,6 +170,9 @@ export interface ElectronAPI {
     /** A workspace window's own sync state (state and reason only), or null when it does not sync. */
     status: () => Promise<{ state: import('../shared/sync-status').SyncState; reason: string | null; conflicts: number } | null>;
     list: () => Promise<SyncWorkspace[]>;
+    providerList: () => Promise<SyncWorkspace[]>;
+    providerCompare: (dir: string, copy: string) => Promise<SyncResult & { comparison?: { original: string; copy: string; mine: string; theirs: string; mineHash: string; theirsHash: string } }>;
+    providerResolve: (dir: string, copy: string, original: string, choice: 'mine' | 'theirs' | 'both', mineHash: string, theirsHash: string) => Promise<SyncResult>;
     /** Main asks for the folder; the recovery key comes back once, to be typed back. */
     setup: (dir: string, store?: StoreTarget) => Promise<SyncResult & { recoveryKey?: string }>;
     confirm: (dir: string, typed: string) => Promise<SyncResult>;
@@ -205,6 +209,9 @@ export interface ElectronAPI {
   // Repository
   repository: {
     getCurrent: () => Promise<RepositoryInfo | null>;
+    activity: () => Promise<{ enabled: boolean; entries: { time: string; device: string; path: string }[] }>;
+    setActivity: (enabled: boolean) => Promise<{ success: boolean }>;
+    writable: (relativeFile?: string) => Promise<boolean>;
     listRecent: () => Promise<RecentWorkspace[]>;
     create: () => Promise<RepositoryInfo | null>;
     open: () => Promise<RepositoryInfo | null>;

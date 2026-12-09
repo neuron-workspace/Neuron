@@ -45,7 +45,8 @@ export async function walkWorkspace(root: string, options: { fs?: WalkFs; limit?
     if (top.index >= top.items.length) { stack.pop(); continue; }
     if (!top.batch.length) {
       top.batch = await Promise.all(top.items.slice(top.index, top.index + 32).map(async (item) => {
-        if ((item.startsWith('.') && !(top.dir === root && item === '.neuron')) || item.endsWith('.tmp')) return null;
+        // Dot-entries (except the root `.neuron`) and sync-client temp files are noise.
+        if ((item.startsWith('.') && !(top.dir === root && item === '.neuron')) || /^(?:~\$|desktop\.ini$)/i.test(item) || /\.tmp$/i.test(item)) return null;
         const full = path.join(top.dir, item);
         try {
           let stat = await io.lstat(full);

@@ -79,7 +79,7 @@ export default function SettingsWindow(props: SettingsWindowProps) {
   // Sync is not in packaged builds until its security gates pass (D39).
   const [syncAvailable, setSyncAvailable] = useState(false);
   useEffect(() => { void window.electronAPI?.sync.available().then(setSyncAvailable); }, []);
-  const sections = APP_SECTIONS.filter((row) => row.id !== 'sync' || syncAvailable);
+  const sections = APP_SECTIONS;
 
   const { onReloadRepos: reload } = props;
 
@@ -110,7 +110,7 @@ export default function SettingsWindow(props: SettingsWindowProps) {
     case 'editor': content = <EditorSettings properties={props.properties} onPropertiesChange={props.onPropertiesChange} />; break;
     case 'connectors': content = <ConnectorsPage />; break;
     case 'workspaces': content = <RepositoriesPage recents={props.recents} onSwitch={props.onSwitchRepo} onReload={reload} />; break;
-    case 'sync': content = syncAvailable ? <SyncPage /> : null; break;
+    case 'sync': content = <SyncPage syncAvailable={syncAvailable} />; break;
     case 'about': content = <AboutSettings />; break;
   }
 

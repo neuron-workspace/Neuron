@@ -46,6 +46,7 @@ import { useDocuments } from './useDocuments';
 import { useFileOperations } from './useFileOperations';
 import { useEditorContexts } from './useEditorContexts';
 import { useKeybindings } from './useKeybindings';
+import { useWorkspacePermission } from './useWorkspacePermission';
 
 export default function App() {
   const [view, setView] = useState<View>('notes');
@@ -104,6 +105,7 @@ export default function App() {
   const [surfaceSourceMode, setSurfaceSourceMode] = useState<Record<string, boolean>>({});
 
   const { repository, recents, repoReady, reloadRepoState, createRepository, openRepository, switchRepository } = useRepository(setNotice);
+  const { readOnly, denied } = useWorkspacePermission(repository?.path);
   const {
     explorerFolder, setExplorerFolder, createdFolders, setCreatedFolders, revealedFolder, setRevealedFolder,
     explorerRecents, setExplorerRecents, navigateExplorer, clearExplorerRecents,
@@ -122,7 +124,7 @@ export default function App() {
   } = useShellConfig({ repository, setView });
   const {
     docs, docsRef, setDocs, saveStates, setSaveStates, noteContent, saveState, onDisk, conflicts, followDisk, writeDoc, keepMyVersion, takeDiskVersion,
-  } = useDocuments({ editor, selectedNote, setEditor, setNotesData, setNotice, offerShellConfig });
+  } = useDocuments({ editor, selectedNote, setEditor, setNotesData, setNotice, offerShellConfig, permissionDenied: denied, readOnly, workspacePath: repository?.path });
   useNotesWatcher({ repository, setNotes, setCreatedFolders, setNotesData, movedAway, setEditor, docsRef, setDocs, followDisk, adoptShellConfig, setPendingShellConfig, offerShellConfig, setNotice });
   const { onGroupSizes } = useGroupsPersistence({ repository, entries, noteSet, textFiles, editor, setEditor, editorStateRef, groupSizes, repositoryPathRef });
   const {
@@ -141,7 +143,7 @@ export default function App() {
     explorerFolder, navigateExplorer, explorerRecents, clearExplorerRecents, revealFile, colorScheme, wide, propsSettings,
     editorModes, setEditorModes, surfaceSourceMode, setSurfaceSourceMode, docs, saveStates, writeDoc, conflicts, keepMyVersion, takeDiskVersion,
     atHome, setEditor, handleSelectNote, openToSide, closeTab, goHome, focusEditorGroup, splitEditor, moveEditorTab,
-    createNote, createSectionFolder, openWebsite, setFileAction, moveInto,
+    createNote, createSectionFolder, openWebsite, setFileAction, moveInto, readOnly,
   });
 
   // --- Derived --------------------------------------------------------------
@@ -174,7 +176,7 @@ export default function App() {
   }), [selectedNote, noteContent, notes, notesData, handleSelectNote, createNote, loadNotes]);
 
   useKeybindings({
-    bindings, layoutRef, patchLayout, setPaletteOpen, requestCreate, createSurfaceFile, openWebsite,
+    bindings, layoutRef, patchLayout, setPaletteOpen, requestCreate: readOnly ? async () => {} : requestCreate, createSurfaceFile: readOnly ? async () => {} : createSurfaceFile, openWebsite,
     setSidebarOpen, setPanelDockOpen, setBottomPanelOpen, toggleTerminalRef, toggleGraphOverlay, splitEditor,
   });
 
@@ -204,6 +206,7 @@ export default function App() {
       <div className="flex h-full w-full flex-col">
         <div className="min-h-0 flex-1">
           <LayoutSurface
+            readOnly={readOnly}
             editorGroups={shellGroups ? notesView : undefined}
             // One group: the shell's editor panel is that group, so dragging
             // a tab to its right or bottom edge makes the first split.
@@ -273,6 +276,7 @@ export default function App() {
             <Workbench layout={layout} onLayoutChange={patchLayout} onOpenMarketplace={openPlugins}
               sidebar={
                 <Sidebar
+                  readOnly={readOnly}
                   workspaceMenu={<WorkspaceDropdown repository={repository} recents={recents} onOpenRepo={openRepository} onCreateRepo={createRepository} onSwitchRepo={switchRepository} onReloadRecents={reloadRepoState} onOpenWorkspaceSettings={() => openSettings('general')} onManageWorkspaces={() => openSettings('workspaces')} />}
                   collapsed={layout.sidebarCollapsed}
                   onToggleCollapsed={() => patchLayout({ sidebarCollapsed: !layout.sidebarCollapsed })}
@@ -300,13 +304,14 @@ export default function App() {
                   onOpenAt={openAt}
                   onReveal={revealFile}
                   revealedFolder={revealedFolder}
-                  onFileAction={setFileAction}
-                  onMoveInto={moveInto}
+                  onFileAction={readOnly ? undefined : setFileAction}
+                  onMoveInto={readOnly ? undefined : moveInto}
                 />
               }>
               {/* One card, or one per group when the editor is split, like the docks. */}
               <main className={cn('relative flex h-full w-full min-w-0 flex-col overflow-hidden',
                 !inShell && !(view === 'notes' && editor.groups.length > 1 && !layout.zen) && 'shell-card')}>
+                {readOnly && <div role="status" className="shrink-0 border-b px-4 py-2 text-sm">This workspace is read-only because its folder cannot be written. Restore folder write permission to edit or create files.</div>}
                 {noticeCallout}
                 <ShellNotices info={info} notice={notice} onDismissInfo={() => setInfo(null)}
                   pendingShellConfig={pendingShellConfig} onDismissPending={() => setPendingShellConfig(null)}
@@ -342,8 +347,9 @@ export default function App() {
         </div>
 
         <ChromeImportDialog open={chromeImportOpen} onOpenChange={setChromeImportOpen} onImported={setNotice} />
-        <FileActionDialog action={fileAction} folders={treeFolders} onClose={() => setFileAction(null)} onMove={movePath} />
+        <FileActionDialog action={fileAction} folders={treeFolders} onClose={() => setFileAction(null)} onMove={readOnly ? async () => 'This workspace is read-only.' : movePath} />
         <CommandPalette
+          readOnly={readOnly}
           recents={recents}
           onOpenRepo={openRepository}
           onCreateRepo={createRepository}
@@ -354,9 +360,9 @@ export default function App() {
           onSelectNote={handleSelectNote}
           onOpenMarketplace={openPlugins}
           onOpenSettings={() => openSettings('appearance')}
-          onCreate={() => requestCreate()}
-          onCreateSurface={createSurfaceFile}
-          onCreateKind={requestCreateKind}
+          onCreate={() => { if (!readOnly) requestCreate(); }}
+          onCreateSurface={() => { if (!readOnly) createSurfaceFile(); }}
+          onCreateKind={(kind) => { if (!readOnly) requestCreateKind(kind); }}
           onOpenWebsite={openWebsite}
           onOpenGallery={() => setView('gallery')}
           onToggleShell={toggleShell}

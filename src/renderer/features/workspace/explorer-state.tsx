@@ -8,6 +8,7 @@ import type { RecentEntry } from './workspace-explorer';
  * panel. One state means the same folder and one Recent list in both.
  */
 export interface ExplorerState {
+  readOnly: boolean;
   /**
    * The user asked for the explorer while something is still open.
    *

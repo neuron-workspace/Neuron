@@ -29,6 +29,7 @@ export function WorkspaceGeneral({ workspace, onRenamed }: { workspace: Reposito
           <Button size="sm" variant="outline" className="shrink-0" onClick={() => void window.electronAPI.repository.reveal(workspace.path)}>Reveal</Button>
         </div>
       </div>
+      <ActivitySettings workspacePath={workspace.path} />
       <TrustedHtmlViews workspacePath={workspace.path} />
       <p className="text-xs text-[var(--ink-muted)]">Layout for this workspace is set in .neuron/layout.json.</p>
     </div>
@@ -77,4 +78,26 @@ function TrustedHtmlViews({ workspacePath }: { workspacePath: string }) {
 function formatTrustedAt(iso: string): string {
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+function ActivitySettings({ workspacePath }: { workspacePath: string }) {
+  const [activity, setActivity] = useState<Awaited<ReturnType<typeof window.electronAPI.repository.activity>> | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => { setActivity(null); void window.electronAPI.repository.activity().then(setActivity); }, [workspacePath]);
+  const change = async (enabled: boolean) => {
+    const result = await window.electronAPI.repository.setActivity(enabled);
+    setError(!result.success);
+    if (result.success) setActivity(await window.electronAPI.repository.activity());
+  };
+  return <div>
+    <label className="flex items-center gap-2 text-[13px] font-medium text-[var(--ink)]">
+      <input type="checkbox" checked={activity?.enabled ?? false} disabled={!activity} onChange={(e) => void change(e.target.checked)} /> Record activity on this device
+    </label>
+    <p className="mt-1 text-xs text-[var(--ink-muted)]">Records the time, device name and file path for saves in this workspace. No file contents are recorded. The log may be shared by your folder sync provider.</p>
+    {error && <p role="alert" className="mt-1 text-xs">Could not save the activity setting.</p>}
+    <p id="recent-activity-label" className="mt-4 text-[13px] font-medium text-[var(--ink)]">Recent activity</p>
+    {activity && (activity.entries.length ? <ul aria-labelledby="recent-activity-label" className="mt-2 space-y-1 text-xs text-[var(--ink-secondary)]">
+      {activity.entries.map((entry, index) => <li key={index}><span>{entry.path}</span> | <span>{entry.device}</span> | <time dateTime={entry.time}>{entry.time}</time></li>)}
+    </ul> : <p className="mt-2 text-xs text-[var(--ink-muted)]">No recent activity.</p>)}
+  </div>;
 }

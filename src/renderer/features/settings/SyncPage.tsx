@@ -233,6 +233,40 @@ function Join({ row, run, onClose, store }: { row: SyncWorkspace; run: (task: ()
   );
 }
 
+function ProviderConflicts({ row, reload }: { row: SyncWorkspace; reload: () => void }) {
+  const [comparison, setComparison] = useState<Awaited<ReturnType<ReturnType<typeof api>['providerCompare']>>['comparison']>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const compare = (copy: string) => {
+    setError(''); setBusy(true);
+    void api().providerCompare(row.path, copy).then((r) => { setComparison(r.comparison); setError(r.error ?? ''); }).finally(() => setBusy(false));
+  };
+  const keep = (choice: 'mine' | 'theirs' | 'both') => {
+    if (!comparison) return;
+    setBusy(true); setError('');
+    void api().providerResolve(row.path, comparison.copy, comparison.original, choice, comparison.mineHash, comparison.theirsHash).then((r) => {
+      if (r.success) { setComparison(undefined); reload(); } else setError(r.error ?? 'Could not resolve conflict.');
+    }).finally(() => setBusy(false));
+  };
+  if (!row.providerConflicts.length && !comparison) return null;
+  return <div className="mt-2 text-xs" data-provider-conflicts>
+    <p>Provider conflict copies:</p>
+    <ul>{row.providerConflicts.map((copy) => <li key={copy} className="mt-1 flex items-center gap-2"><span className="break-all font-mono">{copy}</span><Button size="sm" variant="outline" disabled={busy} onClick={() => compare(copy)}>Compare</Button></li>)}</ul>
+    {comparison && <div className="mt-2 rounded-md border border-[var(--divider)] p-2">
+      <div className="grid gap-2 md:grid-cols-2">
+        {[['Mine', comparison.original, comparison.mine], ['Theirs', comparison.copy, comparison.theirs]].map(([label, name, text]) => <section key={label}><h4 className="break-all font-medium">{label}: {name}</h4><pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-[var(--surface-hover)] p-2">{text}</pre></section>)}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <Button size="sm" disabled={busy} onClick={() => keep('mine')}>Keep mine</Button>
+        <Button size="sm" disabled={busy} onClick={() => keep('theirs')}>Keep theirs</Button>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => keep('both')}>Keep both</Button>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => setComparison(undefined)}>Cancel</Button>
+      </div>
+    </div>}
+    {error && <p role="alert" className="mt-1 text-[var(--danger)]">{error}</p>}
+  </div>;
+}
+
 function Details({ row, run }: { row: SyncWorkspace; run: (task: () => Promise<SyncResult>) => void }) {
   const report = row.status?.report;
   // Every conflict copy still in the workspace, not only the ones the last pass made.
@@ -269,7 +303,7 @@ function Details({ row, run }: { row: SyncWorkspace; run: (task: () => Promise<S
 }
 
 /** The Sync section of the Settings window. */
-export default function SyncPage() {
+export default function SyncPage({ syncAvailable }: { syncAvailable: boolean }) {
   const [rows, setRows] = useState<SyncWorkspace[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [joining, setJoining] = useState<string | null>(null);
@@ -277,8 +311,8 @@ export default function SyncPage() {
   // Per workspace: the store kind chosen, and what was typed for it so far.
   const [picks, setPicks] = useState<Record<string, StorePick | undefined>>({});
   const setPick = (dir: string, patch: Partial<StorePick>) => setPicks((p) => ({ ...p, [dir]: { ...(p[dir] ?? FRESH), ...patch } }));
-  const reload = useCallback(() => { void api().list().then(setRows); }, []);
-  useEffect(() => { reload(); return api().onChanged(reload); }, [reload]);
+  const reload = useCallback(() => { void (syncAvailable ? api().list() : api().providerList()).then(setRows); }, [syncAvailable]);
+  useEffect(() => { reload(); const off = api().onChanged(reload); const timer = setInterval(reload, 5000); return () => { off(); clearInterval(timer); }; }, [reload]);
 
   const runFor = (dir: string) => (task: () => Promise<SyncResult>) => {
     setErrors((e) => ({ ...e, [dir]: '' }));
@@ -302,7 +336,7 @@ export default function SyncPage() {
           const line = statusLine(row);
           const pick = picks[row.path] ?? FRESH;
           const target = targetOf(pick);
-          const choosing = !row.store && !row.pending && !row.missing;
+          const choosing = syncAvailable && !row.store && !row.pending && !row.missing;
           return (
             <li key={row.path} data-sync-row={row.path} data-sync-state={row.store ? row.status?.state ?? 'closed' : row.pending ? 'pending' : 'off'} className="px-3 py-2.5">
               <div className="flex min-h-[36px] items-center gap-3">
@@ -321,7 +355,7 @@ export default function SyncPage() {
                       {row.open && <Button size="sm" variant="outline" onClick={() => setListing(row.path)}>Devices…</Button>}
                       <Button size="sm" variant="outline" onClick={() => run(() => api().disable(row.path))}>Turn off</Button>
                     </>
-                  ) : !row.pending && !row.missing && (
+                  ) : syncAvailable && !row.pending && !row.missing && (
                     <>
                       <Button size="sm" variant="outline" onClick={() => run(() => api().setup(row.path, target))}>Set up sync…</Button>
                       <Button size="sm" variant="outline" onClick={() => setJoining(row.path)}>Join…</Button>
@@ -348,6 +382,7 @@ export default function SyncPage() {
               {joining === row.path && !row.store && <Join row={row} run={run} store={target} onClose={() => setJoining(null)} />}
               {listing === row.path && row.store && row.open && <Devices row={row} onClose={() => setListing(null)} />}
               {row.store && <Details row={row} run={run} />}
+              <ProviderConflicts row={row} reload={reload} />
               {errors[row.path] && <p role="alert" className="mt-2 text-xs text-[var(--danger)]">{errors[row.path]}</p>}
             </li>
           );

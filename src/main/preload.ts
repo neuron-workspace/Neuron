@@ -67,6 +67,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     available: () => ipcRenderer.invoke('sync:available'),
     status: () => ipcRenderer.invoke('sync:status'),
     list: () => ipcRenderer.invoke('sync:list'),
+    providerList: () => ipcRenderer.invoke('sync:provider-list'),
+    providerCompare: (dir: string, copy: string) => ipcRenderer.invoke('sync:provider-compare', dir, copy),
+    providerResolve: (dir: string, copy: string, original: string, choice: 'mine' | 'theirs' | 'both', mineHash: string, theirsHash: string) => ipcRenderer.invoke('sync:provider-resolve', dir, copy, original, choice, mineHash, theirsHash),
     setup: (dir: string, store?: StoreTarget) => ipcRenderer.invoke('sync:setup', dir, store),
     confirm: (dir: string, typed: string) => ipcRenderer.invoke('sync:confirm', dir, typed),
     cancel: (dir: string) => ipcRenderer.invoke('sync:cancel', dir),
@@ -98,6 +101,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Repository
   repository: {
     getCurrent: () => ipcRenderer.invoke('repository:get-current'),
+    activity: () => ipcRenderer.invoke('repository:activity'),
+    setActivity: (enabled: boolean) => ipcRenderer.invoke('repository:set-activity', enabled),
+    writable: (relativeFile?: string) => ipcRenderer.invoke('repository:writable', relativeFile),
     listRecent: () => ipcRenderer.invoke('repository:list-recent'),
     create: () => ipcRenderer.invoke('repository:create'),
     open: () => ipcRenderer.invoke('repository:open'),

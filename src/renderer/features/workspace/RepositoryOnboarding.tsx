@@ -166,7 +166,7 @@ export default function RepositoryOnboarding({ recents, onSwitch, onCreate, onOp
           </div>
           <div className="mt-8 flex flex-col gap-2">
             <ActionRow title="Create new workspace" description="Start an empty folder for new notes." action="Create" onClick={onCreate} buttonRef={create} />
-            <ActionRow title="Open folder as workspace" description="Use a folder of notes you already have." action="Open" onClick={onOpen} />
+            <ActionRow title="Open folder as workspace" description="Share a folder with Google Drive, OneDrive, Dropbox or iCloud, then open it here." action="Open" onClick={onOpen} />
             <ActionRow title="New workspace from a template" description="Start from one of Neuron's templates." action="Browse"
               onClick={() => setTemplatesOpen(true)} disabled={workspaceTemplates.templates.length === 0} />
           </div>

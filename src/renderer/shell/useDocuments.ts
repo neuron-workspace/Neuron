@@ -13,10 +13,13 @@ interface DocumentsDeps {
   setNotesData: Setter<NoteData[]>;
   setNotice: Setter<string | null>;
   offerShellConfig: (content: string) => void;
+  permissionDenied: (path: string) => void;
+  readOnly: boolean;
+  workspacePath: string | undefined;
 }
 
 /** The text of every file a group shows, its one save path, and what to do when it changes on disk. */
-export function useDocuments({ editor, selectedNote, setEditor, setNotesData, setNotice, offerShellConfig }: DocumentsDeps) {
+export function useDocuments({ editor, selectedNote, setEditor, setNotesData, setNotice, offerShellConfig, permissionDenied, readOnly, workspacePath }: DocumentsDeps) {
   // The content of every file a group shows, keyed by path: one copy however
   // many groups show it, and one save state.
   const [docs, setDocs] = useState<Record<string, string>>({});
@@ -38,6 +41,9 @@ export function useDocuments({ editor, selectedNote, setEditor, setNotesData, se
   const inFlight = useRef(new Map<string, string[]>());
   const onDisk = useRef(new Map<string, string>());
   const failedSaves = useRef(new Set<string>());
+  const permissionFailures = useRef(new Set<string>());
+  const workspaceRef = useRef(workspacePath);
+  if (workspaceRef.current !== workspacePath) { workspaceRef.current = workspacePath; permissionFailures.current.clear(); }
   // Files that changed outside Neuron while an edit made here was not on disk.
   // Nothing is written for them until the user picks a version.
   const [conflicts, setConflicts] = useState<Record<string, true>>({});
@@ -83,6 +89,7 @@ export function useDocuments({ editor, selectedNote, setEditor, setNotesData, se
     // A file no group shows has no edit pending here any more.
     for (const path of Object.keys(conflictsRef.current)) if (!shown.includes(path)) setConflict(path, false);
     for (const path of failedSaves.current) if (!shown.includes(path)) failedSaves.current.delete(path);
+    for (const path of permissionFailures.current) if (!shown.includes(path)) permissionFailures.current.delete(path);
     for (const path of onDisk.current.keys()) if (!shown.includes(path)) onDisk.current.delete(path);
     let cancelled = false;
     for (const path of shown) {
@@ -115,16 +122,18 @@ export function useDocuments({ editor, selectedNote, setEditor, setNotesData, se
     // Changed outside Neuron while this edit was pending: nothing is written
     // until the user picks a version.
     if (conflictsRef.current[path]) return null;
+    const savingWorkspace = workspacePath;
     const version = (saveVersions.current.get(path) ?? 0) + 1;
     saveVersions.current.set(path, version);
     setSaveStates((current) => (current[path] === 'saving' ? current : { ...current, [path]: 'saving' }));
     savingDocs.current.add(path);
     inFlight.current.set(path, [...(inFlight.current.get(path) ?? []), value]);
-    let result: { success: boolean; error?: string; conflict?: boolean };
+    let result: { success: boolean; error?: string; conflict?: boolean; permissionDenied?: boolean };
     // Based on the version last known to be on disk: main refuses the save if
     // the file has since changed outside Neuron.
     const base = onDisk.current.get(path);
     try { result = await sendSave(path, base, (hash) => window.electronAPI.writeNote(path, value, hash)); } catch (error) { result = { success: false, error: String(error) }; }
+    if (result.permissionDenied && savingWorkspace === workspaceRef.current) { permissionFailures.current.add(path); permissionDenied(path); }
     if (version !== saveVersions.current.get(path)) return null;
     savingDocs.current.delete(path);
     // Saves of one file land in order (main queues them), so after the latest
@@ -136,13 +145,24 @@ export function useDocuments({ editor, selectedNote, setEditor, setNotesData, se
       setSaveStates((current) => (path in current && current[path] !== 'error' ? { ...current, [path]: 'error' } : current));
       return null;
     }
-    if (result.success) { onDisk.current.set(path, value); failedSaves.current.delete(path); } else failedSaves.current.add(path);
+    if (result.success) { onDisk.current.set(path, value); failedSaves.current.delete(path); permissionFailures.current.delete(path); } else failedSaves.current.add(path);
     const nextState: SaveState = result.success ? 'saved' : 'error';
     setSaveStates((current) => (path in current && current[path] !== nextState ? { ...current, [path]: nextState } : current));
     if (result.success && path === SHELL_CONFIG) offerShellConfig(value);
     if (!result.success) setNotice(`Changes to “${path}” could not be saved.`);
     return result;
-  }, [offerShellConfig, setConflict]);
+  }, [offerShellConfig, setConflict, permissionDenied, workspacePath]);
+
+  // Retry retained edits once permission returns; normal conflict checks still apply.
+  const wasReadOnly = useRef(readOnly);
+  useEffect(() => {
+    const recovered = wasReadOnly.current && !readOnly;
+    wasReadOnly.current = readOnly;
+    if (recovered) for (const path of permissionFailures.current) {
+      const content = docsRef.current[path];
+      if (content !== undefined) void writeDoc(path, content);
+    }
+  }, [readOnly, writeDoc]);
 
   // The two ways out of a conflict (ExternalChangeBar). Keeping mine is based
   // on the file as it is now, so main writes it over the outside version.
@@ -158,6 +178,7 @@ export function useDocuments({ editor, selectedNote, setEditor, setNotesData, se
     if (content.startsWith('Error:') && content !== TOO_LARGE_TO_OPEN) { setNotice(`Could not read “${path}”.`); return; }
     setConflict(path, false);
     failedSaves.current.delete(path);
+    permissionFailures.current.delete(path);
     inFlight.current.delete(path);
     onDisk.current.set(path, content);
     // A save still in flight from before can no longer report over this.

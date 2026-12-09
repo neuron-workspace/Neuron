@@ -283,6 +283,8 @@ try {
       .map((file) => fs.readFileSync(file, 'utf8')).join('\n');
     assert.ok(!main.includes('Atomics.wait'));
     assert.match(main, /saveQueue\(saveKey\(resolved\.fullPath\)/);
+    assert.match(main, /root: resolved\.repo, noInPlaceFallback: true/);
+    assert.match(main, /root: repo, noInPlaceFallback: true/);
   });
 
   console.log(`save-file: ${checks} checks passed`);

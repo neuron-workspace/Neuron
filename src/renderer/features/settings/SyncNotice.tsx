@@ -26,7 +26,9 @@ export default function SyncNotice() {
     if (!sync) return;
     const load = () => { void sync.status().then(setNotice); };
     load();
-    return sync.onChanged(load);
+    const off = sync.onChanged(load);
+    const offNotes = window.electronAPI.onNotesChanged(load);
+    return () => { off(); offNotes(); };
   }, []);
   if (!notice) return null;
   const label = LABEL[notice.state];

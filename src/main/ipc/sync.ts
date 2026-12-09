@@ -19,6 +19,7 @@ import {
 } from '../sync/store-setup';
 import { createWorkspaceIO } from '../sync/workspace-io';
 import { openSafe } from '../safe-fs';
+import { listProviderConflicts, compareProviderConflict, resolveProviderConflict } from '../sync/provider-conflicts';
 import {
   appWindows, entryOf, diagnostics, readSettings, writeSettings, isInstallWorkspace, usableRepo, CLOUD_HINTS, repoInfo, isFolder,
   type AppWindow, type Sender,
@@ -263,36 +264,65 @@ export function registerSyncIpc(): void {
   });
 
   // A workspace window's own sync state, for its status bar: state and reason only.
-  ipcMain.handle('sync:status', (event) => {
+  ipcMain.handle('sync:status', async (event) => {
     const entry = entryOf(event);
     if (!entry || entry.kind !== 'workspace' || !entry.repo) return null;
     const status = syncHosts.get(folderKey(entry.repo))?.host.current();
-    return status ? { state: status.state, reason: status.reason ?? null, conflicts: status.conflictFiles?.length ?? 0 } : null;
+    const providers = await listProviderConflicts(entry.repo);
+    const conflicts = new Set([...(status?.conflictFiles ?? []), ...providers]).size;
+    return status || conflicts ? { state: status?.state ?? 'idle', reason: status?.reason ?? null, conflicts } : null;
   });
 
   // Whether this build offers sync at all: Settings hides the section when not.
   ipcMain.handle('sync:available', (event) => entryOf(event)?.kind === 'settings' && syncEnabled());
 
-  ipcMain.handle('sync:list', (event) => {
-    const entry = entryOf(event);
-    if (!entry || entry.kind !== 'settings' || !syncEnabled()) return [];
+  const listRows = (includeSync: boolean) => {
     const shown = new Set([...appWindows.values()].filter((e) => e.kind === 'workspace' && e.repo).map((e) => folderKey(e.repo!)));
     const recent = readSettings().repositories.recent.filter((p) => typeof p === 'string' && !isInstallWorkspace(p));
-    return listedWorkspaces(recent, null, null).map(({ dir }) => {
+    return Promise.all(listedWorkspaces(recent, null, null).map(async ({ dir }) => {
       const key = folderKey(dir);
-      const config = syncConfigOf(dir);
+      const config = includeSync ? syncConfigOf(dir) : null;
       const store = config?.store;
       return {
         ...repoInfo(dir), missing: !isFolder(dir), open: shown.has(key),
         store: store === undefined ? null : typeof store === 'string' ? store : describeStore(store),
         storeKind: store === undefined ? null : typeof store === 'string' ? 'folder' : store.kind,
         // Whether an S3 key is saved, and which OneDrive/Dropbox app is signed in; no key or token leaves main.
-        s3Key: s3Keys().has(key),
-        oauth: ((s) => s && { kind: s.kind, clientId: s.clientId ?? '' })(OAuthTokens.signedIn(app.getPath('userData'), key)),
-        pending: pendingSyncSetup.get(key)?.recoveryKey ?? null,
-        status: syncHosts.get(key)?.host.current() ?? null,
+        s3Key: includeSync && s3Keys().has(key),
+        oauth: includeSync ? ((s) => s && { kind: s.kind, clientId: s.clientId ?? '' })(OAuthTokens.signedIn(app.getPath('userData'), key)) : null,
+        pending: includeSync ? pendingSyncSetup.get(key)?.recoveryKey ?? null : null,
+        status: includeSync ? syncHosts.get(key)?.host.current() ?? null : null,
+        providerConflicts: isFolder(dir) ? await listProviderConflicts(dir) : [],
       };
-    });
+    }));
+  };
+  ipcMain.handle('sync:list', (event) => {
+    const entry = entryOf(event);
+    if (!entry || entry.kind !== 'settings' || !syncEnabled()) return [];
+    return listRows(true);
+  });
+  ipcMain.handle('sync:provider-list', (event) => entryOf(event)?.kind === 'settings' ? listRows(false) : []);
+
+  const providerTarget = (event: Sender, dir: unknown) => {
+    if (entryOf(event)?.kind !== 'settings' || typeof dir !== 'string') return null;
+    const known = readSettings().repositories.recent.find((p) => typeof p === 'string' && folderKey(p) === folderKey(dir));
+    return known && usableRepo(known) ? known : null;
+  };
+  ipcMain.handle('sync:provider-compare', async (event, dir: unknown, copy: unknown) => {
+    const root = providerTarget(event, dir);
+    try {
+      if (!root || typeof copy !== 'string') throw new Error('Conflict is unavailable.');
+      return { success: true, comparison: await compareProviderConflict(root, copy) };
+    } catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) }; }
+  });
+  ipcMain.handle('sync:provider-resolve', async (event, dir: unknown, copy: unknown, original: unknown, choice: unknown, mineHash: unknown, theirsHash: unknown) => {
+    const root = providerTarget(event, dir);
+    try {
+      if (!root || !writeJournal || typeof copy !== 'string' || typeof original !== 'string' || typeof choice !== 'string' || typeof mineHash !== 'string' || typeof theirsHash !== 'string') throw new Error('Conflict is unavailable.');
+      await resolveProviderConflict(root, copy, original, choice as 'mine' | 'theirs' | 'both', mineHash, theirsHash, writeJournal, saveQueue);
+      notifySyncChanged();
+      return { success: true };
+    } catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) }; }
   });
 
   ipcMain.handle('sync:setup', async (event, dir: unknown, s3?: unknown) => {

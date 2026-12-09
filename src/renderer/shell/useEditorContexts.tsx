@@ -11,6 +11,7 @@ import { kindIn, type EditorMode, type NoteData, type PropertiesSettings, type S
 
 interface EditorContextsDeps {
   repository: RepositoryInfo | null;
+  readOnly: boolean;
   notes: string[];
   notesData: NoteData[];
   wikiIndex: WikiIndex;
@@ -71,13 +72,13 @@ export function useEditorContexts(deps: EditorContextsDeps) {
   }, [noteSet, textFiles]);
 
   const explorerState = useMemo(() => ({
-    atHome, repositoryName: repository?.name ?? 'Workspace', paths: explorerFiles,
+    readOnly: deps.readOnly, atHome, repositoryName: repository?.name ?? 'Workspace', paths: explorerFiles,
     otherFiles: explorerOther, fileInfo: entries?.info ?? {}, skipped: entries?.skipped ?? 0, truncated: entries?.truncated ?? false,
     folders: explorerFolders, notesData, folder: explorerFolder, navigate: navigateExplorer,
     openFile: handleSelectNote, openToSide, createNote, createFolder: createSectionFolder, reveal: revealFile,
     editorModes, recents: explorerRecents, clearRecents: clearExplorerRecents,
-    fileAction: setFileAction, moveInto,
-  }), [atHome, repository, explorerFiles, explorerOther, entries, explorerFolders, notesData, explorerFolder, navigateExplorer,
+    fileAction: deps.readOnly ? undefined : setFileAction, moveInto: deps.readOnly ? undefined : moveInto,
+  }), [deps.readOnly, atHome, repository, explorerFiles, explorerOther, entries, explorerFolders, notesData, explorerFolder, navigateExplorer,
     handleSelectNote, openToSide, createNote, createSectionFolder, revealFile, editorModes, explorerRecents, clearExplorerRecents, moveInto]);
 
   const onEditorMode = useCallback((path: string, mode: EditorMode) => setEditorModes((prev) => ({ ...prev, [path]: mode })), [setEditorModes]);
@@ -94,6 +95,7 @@ export function useEditorContexts(deps: EditorContextsDeps) {
     // What used to be a blank "Choose a note to begin" panel. Nothing selected
     // means the explorer at the workspace root; the tabs, if any, are untouched.
     <WorkspaceExplorer
+      readOnly={explorerState.readOnly}
       repositoryName={explorerState.repositoryName}
       paths={explorerState.paths}
       otherFiles={explorerState.otherFiles}
@@ -119,14 +121,14 @@ export function useEditorContexts(deps: EditorContextsDeps) {
   // What every editor group shares: the files' one copy and one save path, and
   // the actions each group's tabs and drops call with its index.
   const groupContext = useMemo<GroupContext>(() => ({
-    notes, wikiIndex, tags, notesData, colorScheme, wide, properties: propsSettings,
+    readOnly: deps.readOnly, notes, wikiIndex, tags, notesData, colorScheme, wide, properties: propsSettings,
     editorModes, onEditorMode, surfaceSource: surfaceSourceMode, onSurfaceSource,
     docs, saveStates, onChange: writeDoc,
     conflicts, onKeepMine: keepMyVersion, onUseDisk,
     surfaceFor, fileSize, home,
     onOpen, onKeep, onClose: closeTab, onNewTab, onNewBrowser,
     onFocus: focusEditorGroup, onSplit, onMoveTab: moveEditorTab,
-  }), [notes, wikiIndex, tags, notesData, colorScheme, wide, propsSettings, editorModes, onEditorMode, surfaceSourceMode, onSurfaceSource,
+  }), [deps.readOnly, notes, wikiIndex, tags, notesData, colorScheme, wide, propsSettings, editorModes, onEditorMode, surfaceSourceMode, onSurfaceSource,
     docs, saveStates, writeDoc, conflicts, keepMyVersion, onUseDisk, surfaceFor, fileSize, home,
     onOpen, onKeep, closeTab, onNewTab, onNewBrowser, focusEditorGroup, onSplit, moveEditorTab]);
 

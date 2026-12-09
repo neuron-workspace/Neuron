@@ -145,6 +145,13 @@ try {
         await delay(600);
         assert.deepEqual(events, []);
       });
+      await check(mode + ': provider temporary files emit no events', async () => {
+        for (const name of ['~$draft.docx', 'desktop.ini', '.dropbox.cache', '.~lock.note#', 'other.TMP']) writeFileSync(join(dir, name), 'temporary');
+        mkdirSync(join(dir, 'cache.tmp'));
+        writeFileSync(join(dir, 'cache.tmp', 'inside.md'), 'temporary');
+        await delay(700);
+        assert.deepEqual(events, []);
+      });
       await check(mode + ': .neuron config is watched', async () => {
         mkdirSync(join(dir, '.neuron'));
         writeFileSync(join(dir, '.neuron', 'config.json'), '{}');

@@ -4,7 +4,7 @@ import chokidar from 'chokidar';
 
 export type WatchEvent = 'add' | 'change' | 'unlink';
 
-const ignored = /(^|[\/\\])\.(?!neuron([\/\\]|$))|\.tmp$/;
+const ignored = /(^|[\/\\])(?:\.(?!neuron([\/\\]|$))|~\$|desktop\.ini(?:[\/\\]|$))|\.tmp(?:[\/\\]|$)/i;
 
 /**
  * The system ran out of what watching needs: inotify watches on Linux
