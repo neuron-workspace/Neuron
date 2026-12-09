@@ -6,9 +6,11 @@
 // main passes in the queue, the journal and shell.trashItem.
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { createHash } from 'node:crypto';
 import { realpathInside, resolveInside } from '../repoPath';
 import { mkdirSafeSync, openSafe } from '../safe-fs';
-import { saveKey } from '../save-file';
+import { SAVE_CONFLICT, saveConflict, saveKey } from '../save-file';
+import type { MirrorWorkspace } from './webdav-mirror';
 import { ENTRY_LIMIT, walkWorkspace } from '../workspace-walk';
 import type { WriteJournal } from '../journal';
 import { SyncError, type WorkspaceFile, type WorkspaceIO } from './types';
@@ -71,6 +73,35 @@ export function createWorkspaceIO({ root, journal, queue, trash }: WorkspaceIODe
     async remove(relative: string) {
       const target = full(relative);
       return queue(saveKey(target), async () => ({ success: (await journal.deleteUnattended(root, target, trash)).success }));
+    },
+  };
+}
+
+/** All mirror writes share the editor's queue and required journal capture. */
+export function createWebDavWorkspace(deps: WorkspaceIODeps, label: string): MirrorWorkspace {
+  const io = createWorkspaceIO(deps);
+  return {
+    list: io.list,
+    read: io.read,
+    async compareAndWrite(relative, expected, bytes) {
+      const target = resolveInside(deps.root, relative);
+      if (!target || !realpathInside(deps.root, target)) throw new Error('Path escapes the workspace');
+      return deps.queue(saveKey(target), async () => {
+        const check = async () => {
+          const current = await io.read(relative, 100 * 1024 * 1024);
+          const hash = current === null ? null : createHash('sha256').update(current).digest('hex');
+          if (hash !== expected) throw saveConflict();
+        };
+        try {
+          await check();
+          mkdirSafeSync(deps.root, path.dirname(target));
+          const result = await deps.journal.writeUnattended(deps.root, target, Buffer.from(bytes), label, 'sync', check);
+          return !result.conflict;
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === SAVE_CONFLICT) return false;
+          throw error;
+        }
+      });
     },
   };
 }

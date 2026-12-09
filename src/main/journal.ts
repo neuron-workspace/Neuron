@@ -344,9 +344,10 @@ export class WriteJournal {
    * version goes beside it as `<name> (conflict <device> <date>).<ext>`, and
    * the result says so. Sync must call this inside the per-file save queue.
    */
-  async writeUnattended(workspaceRoot: string, file: string, data: string | Buffer, device: string, writer = 'sync'):
+  async writeUnattended(workspaceRoot: string, file: string, data: string | Buffer, device: string, writer = 'sync', beforeReplace?: () => Promise<void>):
     Promise<{ path: string; conflict: boolean }> {
     checkSafePath(workspaceRoot, file, true);
+    if (beforeReplace) await beforeReplace();
     const captured = this.capturePreImage(workspaceRoot, file, 'overwrite', { required: true, coalesce: false, writer });
     const conflict = captured.status !== 'captured' && captured.status !== 'not-needed';
     let destination = file;
@@ -374,7 +375,7 @@ export class WriteJournal {
       }
     }
     try {
-      await writeAtomically(destination, data, `${destination}.${crypto.randomBytes(8).toString('hex')}.tmp`, { root: workspaceRoot, noInPlaceFallback: true });
+      await writeAtomically(destination, data, `${destination}.${crypto.randomBytes(8).toString('hex')}.tmp`, { root: workspaceRoot, noInPlaceFallback: true, ...(conflict ? {} : { beforeReplace }) });
     } catch (error) {
       if (reserved) try { unlinkSafeSync(workspaceRoot, destination); } catch { /* the empty reservation only */ }
       throw error;

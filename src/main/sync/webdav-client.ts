@@ -3,6 +3,7 @@ import * as https from 'node:https';
 import { randomUUID } from 'node:crypto';
 import { parseEndpoint, pinnedAgents, NETWORK_DEFAULTS, type NetworkOptions } from './sync-network';
 import { SyncError } from './types';
+import { parseWebDavCredentials } from './webdav-setup';
 
 const XML_LIMIT = 1024 * 1024;
 const DAV = 'DAV:';
@@ -95,6 +96,7 @@ export class WebDavClient {
     const origin = parseEndpoint(url.origin);
     if (!url.pathname.endsWith('/')) url.pathname += '/';
     this.base = url; this.agents = pinnedAgents(origin, options);
+    parseWebDavCredentials({ username, password });
     this.authorization = `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
   }
   private url(path: string): URL {
