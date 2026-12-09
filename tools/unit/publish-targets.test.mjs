@@ -29,10 +29,10 @@ const server = http.createServer((req, res) => {
     if (fail) { res.statusCode = 401; res.end(JSON.stringify({ error: 'secret-token' })); return; }
     if (req.url?.endsWith('/upload-token')) res.end(JSON.stringify({ success: true, result: { jwt: 'upload-jwt' } }));
     else if (req.url === '/client/v4/pages/assets/check-missing') res.end(JSON.stringify({ success: true, result: JSON.parse(body).hashes }));
-    else if (req.url === '/client/v4/accounts/account/pages/projects/project/deployments' && req.method === 'POST') res.end(JSON.stringify({ success: true, result: { id: 'cf-deploy' } }));
+    else if (req.url === '/client/v4/accounts/account/pages/projects/project/deployments' && req.method === 'POST') res.end(JSON.stringify({ success: true, result: { id: 'cf-deploy', url: 'https://cf.example' } }));
     else if (req.url?.startsWith('/client/v4/')) res.end(JSON.stringify({ success: true }));
-    else if (req.url === '/api/v1/sites/site/deploys') res.end(JSON.stringify({ id: 'deploy', required: [sha1] }));
-    else if (req.url === '/v13/deployments?teamId=team') res.end(JSON.stringify({ id: 'vercel-deploy' }));
+    else if (req.url === '/api/v1/sites/site/deploys') res.end(JSON.stringify({ id: 'deploy', ssl_url: 'https://netlify.example', required: [sha1] }));
+    else if (req.url === '/v13/deployments?teamId=team') res.end(JSON.stringify({ id: 'vercel-deploy', url: 'vercel.example' }));
     else res.end('{}');
   });
 });
@@ -44,7 +44,7 @@ try {
   await netlify.testConnection();
   assert.equal(requests.pop().url, '/api/v1/sites/site');
   const deploy = await netlify.publish(preview);
-  assert.deepEqual(deploy, { id: 'deploy' });
+  assert.deepEqual(deploy, { id: 'deploy', url: 'https://netlify.example', keys: ['index.html'] });
   assert.deepEqual(JSON.parse(requests[0].body), { files: { '/index.html': sha1 } });
   assert.equal(requests[1].url, '/api/v1/deploys/deploy/files/index.html');
   assert.deepEqual(requests[1].body, bytes);
@@ -71,7 +71,7 @@ try {
   await vercel.testConnection();
   assert.equal(requests.pop().url, '/v9/projects/project?teamId=team');
   const v = await vercel.publish(preview);
-  assert.deepEqual(v, { id: 'vercel-deploy' });
+  assert.deepEqual(v, { id: 'vercel-deploy', url: 'https://vercel.example', keys: ['index.html'] });
   assert.equal(requests[vercelStart].url, '/v2/now/files?teamId=team');
   assert.deepEqual(requests[vercelStart].body, bytes);
   assert.deepEqual(JSON.parse(requests[vercelStart + 1].body).files, [{ file: 'index.html', sha: sha1, size: bytes.length }]);
@@ -85,7 +85,7 @@ try {
   await cloudflare.testConnection();
   assert.equal(requests.pop().url, '/client/v4/accounts/account/pages/projects/project');
   const cf = await cloudflare.publish(preview);
-  assert.deepEqual(cf, { id: 'cf-deploy' });
+  assert.deepEqual(cf, { id: 'cf-deploy', url: 'https://cf.example', keys: ['index.html'] });
   assert.equal(requests[start].auth, 'Bearer cf-token');
   assert.equal(requests[start + 1].auth, 'Bearer upload-jwt');
   const asset = JSON.parse(requests[start + 2].body)[0];

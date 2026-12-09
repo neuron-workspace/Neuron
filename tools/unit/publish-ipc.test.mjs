@@ -20,7 +20,7 @@ const calls = [];
 const codec = { available: true, encrypt: text => Buffer.from(`wrapped:${text}`), decrypt: bytes => bytes.toString().slice(8) };
 const factory = (target, token) => ({
   testConnection: async () => { calls.push(['test', target, token()]); },
-  publish: async preview => { calls.push(['publish', target, token(), preview.files.map(f => [f.path, fs.readFileSync(path.join(preview.directory, f.path), 'utf8')])]); return { id: 'deploy-1' }; },
+  publish: async preview => { calls.push(['publish', target, token(), preview.files.map(f => [f.path, fs.readFileSync(path.join(preview.directory, f.path), 'utf8')])]); return { id: 'deploy-1', url: 'https://site.example', keys: preview.files.map(f => f.path) }; },
   unpublish: async deployment => { calls.push(['unpublish', target, token(), deployment]); }, close() {},
 });
 try {
@@ -56,8 +56,23 @@ try {
   service.save({ kind: 'netlify', site: 'other' });
   await assert.rejects(service.publish(ws, 'netlify', next.hash));
   await service.unpublish(ws, 'netlify');
-  assert.deepEqual(calls[2], ['unpublish', { kind: 'netlify', site: 'site' }, 'secret-token', { id: 'deploy-1' }]);
+  assert.deepEqual(calls[2], ['unpublish', { kind: 'netlify', site: 'site' }, 'secret-token', { id: 'deploy-1', url: 'https://site.example', keys: second.files.map(f => f.path) }]);
   await assert.rejects(service.unpublish(ws, 'netlify'));
+  // A failed upload is durable, and unpublish uses the saved target after restart.
+  const partialCalls = [];
+  const partialFactory = target => ({
+    async publish(preview, progress) { progress({ id: 'partial', url: '', keys: [preview.files[0].path] }); throw new Error('upload failed'); },
+    async unpublish(deployment) { partialCalls.push({ target, deployment }); }, close() {},
+  });
+  service.save({ kind: 'netlify', site: 'partial-site' });
+  const partialService = new PublishService(userData, codec, partialFactory);
+  const partialPreview = partialService.preview(ws, 'netlify', false);
+  await assert.rejects(partialService.publish(ws, 'netlify', partialPreview.hash), /upload failed/);
+  partialService.save({ kind: 'netlify', site: 'changed-site' });
+  const restarted = new PublishService(userData, codec, partialFactory);
+  await restarted.unpublish(ws, 'netlify');
+  assert.deepEqual(partialCalls, [{ target: { kind: 'netlify', site: 'partial-site' }, deployment: { id: 'partial', url: '', keys: [partialPreview.files[0].path] } }]);
+  await assert.rejects(restarted.unpublish(ws, 'netlify'), /No publish log/);
   service.remove('netlify'); service.clearToken('netlify');
   assert.deepEqual(service.list(), []);
 } finally { fs.rmSync(dir, { recursive: true, force: true }); }

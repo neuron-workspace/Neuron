@@ -36,13 +36,18 @@ export function createS3Target(target: S3Target, token: () => string | null, tes
       try { await client.send(new HeadBucketCommand({ Bucket: target.bucket }), { abortSignal: AbortSignal.timeout(120_000) }); }
       catch { throw new Error('Publish request failed.'); }
     },
-    async publish(preview) {
+    async publish(preview, progress = () => {}) {
       const files = validate(preview);
-      const keys = files.map(f => prefix + f.path);
+      const keys: string[] = [];
+      const deployment = { id: randomBytes(16).toString('hex'), url: new URL(`${encodeURIComponent(target.bucket)}/${prefix.split('/').map(encodeURIComponent).join('')}index.html`, `${endpoint.origin}/`).href, keys }; 
       try {
-        for (const [i, file] of files.entries()) await client.send(new PutObjectCommand({ Bucket: target.bucket, Key: keys[i], Body: file.bytes, ContentLength: file.bytes.length, ContentType: file.path.endsWith('.html') ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8' }), { abortSignal: AbortSignal.timeout(120_000) });
+        for (const file of files) {
+          const key = prefix + file.path;
+          await client.send(new PutObjectCommand({ Bucket: target.bucket, Key: key, Body: file.bytes, ContentLength: file.bytes.length, ContentType: file.path.endsWith('.html') ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8' }), { abortSignal: AbortSignal.timeout(120_000) });
+          keys.push(key); progress({ ...deployment, keys: [...keys] });
+        }
       } catch { throw new Error('Publish request failed.'); }
-      return { id: randomBytes(16).toString('hex'), keys };
+      return deployment;
     },
     async unpublish(deployment) {
       if (!deployment || !/^[a-f0-9]{32}$/.test(deployment.id) || !Array.isArray(deployment.keys) || !deployment.keys.length || deployment.keys.length > 20000 || new Set(deployment.keys).size !== deployment.keys.length || deployment.keys.some(key => typeof key !== 'string' || !key.startsWith(prefix) || !validPath(key.slice(prefix.length)))) throw new Error('Invalid publish deployment.');

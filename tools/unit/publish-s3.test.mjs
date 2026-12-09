@@ -21,10 +21,11 @@ const files = ['index.html', 'nested/page.html'].map(name => {
 });
 const preview = { directory: dir, files, errors: [], strippedLinks: [] };
 const requests = [];
+let failSecond = false;
 const server = http.createServer((req, res) => {
   const chunks = [];
   req.on('data', chunk => chunks.push(chunk));
-  req.on('end', () => { requests.push({ method: req.method, url: req.url, headers: req.headers, body: Buffer.concat(chunks) }); res.statusCode = 200; res.end(); });
+  req.on('end', () => { requests.push({ method: req.method, url: req.url, headers: req.headers, body: Buffer.concat(chunks) }); res.statusCode = failSecond && req.method === 'PUT' && req.url.includes('nested') ? 500 : 200; res.end(); });
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const endpoint = `http://127.0.0.1:${server.address().port}`;
@@ -47,6 +48,13 @@ try {
     assert.doesNotMatch(requests[i].headers.authorization, /publish-secret|SYNC_KEY/);
     assert.match(requests[i].headers['content-type'], /^text\/html/);
   }
+  assert.equal(result.url, `${endpoint}/public-bucket/site/index.html`);
+  const progress = []; failSecond = true;
+  await assert.rejects(adapter.publish(preview, entry => progress.push(entry)), /failed/);
+  failSecond = false;
+  assert.deepEqual(progress.map(p => p.keys), [['site/index.html']]);
+  await adapter.unpublish(progress[0]);
+  assert.equal(requests.at(-1).url, '/public-bucket/site/index.html?x-id=DeleteObject');
   const before = requests.length;
   fs.writeFileSync(path.join(dir, files[1].path), 'changed');
   await assert.rejects(adapter.publish(preview), /changed/);

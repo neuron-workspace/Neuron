@@ -44,7 +44,7 @@ export function registerPublishIpc(): void {
   });
   ipcMain.handle('publish:publish', async (event, dir: unknown, kind: unknown, hash: unknown) => {
     if (entryOf(event)?.kind !== 'settings') return failure;
-    try { const root = workspace(dir); if (!root) return failure; await service().publish(root, kind, hash); return { success: true }; } catch { return failure; }
+    try { const root = workspace(dir); if (!root) return failure; const deployment = await service().publish(root, kind, hash); return { success: true, url: deployment.url }; } catch { return failure; }
   });
   ipcMain.handle('publish:unpublish', async (event, dir: unknown, kind: unknown) => {
     if (entryOf(event)?.kind !== 'settings') return failure;

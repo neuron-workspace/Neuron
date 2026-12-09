@@ -20,7 +20,8 @@ function targetOf(value: unknown): PublishTarget {
   const adapter = createTarget(target, () => null); adapter.close();
   return target;
 }
-type Log = { target: PublishTarget; deployment: Deployment; files: PublishPreview['files'] };
+type Entry = { target: PublishTarget; deployment: Deployment; files: PublishPreview['files'] };
+type Log = { entries: Entry[] };
 type Pending = { workspace: string; target: PublishTarget; preview: PublishPreview; hash: string; noindex: boolean; baseline: string; tokenRevision: number };
 
 export class PublishService {
@@ -42,9 +43,16 @@ export class PublishService {
   private log(workspace: string, kind: Kind): Log | null {
     const value = readPrivate(this.logFile(workspace, kind), 16 * 1024 * 1024);
     if (value === null) return null;
-    if (!record(value) || !record(value.deployment) || typeof value.deployment.id !== 'string' || !Array.isArray(value.files)) throw new Error('Invalid publish log.');
-    const target = targetOf(value.target); if (target.kind !== kind) throw new Error('Invalid publish log.');
-    return { target, deployment: value.deployment as unknown as Deployment, files: value.files as PublishPreview['files'] };
+    const entries = record(value) && Array.isArray(value.entries) ? value.entries : [value];
+    if (!entries.length) throw new Error('Invalid publish log.');
+    return { entries: entries.map((entry: unknown) => {
+      if (!record(entry) || !record(entry.deployment) || typeof entry.deployment.id !== 'string' || !Array.isArray(entry.files)) throw new Error('Invalid publish log.');
+      const target = targetOf(entry.target); if (target.kind !== kind) throw new Error('Invalid publish log.');
+      const deployment = entry.deployment;
+      if (deployment.url !== undefined && typeof deployment.url !== 'string' || deployment.keys !== undefined && (!Array.isArray(deployment.keys) || deployment.keys.some(k => typeof k !== 'string'))) throw new Error('Invalid publish log.');
+      return { target, deployment: { id: deployment.id as string, url: (deployment.url as string | undefined) ?? '', keys: (deployment.keys as string[] | undefined) ?? [] }, files: entry.files as PublishPreview['files'] };
+    }) };
+
   }
   list() { return Object.values(this.targets()); }
   private idle() { if (this.busy.size) throw new Error('Publish is already running.'); }
@@ -64,7 +72,7 @@ export class PublishService {
     const old = this.pending.get(key); if (old) fs.rmSync(old.preview.directory, { recursive: true, force: true });
     const baseline = digest(previous), hash = digest([workspace, target, noindex, this.tokenRevision, preview.files, preview.strippedLinks, preview.blocked, preview.errors, preview.sourceHashes, baseline]);
     this.pending.set(key, { workspace, target, preview, hash, noindex, baseline, tokenRevision: this.tokenRevision });
-    const before = new Map((previous?.files ?? []).map(f => [f.path, f.sha256]));
+    const before = new Map((previous?.entries.at(-1)?.files ?? []).map(f => [f.path, f.sha256]));
     const after = new Map(preview.files.map(f => [f.path, f.sha256]));
     return { hash, files: preview.files, strippedLinks: preview.strippedLinks, blocked: preview.blocked, errors: preview.errors,
       added: preview.files.filter(f => !before.has(f.path)).map(f => f.path), changed: preview.files.filter(f => before.has(f.path) && before.get(f.path) !== f.sha256).map(f => f.path), removed: [...before.keys()].filter(p => !after.has(p)) };
@@ -85,7 +93,14 @@ export class PublishService {
       if (Buffer.byteLength(JSON.stringify(pending.preview.files)) > 6 * 1024 * 1024) throw new Error('The publish log would be too large.');
       this.pending.delete(key);
       const adapter = this.connect(pending.target);
-      try { const deployment = await adapter.publish(pending.preview); writePrivate(this.logFile(workspace, kind), { target: pending.target, deployment, files: pending.preview.files }); }
+      const entries = this.log(workspace, kind)?.entries ?? [];
+      let index = -1;
+      const progress = (deployment: Deployment) => {
+        const entry = { target: pending.target, deployment, files: pending.preview.files };
+        if (index < 0) { index = entries.length; entries.push(entry); } else entries[index] = entry;
+        writePrivate(this.logFile(workspace, kind), { entries });
+      };
+      try { const deployment = await adapter.publish(pending.preview, progress); progress(deployment); return deployment; }
       finally { adapter.close(); fs.rmSync(pending.preview.directory, { recursive: true, force: true }); }
     });
   }
@@ -93,7 +108,14 @@ export class PublishService {
     if (!kindOf(kind)) throw new Error('Invalid target.');
     return this.locked(workspace, kind, async () => {
       const log = this.log(workspace, kind); if (!log) throw new Error('No publish log.');
-      const adapter = this.connect(log.target); try { await adapter.unpublish(log.deployment); fs.unlinkSync(this.logFile(workspace, kind)); } finally { adapter.close(); }
+      while (log.entries.length) {
+        const entry = log.entries[log.entries.length - 1];
+        const adapter = this.connect(entry.target);
+        try { await adapter.unpublish(entry.deployment); } finally { adapter.close(); }
+        log.entries.pop();
+        if (log.entries.length) writePrivate(this.logFile(workspace, kind), log);
+        else fs.unlinkSync(this.logFile(workspace, kind));
+      }
     });
   }
 }

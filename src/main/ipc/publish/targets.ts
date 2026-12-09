@@ -13,10 +13,10 @@ export type PublishTarget =
   | { kind: 'netlify'; site: string }
   | { kind: 'vercel'; project: string; team?: string }
   | { kind: 's3'; endpoint: string; region: string; bucket: string; prefix?: string };
-export interface Deployment { id: string; keys?: string[] }
+export interface Deployment { id: string; url: string; keys: string[] }
 export interface TargetAdapter {
   testConnection(): Promise<void>;
-  publish(preview: PublishPreview): Promise<Deployment>;
+  publish(preview: PublishPreview, progress?: (deployment: Deployment) => void): Promise<Deployment>;
   unpublish(deployment: Deployment): Promise<void>;
   close(): void;
 }
@@ -65,7 +65,7 @@ export function createTarget(target: PublishTarget, token: () => string | null, 
       const result = await request('GET', target.kind === 'cloudflare' ? cfBase : target.kind === 'netlify' ? `/api/v1/sites/${targetId}` : `/v9/projects/${targetId}${team}`);
       if (target.kind === 'cloudflare' && result.success !== true) throw new Error('Publish request failed.');
     },
-    async publish(preview) {
+    async publish(preview, progress = () => {}) {
       const files = validatePreview(preview);
       if (target.kind === 'cloudflare') {
         const result = await request('GET', `${cfBase}/upload-token`);
@@ -75,10 +75,12 @@ export function createTarget(target: PublishTarget, token: () => string | null, 
         const hashes = [...new Set(assets.map(f => f.hash))];
         const missing = await request('POST', '/client/v4/pages/assets/check-missing', json({ hashes }), { 'Content-Type': 'application/json' }, jwt);
         if (missing.success !== true || !Array.isArray(missing.result) || missing.result.some(h => typeof h !== 'string' || !hashes.includes(h))) throw new Error('Invalid publish response.');
+        const partial: Deployment = { id: '', url: '', keys: [] };
         for (const hash of new Set(missing.result as string[])) {
           const f = assets.find(asset => asset.hash === hash)!;
           const upload = await request('POST', '/client/v4/pages/assets/upload', json([{ key: hash, value: f.bytes.toString('base64'), base64: true, metadata: { contentType: f.path.endsWith('.html') ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8' } }]), { 'Content-Type': 'application/json' }, jwt);
           if (upload.success !== true) throw new Error('Publish request failed.');
+          partial.keys.push(hash); progress({ ...partial, keys: [...partial.keys] });
         }
         const upsert = await request('POST', '/client/v4/pages/assets/upsert-hashes', json({ hashes }), { 'Content-Type': 'application/json' }, jwt);
         if (upsert.success !== true) throw new Error('Publish request failed.');
@@ -88,26 +90,41 @@ export function createTarget(target: PublishTarget, token: () => string | null, 
         const deployment = await request('POST', `${cfBase}/deployments`, form, { 'Content-Type': `multipart/form-data; boundary=${boundary}` });
         const id = (deployment.result as Record<string, unknown> | undefined)?.id;
         if (deployment.success !== true || typeof id !== 'string') throw new Error('Invalid publish response.');
-        return { id: segment(id) };
+        const url = (deployment.result as Record<string, unknown>).url;
+        const done = { id: segment(id), url: typeof url === 'string' ? url : '', keys: assets.map(f => f.path) }; progress(done);
+        if (!done.url) throw new Error('Invalid publish response.');
+        return done;
       }
       if (target.kind === 'netlify') {
         const digest = Object.fromEntries(files.map(f => [`/${f.path}`, f.sha]));
         const result = await request('POST', `/api/v1/sites/${targetId}/deploys`, json({ files: digest }), { 'Content-Type': 'application/json' });
         if (typeof result.id !== 'string' || !Array.isArray(result.required)) throw new Error('Invalid publish response.');
         const id = segment(result.id), required = new Set(result.required);
+        const url = typeof result.ssl_url === 'string' ? result.ssl_url : typeof result.url === 'string' ? result.url : '';
+        const partial: Deployment = { id, url, keys: [] }; progress({ ...partial, keys: [] });
         if ([...required].some(hash => typeof hash !== 'string' || !files.some(f => f.sha === hash))) throw new Error('Invalid publish response.');
         for (const hash of required) {
           const f = files.find(file => file.sha === hash)!;
           await request('PUT', `/api/v1/deploys/${id}/files/${f.path.split('/').map(encodeURIComponent).join('/')}`, f.bytes, { 'Content-Type': 'application/octet-stream' });
+          partial.keys.push(f.path); progress({ ...partial, keys: [...partial.keys] });
         }
-        return { id };
+        if (!url) throw new Error('Invalid publish response.');
+        const done = { id, url, keys: files.map(f => f.path) }; progress(done); return done;
       }
-      for (const f of new Map(files.map(file => [file.sha, file])).values()) await request('POST', `/v2/now/files${team}`, f.bytes, { 'Content-Type': 'application/octet-stream', 'x-vercel-digest': f.sha });
+      const partial: Deployment = { id: '', url: '', keys: [] };
+      for (const f of new Map(files.map(file => [file.sha, file])).values()) {
+        await request('POST', `/v2/now/files${team}`, f.bytes, { 'Content-Type': 'application/octet-stream', 'x-vercel-digest': f.sha });
+        partial.keys.push(f.sha); progress({ ...partial, keys: [...partial.keys] });
+      }
       const result = await request('POST', `/v13/deployments${team}`, json({ name: target.project, project: target.project, target: 'production', files: files.map(f => ({ file: f.path, sha: f.sha, size: f.bytes.length })), projectSettings: { framework: null } }), { 'Content-Type': 'application/json' });
       if (typeof result.id !== 'string') throw new Error('Invalid publish response.');
-      return { id: segment(result.id) };
+      const url = typeof result.url === 'string' && result.url ? `https://${result.url.replace(/^https?:\/\//, '')}` : '';
+      const done = { id: segment(result.id), url, keys: files.map(f => f.path) }; progress(done);
+      if (!url) throw new Error('Invalid publish response.');
+      return done;
     },
     async unpublish(deployment) {
+      if (!deployment.id) return;
       const id = segment(deployment.id);
       const result = await request('DELETE', target.kind === 'cloudflare' ? `${cfBase}/deployments/${id}` : target.kind === 'netlify' ? `/api/v1/deploys/${id}` : `/v13/deployments/${id}${team}`);
       if (target.kind === 'cloudflare' && result.success !== true) throw new Error('Publish request failed.');
