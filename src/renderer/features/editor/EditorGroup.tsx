@@ -36,6 +36,7 @@ export { toggleTaskLine };
  * document in both.
  */
 export interface GroupContext {
+  readOnly: boolean;
   notes: string[];
   /** Every file and alias, for resolving links and `[[` autocomplete. */
   wikiIndex: WikiIndex;
@@ -116,7 +117,7 @@ export function EditorGroupHeader({ ctx, state, index, showsHome, inLayout = fal
     } else if (!Surface) {
       controls = (
         <div className="flex shrink-0 items-center gap-1">
-          {/\.(md|mdx)$/i.test(path) && <FullWidthToggle doc={content} onChange={(value) => ctx.onChange(path, value)} removeEmpty={ctx.properties.removeEmpty} />}
+          {!ctx.readOnly && /\.(md|mdx)$/i.test(path) && <FullWidthToggle doc={content} onChange={(value) => ctx.onChange(path, value)} removeEmpty={ctx.properties.removeEmpty} />}
           {/* In a layout workspace the editor panel owns the view mode and
               renders its switch into this slot, so it shares the note header
               instead of taking a row of its own -- and a second switch here
@@ -124,7 +125,7 @@ export function EditorGroupHeader({ ctx, state, index, showsHome, inLayout = fal
           {inLayout
             ? <div id={EDITOR_MODE_SLOT} className="flex items-center" />
             : <ViewModeSelect value={editorModeFor(ctx, path)} onChange={(mode) => ctx.onEditorMode(path, mode)} />}
-          {/\.(md|mdx)$/i.test(path) && <PageMenu key={path} path={path} doc={content} onChange={(value) => ctx.onChange(path, value)} removeEmpty={ctx.properties.removeEmpty} onEditSource={() => ctx.onEditorMode(path, 'split')} />}
+          {!ctx.readOnly && /\.(md|mdx)$/i.test(path) && <PageMenu key={path} path={path} doc={content} onChange={(value) => ctx.onChange(path, value)} removeEmpty={ctx.properties.removeEmpty} onEditSource={() => ctx.onEditorMode(path, 'split')} />}
         </div>
       );
     }
@@ -172,10 +173,12 @@ function GroupBody({ ctx, path }: { ctx: GroupContext; path: string }) {
   if (Surface) {
     // A CSV is read-only as source: the editor would turn CRLF into LF on the
     // first keystroke, and a CSV Neuron does not manage must not change.
-    if (!byKind && ctx.surfaceSource[path]) return <Editor ref={editorRef} value={content} onChange={change} readOnly={isCsvPath(path)} colorScheme={colorScheme} />;
+    if (!byKind && ctx.surfaceSource[path]) return <Editor ref={editorRef} value={content} onChange={change} readOnly={ctx.readOnly || isCsvPath(path)} colorScheme={colorScheme} />;
     return (
       <SurfaceBoundary resetKey={`${path}:${content.length}`}>
-        <Surface path={path} content={content} notesData={ctx.notesData} onSelectNote={(note) => ctx.onOpen(note)} selectedNote={path} onChangeNote={change} saveState={ctx.saveStates[path]} colorScheme={colorScheme} fileSize={ctx.fileSize(path)} />
+        <div className="h-full" {...(ctx.readOnly && !byKind ? { inert: "" } as any : {})}>
+        <Surface path={path} content={content} notesData={ctx.notesData} onSelectNote={(note) => ctx.onOpen(note)} selectedNote={path} readOnly={ctx.readOnly} onChangeNote={change} saveState={ctx.saveStates[path]} colorScheme={colorScheme} fileSize={ctx.fileSize(path)} />
+        </div>
       </SurfaceBoundary>
     );
   }
@@ -198,18 +201,18 @@ function GroupBody({ ctx, path }: { ctx: GroupContext; path: string }) {
   };
   const source = (
     <WikiCompletionContext.Provider value={{ index: ctx.wikiIndex, from: path }}>
-      <Editor ref={editorRef} value={content} onChange={change} colorScheme={colorScheme} notePath={/\.(md|mdx)$/i.test(path) ? path : undefined} />
+      <Editor ref={editorRef} value={content} onChange={change} readOnly={ctx.readOnly} colorScheme={colorScheme} notePath={/\.(md|mdx)$/i.test(path) ? path : undefined} />
     </WikiCompletionContext.Provider>
   );
-  const preview = <MDXPreview onToggleTask={toggleTask} mdxContent={content} colorScheme={colorScheme} onLineClick={lineClick} notes={notes} wikiIndex={ctx.wikiIndex} notesData={ctx.notesData} notePath={path} onWikiLinkClick={open} revealLines={false} />;
+  const preview = <MDXPreview onToggleTask={ctx.readOnly ? undefined : toggleTask} mdxContent={content} colorScheme={colorScheme} onLineClick={lineClick} notes={notes} wikiIndex={ctx.wikiIndex} notesData={ctx.notesData} notePath={path} onWikiLinkClick={open} revealLines={false} />;
 
-  if (mode === 'live') {
+  if (mode === 'live' && !ctx.readOnly) {
     return <MDXPreview key={path} editable mdxContent={content} onChangeSource={change} onToggleTask={toggleTask} colorScheme={colorScheme} tagSuggestions={tags} notes={notes} wikiIndex={ctx.wikiIndex} notesData={ctx.notesData} notePath={path} onWikiLinkClick={open} onRequestRawMode={() => setMode('split')} removeEmptyFrontmatter={properties.removeEmpty} defaultPropertiesCollapsed={properties.collapsedByDefault} />;
   }
-  if (mode === 'reading') {
+  if (mode === 'reading' || (mode === 'live' && ctx.readOnly)) {
     return (
-      <div className="h-full" onDoubleClick={() => setMode('live')}>
-        <MDXPreview onToggleTask={toggleTask} mdxContent={content} colorScheme={colorScheme} onLineClick={lineClick} tagSuggestions={tags} notes={notes} wikiIndex={ctx.wikiIndex} notesData={ctx.notesData} notePath={path} onWikiLinkClick={open} showProperties={properties.showInReading} defaultPropertiesCollapsed={properties.collapsedByDefault} />
+      <div className="h-full" onDoubleClick={() => { if (!ctx.readOnly) setMode('live'); }}>
+        <MDXPreview onToggleTask={ctx.readOnly ? undefined : toggleTask} mdxContent={content} colorScheme={colorScheme} onLineClick={lineClick} tagSuggestions={tags} notes={notes} wikiIndex={ctx.wikiIndex} notesData={ctx.notesData} notePath={path} onWikiLinkClick={open} showProperties={properties.showInReading} defaultPropertiesCollapsed={properties.collapsedByDefault} />
       </div>
     );
   }

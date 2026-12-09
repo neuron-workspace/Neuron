@@ -99,6 +99,7 @@ export function ViewModeSelect({ value, onChange }: { value: EditMode; onChange:
 function ExplorerPane({ explorer }: { explorer: ExplorerState }) {
   return (
     <WorkspaceExplorer
+      readOnly={explorer.readOnly}
       repositoryName={explorer.repositoryName}
       paths={explorer.paths}
       otherFiles={explorer.otherFiles}
@@ -160,13 +161,14 @@ function EditorPanel({ surface }: PanelContext) {
     return (
       <div className="flex h-full flex-col">
         <div className="min-h-0 flex-1">
-          <Editor ref={source} value={noteContent} onChange={onChangeNote} colorScheme={colorScheme ?? 'dark'} />
+          <Editor ref={source} value={noteContent} onChange={onChangeNote} readOnly={surface.readOnly} colorScheme={colorScheme ?? 'dark'} />
         </div>
       </div>
     );
   }
 
-  const mode = modes[selectedNote] ?? explorer?.editorModes[selectedNote] ?? 'reading';
+  const requestedMode = modes[selectedNote] ?? explorer?.editorModes[selectedNote] ?? 'reading';
+  const mode = surface.readOnly && requestedMode === 'live' ? 'reading' : requestedMode;
   const setMode = (next: EditMode) => setModes((prev) => ({ ...prev, [selectedNote]: next }));
   const scheme = colorScheme ?? 'dark';
   // Wiki-links need the note list and a way to open one. Both already arrive
@@ -182,8 +184,8 @@ function EditorPanel({ surface }: PanelContext) {
         : <div className="flex items-center border-b border-[var(--divider)] px-2 py-1.5">{modeSwitch}</div>}
       <div className="min-h-0 flex-1">
         {mode === 'reading' && (
-          <div className="h-full overflow-auto" onDoubleClick={() => setMode('live')}>
-            <MDXPreview mdxContent={noteContent} onToggleTask={(line, checked) => { const next = toggleTaskLine(noteContent, line, checked); if (next !== null) onChangeNote(next); }} onLineClick={() => undefined} wikiIndex={wikiIndex} notesData={surface.notesData} notePath={selectedNote} onWikiLinkClick={openNote} />
+          <div className="h-full overflow-auto" onDoubleClick={() => { if (!surface.readOnly) setMode('live'); }}>
+            <MDXPreview mdxContent={noteContent} onToggleTask={surface.readOnly ? undefined : (line, checked) => { const next = toggleTaskLine(noteContent, line, checked); if (next !== null) onChangeNote(next); }} onLineClick={() => undefined} wikiIndex={wikiIndex} notesData={surface.notesData} notePath={selectedNote} onWikiLinkClick={openNote} />
           </div>
         )}
         {mode === 'live' && <MDXPreview key={selectedNote} editable mdxContent={noteContent} onChangeSource={onChangeNote} colorScheme={scheme} wikiIndex={wikiIndex} notesData={surface.notesData} notePath={selectedNote} onWikiLinkClick={openNote}
@@ -192,8 +194,8 @@ function EditorPanel({ surface }: PanelContext) {
           removeEmptyFrontmatter={surface.removeEmptyFrontmatter} defaultPropertiesCollapsed={surface.defaultPropertiesCollapsed} />}
         {mode === 'split' && (
           <div className="flex h-full divide-x divide-[var(--divider)]">
-            <div className="min-w-0 flex-1"><WikiCompletionContext.Provider value={{ index: wikiIndex, from: selectedNote }}><Editor ref={source} value={noteContent} onChange={onChangeNote} colorScheme={scheme} notePath={selectedNote} /></WikiCompletionContext.Provider></div>
-            <div className="min-w-0 flex-1 overflow-auto"><MDXPreview mdxContent={noteContent} onToggleTask={(line, checked) => { const next = toggleTaskLine(noteContent, line, checked); if (next !== null) onChangeNote(next); }} onLineClick={() => undefined} wikiIndex={wikiIndex} notesData={surface.notesData} notePath={selectedNote} onWikiLinkClick={openNote} revealLines={false} /></div>
+            <div className="min-w-0 flex-1"><WikiCompletionContext.Provider value={{ index: wikiIndex, from: selectedNote }}><Editor ref={source} value={noteContent} onChange={onChangeNote} readOnly={surface.readOnly} colorScheme={scheme} notePath={selectedNote} /></WikiCompletionContext.Provider></div>
+            <div className="min-w-0 flex-1 overflow-auto"><MDXPreview mdxContent={noteContent} onToggleTask={surface.readOnly ? undefined : (line, checked) => { const next = toggleTaskLine(noteContent, line, checked); if (next !== null) onChangeNote(next); }} onLineClick={() => undefined} wikiIndex={wikiIndex} notesData={surface.notesData} notePath={selectedNote} onWikiLinkClick={openNote} revealLines={false} /></div>
           </div>
         )}
       </div>

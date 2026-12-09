@@ -25,6 +25,7 @@ function Shortcut({ text }: { text: string | null }) {
 }
 
 interface CommandPaletteProps {
+  readOnly?: boolean;
   layout: WorkbenchLayout;
   savedLayouts?: SavedLayout[];
   /** Full-text search lives in the sidebar; this is its way in now that it has no row there. */
@@ -100,7 +101,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
             {commands.filter((command) => command.group === group).map((command) => {
               const Icon = command.icon;
               return (
-                <CommandItem key={command.id} value={command.value ?? command.label} disabled={command.disabled} data-command={command.id} onSelect={() => select(command)}>
+                <CommandItem key={command.id} value={command.value ?? command.label} disabled={command.disabled || (!!props.readOnly && ['create-note', 'new-database', 'new-canvas', 'new-board', 'new-table', 'new-view'].includes(command.id))} data-command={command.id} onSelect={() => select(command)}>
                   <Icon /> {command.label}
                   {command.detail && <span className="ml-1 truncate text-[11px] text-[var(--ink-muted)]">{command.detail}</span>}
                   <Shortcut text={shortcutText(command, bindings)} />

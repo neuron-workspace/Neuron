@@ -21,6 +21,7 @@ export interface SaveResult {
  * *declaration*, never stored render output.
  */
 export interface SurfaceProps {
+  readOnly?: boolean;
   /** Repo-relative path of the opened special file. */
   path: string;
   /** Raw file content (JSON config). */

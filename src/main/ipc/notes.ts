@@ -15,7 +15,17 @@ import { NOTE_READ_LIMIT, TOO_LARGE_TO_OPEN, TOO_LARGE_TO_SAVE } from '../../sha
 import { createSaveQueue, isOutsideChange, SAVE_CONFLICT, saveConflict, saveKey, textHash, writeAtomically } from '../save-file';
 import { ENTRY_LIMIT, walkWorkspace, type WorkspaceEntries } from '../workspace-walk';
 import { moveRefusal, normalizeRelative, samePath, tableMetaMove } from '../workspace-rename';
-import { entryOf, repoOf, diagnostics, isRecord, type Sender } from './context';
+import { isPermissionError } from './workspace-permission';
+import { activityEnabled, recordActivity } from './activity';
+import { folderKey } from '../recentRepos';
+import { entryOf, repoOf, diagnostics, isRecord, readSettings, type Sender } from './context';
+
+function logSave(repo: string, file: string): void {
+  try {
+    const enabled = readSettings().activityWorkspaces;
+    if (activityEnabled(enabled, folderKey(repo))) recordActivity(repo, file);
+  } catch (error) { console.error('Failed to record activity:', error); }
+}
 
 function resolveInRepo(event: Sender, relativePath: string): { repo: string; fullPath: string } | null {
   const repo = repoOf(event);
@@ -232,12 +242,13 @@ export function registerNotesIpc(): void {
         capturePreImage(resolved.repo, resolved.fullPath, 'overwrite');
         await writeAtomically(resolved.fullPath, content, tmp, { root: resolved.repo, noInPlaceFallback: true, beforeReplace: unchanged });
         ownSaves.set(own, textHash(content));
+        logSave(resolved.repo, resolved.fullPath);
         return { success: true };
       } catch (err: unknown) {
         if ((err as NodeJS.ErrnoException).code === SAVE_CONFLICT) return { success: false, conflict: true, error: 'This file changed outside Neuron.' };
         const message = err instanceof Error ? err.message : String(err);
         console.error(`Failed to write note ${relativePath}:`, err);
-        return { success: false, error: message };
+        return { success: false, error: message, permissionDenied: isPermissionError(err) };
       }
     });
   });
@@ -332,6 +343,7 @@ export function registerNotesIpc(): void {
         capturePreImage(repo, edit.fullPath, 'overwrite', { coalesce: false });
         await writeAtomically(edit.fullPath, edit.content, `${edit.fullPath}.${process.pid}.${Date.now()}.${randomBytes(6).toString('hex')}.tmp`, { root: repo, noInPlaceFallback: true });
         ownSaves.set(`${event.sender.id}\n${saveKey(edit.fullPath)}`, textHash(edit.content));
+        logSave(repo, edit.fullPath);
         return true;
       }).catch((error) => { console.error('Failed to rewrite links:', error); return false; });
       if (ok) written++;

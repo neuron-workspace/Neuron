@@ -17,6 +17,7 @@ const NONE: string[] = [];
 const KIND_LABELS: Record<string, string> = { image: 'Image', video: 'Video', audio: 'Audio', text: 'Text file' };
 
 interface WorkspaceExplorerProps {
+  readOnly?: boolean;
   repositoryName: string;
   paths: string[];
   /** Files Neuron does not open. Listed and selectable, never opened. */
@@ -69,7 +70,7 @@ function ItemIcon({ item, thumbnail = false }: { item: Item; thumbnail?: boolean
   return <Icon strokeWidth={1.5} />;
 }
 
-export default function WorkspaceExplorer({ repositoryName, paths: notePaths, otherFiles = NONE, fileInfo, skipped = 0, truncated = false, onReveal,
+export default function WorkspaceExplorer({ readOnly = false, repositoryName, paths: notePaths, otherFiles = NONE, fileInfo, skipped = 0, truncated = false, onReveal,
   folders, notesData, folder, onNavigate, onOpenFile, onOpenToSide, onCreateNote, onCreateFolder, recents, onClearRecents, onFileAction, onMoveInto }: WorkspaceExplorerProps) {
   const paths = React.useMemo(() => otherFiles.length ? [...notePaths, ...otherFiles] : notePaths, [notePaths, otherFiles]);
   const others = React.useMemo(() => new Set(otherFiles), [otherFiles]);
@@ -194,7 +195,7 @@ export default function WorkspaceExplorer({ repositoryName, paths: notePaths, ot
   };
   const cancelCreate = () => { cancelled.current = true; focusListing.current = true; setDraft(null); setError(''); };
   const commit = async () => {
-    if (!draft || committing.current || cancelled.current) return;
+    if (readOnly || !draft || committing.current || cancelled.current) return;
     const name = draft.name.trim();
     if (!name) { cancelCreate(); return; }
     const filename = name + (draft.kind === 'file' ? NEW_FILE_KINDS[draft.fileKind].ext : '');
@@ -227,17 +228,17 @@ export default function WorkspaceExplorer({ repositoryName, paths: notePaths, ot
   );
   const createButtons = <>
     <span className="explorer-split">
-      <button type="button" className="explorer-action interactive" disabled={busy} onClick={() => startCreate('file')}><FilePlus2 />New file</button>
+      <button type="button" className="explorer-action interactive" disabled={busy || readOnly} onClick={() => startCreate('file')}><FilePlus2 />New file</button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <button type="button" aria-label="New file type…" title="New file type…" className="explorer-action explorer-split-chevron interactive" disabled={busy}><ChevronDown aria-hidden="true" /></button>
+          <button type="button" aria-label="New file type…" title="New file type…" className="explorer-action explorer-split-chevron interactive" disabled={busy || readOnly}><ChevronDown aria-hidden="true" /></button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           {(['note', 'database', 'canvas', 'board', 'table'] as const).map(kind => <DropdownMenuItem key={kind} onSelect={() => startCreate('file', kind)}>{NEW_FILE_KINDS[kind].label}</DropdownMenuItem>)}
         </DropdownMenuContent>
       </DropdownMenu>
     </span>
-    <button type="button" className="explorer-action interactive" disabled={busy} onClick={() => startCreate('folder')}><FolderPlus />New folder</button>
+    <button type="button" className="explorer-action interactive" disabled={busy || readOnly} onClick={() => startCreate('folder')}><FolderPlus />New folder</button>
   </>;
   const previewContent = contentByPath.get(preview.path) ?? '';
   const tags = React.useMemo(() => isNote(preview.path) ? noteTags(previewContent) : [], [preview.path, previewContent]);

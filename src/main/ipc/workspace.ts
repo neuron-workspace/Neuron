@@ -12,6 +12,8 @@ import {
   refuseInstallWorkspace, repoInfo, demoRepoPath, isFolder, type AppWindow,
 } from './context';
 import { openSettingsOpener } from './window';
+import { workspaceWritable } from './workspace-permission';
+import { activityEnabled, recentActivity, setActivityEnabled } from './activity';
 
 /** Repair saved workspace paths and keep the development demo discoverable. */
 export function ensureDefaultRepo(): void {
@@ -68,6 +70,25 @@ export function registerWorkspaceIpc({ openWorkspace, bindRepo }: {
   openWorkspace: (dir: string, from: AppWindow | null) => boolean;
   bindRepo: (entry: AppWindow, dir: string | null) => void;
 }): void {
+  ipcMain.handle('repository:activity', (event) => {
+    const dir = entryOf(event)?.kind === 'settings' ? openSettingsOpener() : repoOf(event);
+    if (!dir) return { enabled: false, entries: [] };
+    const enabled = readSettings().activityWorkspaces;
+    return { enabled: activityEnabled(enabled, folderKey(dir)), entries: recentActivity(dir) };
+  });
+  ipcMain.handle('repository:set-activity', (event, enabled: unknown) => {
+    const dir = entryOf(event)?.kind === 'settings' ? openSettingsOpener() : repoOf(event);
+    if (!dir || typeof enabled !== 'boolean') return { success: false };
+    const settings = readSettings();
+    settings.activityWorkspaces = setActivityEnabled(settings.activityWorkspaces, folderKey(dir), enabled);
+    return { success: writeSettings(settings) };
+  });
+
+  ipcMain.handle('repository:writable', (event, relativeFile?: string) => {
+    const dir = repoOf(event);
+    return dir && (relativeFile === undefined || typeof relativeFile === 'string') ? workspaceWritable(dir, relativeFile) : false;
+  });
+
   ipcMain.handle('repository:get-current', (event) => {
     const dir = repoOf(event);
     return dir ? repoInfo(dir) : null;
