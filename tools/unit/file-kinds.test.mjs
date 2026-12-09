@@ -42,6 +42,7 @@ try {
     view: ['html'],
     db: ['db'],
     canvas: ['canvas'],
+    board: ['board'],
     diagram: ['mmd', 'mermaid'],
     table: ['csv'],
     image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'bmp', 'ico'],
@@ -60,6 +61,11 @@ try {
       });
     }
   }
+  check('boards are listed and watched as workspace documents', () => {
+    assert.equal(isListedFile('folder/ideas.board'), true);
+    assert.equal(isListedFile('folder/ideas.BOARD'), true);
+    assert.equal(isUnlistedText('folder/ideas.board'), false);
+  });
   check('programs stay blocked whatever the case or the folder', () => {
     for (const name of ['tool.exe', 'Tool.EXE', 'deep/dir/run.Bat', 'C:\\x\\setup.MSI', 'a.b.ps1', 'archive.tar.sh']) assert.equal(fileKind(name), 'blocked', name);
   });

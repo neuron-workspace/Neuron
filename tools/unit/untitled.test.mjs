@@ -29,7 +29,7 @@ const root = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const outfile = join(root, 'tools', '.untitled.tmp.mjs');
 await build({
   stdin: {
-    contents: `export * from './src/renderer/features/workspace/new-file'; export { parseDb } from './src/shared/db'; export { parseCanvas } from './src/renderer/features/canvas/model';`,
+    contents: `export * from './src/renderer/features/workspace/new-file'; export { parseDb } from './src/shared/db'; export { parseCanvas } from './src/renderer/features/canvas/model'; export { parseBoard } from './src/renderer/features/board/model';`,
     resolveDir: root,
     loader: 'ts',
   },
@@ -55,3 +55,6 @@ assert.deepEqual(canvas.doc.edges, []);
 assert.equal(m.startingContent('note'), undefined);
 
 console.log('untitled: 22 checks passed');
+
+assert.deepEqual(m.parseBoard(m.startingContent('board')).doc, { format: 'neuron-board', version: 1, objects: [], connectors: [], frameOrder: [] });
+assert.equal(m.NEW_FILE_KINDS.board.ext, '.board');

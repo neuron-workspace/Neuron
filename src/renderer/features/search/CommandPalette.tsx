@@ -51,7 +51,7 @@ interface CommandPaletteProps {
   onOpenSettings: () => void;
   onCreate: () => void;
   onCreateSurface: () => void;
-  onCreateKind: (kind: 'database' | 'canvas' | 'table') => void;
+  onCreateKind: (kind: 'database' | 'canvas' | 'board' | 'table') => void;
   onOpenWebsite: () => void;
   onOpenGallery: () => void;
   onToggleShell: () => void;

@@ -18,7 +18,7 @@ export const areas = [
   [/^(features\/editor\/(mdx-components|mdx-layout|mdx-data|MDXPreview|InsertMenu|FullWidthToggle)\.tsx|features\/editor\/callout-kind\.ts|features\/database\/(DbView\.tsx|(data-query|columns)\.ts))$/, ['mdx']],
   [/^(features\/database\/(DbSurface|CsvSurface|DbView|DbCards|table-kit)\.tsx|features\/database\/(row-window|csv-table)\.ts|lib\/(db|csv)\.ts)$/, ['tables']],
   [/^features\/html-views\/(HtmxViewSurface\.tsx|(view-trust|view-security|sanitize-html)\.ts)$/, ['html-views', 'security']],
-  [/^(shell\/(SurfaceBoundary|ImageSurface|MediaSurface|TextSurface|MermaidSurface|OtherFileIcon|MermaidDiagram|BrowserView)\.tsx|lib\/mermaid\.ts|features\/canvas\/.*)$/, ['surfaces']],
+  [/^(shell\/(SurfaceBoundary|ImageSurface|MediaSurface|TextSurface|MermaidSurface|OtherFileIcon|MermaidDiagram|BrowserView)\.tsx|lib\/mermaid\.ts|(features\/canvas|features\/board)\/.*)$/, ['surfaces']],
   // The surface registry routes every file type, tables and views included.
   [/^shell\/index\.ts$/, ['surfaces', 'tables', 'html-views']],
   [/^(features\/terminal\/(RunButton|XtermTerminal|TerminalPanel)\.tsx|features\/terminal\/(terminal-bus|terminal-resize|useTerminalToggle)\.ts|shell\/(Automations|StatusBar)\.tsx|plugins\/builtin\/(terminal|automations)\.tsx)$/, ['terminal']],
@@ -52,7 +52,7 @@ export const mainAreas = [
 // A detailed spec (the full suite) belongs to a feature: a change to it on dev
 // runs that feature's integration spec. Benchmarks are never selected.
 export const detailedSpecs = {
-  'all-files': ['surfaces'], app: ['workspace'], 'crash-reporter': ['workspace'],
+  board: ['surfaces'], 'all-files': ['surfaces'], app: ['workspace'], 'crash-reporter': ['workspace'],
   'csv-tables': ['tables'], 'database-views': ['tables'], database: ['tables'], 'db-virtualization': ['tables'],
   'dock-groups': ['layout'], layout: ['layout'], panels: ['layout'], 'saved-layouts': ['layout'], sidebar: ['layout'], 'workspace-layout-config': ['layout'],
   'editor-groups': ['editor'], 'editor-split': ['editor'], 'live-editing': ['editor'], 'preview-tabs': ['editor'],

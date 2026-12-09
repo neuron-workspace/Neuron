@@ -129,7 +129,7 @@ function demoDateShift(source: string, now: Date): number {
 /** Whether a folder already holds notes, so the caller can refuse to write over them. */
 export function hasNotes(dir: string): boolean {
   try {
-    return fs.readdirSync(dir).some((name) => /\.(md|mdx|db|canvas)$/i.test(name));
+    return fs.readdirSync(dir).some((name) => /\.(md|mdx|db|canvas|board)$/i.test(name));
   } catch {
     return false;
   }

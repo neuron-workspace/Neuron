@@ -31,7 +31,7 @@ interface SidebarProps {
   onDeleteNote: (note: string) => Promise<boolean>;
   onRequestCreate: (section?: string) => void;
   onRequestCreateFolder: () => void;
-  onRequestCreateKind: (kind: 'database' | 'canvas' | 'table') => void;
+  onRequestCreateKind: (kind: 'database' | 'canvas' | 'board' | 'table') => void;
   onRefresh: () => Promise<void>;
   view: View;
   mode: SidebarMode;
@@ -191,7 +191,7 @@ export default function Sidebar(props: SidebarProps) {
   // focused). The menu handing focus back to its button once it has finished
   // closing would take the first keystrokes typed into it.
   const keepFocus = useRef(false);
-  const createKind = (kind: 'database' | 'canvas' | 'table') => { keepFocus.current = true; props.onRequestCreateKind(kind); };
+  const createKind = (kind: 'database' | 'canvas' | 'board' | 'table') => { keepFocus.current = true; props.onRequestCreateKind(kind); };
 
   // The search box only filters in search mode; the explorer always shows all.
   const query = mode === 'search' ? search.trim() : '';
@@ -380,6 +380,7 @@ export default function Sidebar(props: SidebarProps) {
                     <DropdownMenuItem onSelect={() => onRequestCreate()}>Note</DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => createKind('database')}>Database</DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => createKind('canvas')}>Canvas</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => createKind('board')}>Board</DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => createKind('table')}>Table</DropdownMenuItem>
                     <DropdownMenuItem onSelect={onRequestCreateFolder}>Folder</DropdownMenuItem>
                   </DropdownMenuContent>

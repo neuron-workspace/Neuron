@@ -5,13 +5,14 @@
 // to decide what opens and how it is drawn. No Node APIs here, so it bundles
 // into the renderer as it is.
 
-export type FileKind = 'note' | 'view' | 'db' | 'canvas' | 'diagram' | 'table' | 'image' | 'video' | 'audio' | 'text' | 'blocked' | 'other';
+export type FileKind = 'note' | 'view' | 'db' | 'canvas' | 'board' | 'diagram' | 'table' | 'image' | 'video' | 'audio' | 'text' | 'blocked' | 'other';
 
 const byKind: Record<FileKind, string[]> = {
   note: ['md', 'mdx'],
   view: ['html'],
   db: ['db'],
   canvas: ['canvas'],
+  board: ['board'],
   diagram: ['mmd', 'mermaid'],
   table: ['csv'],
   image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'bmp', 'ico'],
@@ -63,7 +64,7 @@ const CSV_FILE = /\.csv$/i;
 
 /** Whether notes:list lists this path, and the renderer keeps it among its notes. */
 export function isListedFile(path: string): boolean {
-  return LISTED_FILE.test(path) || CSV_FILE.test(path);
+  return LISTED_FILE.test(path) || CSV_FILE.test(path) || /\.board$/i.test(path);
 }
 
 /**

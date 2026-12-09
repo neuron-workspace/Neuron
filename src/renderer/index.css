@@ -777,3 +777,23 @@ html[data-theme='light'] .neuron-logo {
 [data-full-width] .preview-prose > hr { margin-left: 0; margin-right: 0; }
 [data-background] { background-attachment: fixed; }
 [data-background] > .reading-column { background: var(--canvas); border: 1px solid var(--divider); padding: 1.5rem; }
+.board-palette, .board-context, .board-bottom { position:absolute; z-index:10; display:flex; align-items:center; gap:4px; padding:5px; background:var(--surface); color:var(--ink); border:1px solid var(--divider); border-radius:14px; box-shadow:0 5px 18px color-mix(in srgb, var(--ink) 14%, transparent); font-size:12px; }
+.board-palette { top:50%; left:12px; transform:translateY(-50%); flex-direction:column; }
+.board-context { transform:translateX(-50%); max-width:calc(100% - 90px); overflow-x:auto; white-space:nowrap; }
+.board-bottom { right:12px; bottom:12px; }
+.board-button { display:grid; place-items:center; width:34px; height:34px; flex:none; border:0; border-radius:9px; color:var(--ink-secondary); background:transparent; }
+.board-button:hover { background:var(--surface-hover); color:var(--ink); }
+.board-button:disabled { opacity:.4; }
+.board-button svg { width:17px; height:17px; }
+.board-separator { width:24px; height:1px; background:var(--divider); margin:3px 0; }
+.board-context label, .board-bottom label { display:flex; align-items:center; gap:4px; }
+.board-context input, .board-context select, .board-bottom input:not([type=checkbox]) { background:var(--canvas); color:var(--ink); border:1px solid var(--divider); border-radius:6px; padding:3px; }
+.board-context input[type=color] { width:28px; height:28px; padding:2px; }
+.board-context .board-number { width:55px; }
+.board-bottom input:not([type=checkbox]) { width:100px; }
+.board-object { position:absolute; cursor:move; display:flex; white-space:pre-wrap; padding:8px; }
+.board-object textarea { position:relative; width:100%; height:100%; resize:none; background:transparent; color:inherit; font:inherit; border:0; outline:0; text-align:inherit; }
+.board-resize, .board-handle { position:absolute; z-index:2; width:12px; height:12px; background:var(--canvas); border:2px solid var(--accent); border-radius:4px; }
+.board-resize { bottom:-6px; right:-6px; cursor:nwse-resize; }
+.board-handle { border-radius:50%; cursor:crosshair; }
+.board-handle-top { top:-6px; left:calc(50% - 6px); } .board-handle-bottom { bottom:-6px; left:calc(50% - 6px); } .board-handle-left { left:-6px; top:calc(50% - 6px); } .board-handle-right { right:-6px; top:calc(50% - 6px); }

@@ -24,6 +24,7 @@ import './MediaSurface'; // registers the video and audio surface
 import './TextSurface'; // registers the plain text surface
 import '../features/html-views/HtmxViewSurface'; // registers the .html view surface
 import '../features/database/DbSurface'; // registers the .db database surface
+import '../features/board/BoardSurface';
 import '../features/canvas/CanvasSurface'; // registers the .canvas JSON Canvas surface
 import './MermaidSurface'; // registers the Mermaid diagram surface
 import '../features/database/CsvSurface'; // registers the .csv table surface

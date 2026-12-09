@@ -49,6 +49,7 @@ const fileType = (entry: Item) => {
   if (isNote(entry.path)) return 'Note';
   if (entry.extension === 'db') return 'Database';
   if (entry.extension === 'canvas') return 'Canvas';
+  if (entry.extension === 'board') return 'Board';
   if (entry.extension === 'csv') return 'Table';
   if (entry.extension === 'html') return 'Web view';
   const kind = KIND_LABELS[fileKind(entry.path)];
@@ -232,7 +233,7 @@ export default function WorkspaceExplorer({ repositoryName, paths: notePaths, ot
           <button type="button" aria-label="New file type…" title="New file type…" className="explorer-action explorer-split-chevron interactive" disabled={busy}><ChevronDown aria-hidden="true" /></button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {(['note', 'database', 'canvas', 'table'] as const).map(kind => <DropdownMenuItem key={kind} onSelect={() => startCreate('file', kind)}>{NEW_FILE_KINDS[kind].label}</DropdownMenuItem>)}
+          {(['note', 'database', 'canvas', 'board', 'table'] as const).map(kind => <DropdownMenuItem key={kind} onSelect={() => startCreate('file', kind)}>{NEW_FILE_KINDS[kind].label}</DropdownMenuItem>)}
         </DropdownMenuContent>
       </DropdownMenu>
     </span>

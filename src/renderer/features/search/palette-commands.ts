@@ -35,7 +35,7 @@ export interface PaletteCommand {
 
 export interface PaletteActions {
   onCreate: () => void;
-  onCreateKind: (kind: 'database' | 'canvas' | 'table') => void;
+  onCreateKind: (kind: 'database' | 'canvas' | 'board' | 'table') => void;
   onCreateSurface: () => void;
   onToggleShell: () => void;
   onToggleGraph: () => void;
@@ -80,6 +80,7 @@ export function paletteCommands(state: PaletteState, actions: PaletteActions): P
     a({ id: 'create-note', label: 'Create note or section', icon: FolderPlus, shortcut: 'new-note', run: actions.onCreate }),
     a({ id: 'new-database', label: 'New database', icon: Database, keepsFocus: true, run: () => actions.onCreateKind('database') }),
     a({ id: 'new-canvas', label: 'New canvas', icon: Frame, keepsFocus: true, run: () => actions.onCreateKind('canvas') }),
+    a({ id: 'new-board', label: 'New board', icon: Frame, keepsFocus: true, run: () => actions.onCreateKind('board') }),
     a({ id: 'new-table', label: 'New table', icon: Table2, keepsFocus: true, run: () => actions.onCreateKind('table') }),
     a({ id: 'new-view', label: 'New HTMX view in current folder', icon: SquareStack, shortcut: 'new-view', run: actions.onCreateSurface }),
     a({ id: 'toggle-shell', label: state.shellActive ? 'Hide workspace layout' : 'Use workspace layout (.neuron/layout.json)', icon: PanelsTopLeft, run: actions.onToggleShell }),

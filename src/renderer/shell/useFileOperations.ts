@@ -197,7 +197,7 @@ export function useFileOperations(deps: FileOperationsDeps) {
 
   // A database or canvas starts with content its surface can open, in the
   // workspace root like New note, and is kept as a tab by createNote.
-  const requestCreateKind = useCallback(async (kind: 'database' | 'canvas' | 'table') => {
+  const requestCreateKind = useCallback(async (kind: 'database' | 'canvas' | 'board' | 'table') => {
     if (creatingUntitled.current) return;
     creatingUntitled.current = true;
     try {
