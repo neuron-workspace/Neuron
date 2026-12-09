@@ -230,7 +230,7 @@ export function registerNotesIpc(): void {
         mkdirSafeSync(resolved.repo, dir);
         await unchanged?.();
         capturePreImage(resolved.repo, resolved.fullPath, 'overwrite');
-        await writeAtomically(resolved.fullPath, content, tmp, { root: resolved.repo, beforeReplace: unchanged });
+        await writeAtomically(resolved.fullPath, content, tmp, { root: resolved.repo, noInPlaceFallback: true, beforeReplace: unchanged });
         ownSaves.set(own, textHash(content));
         return { success: true };
       } catch (err: unknown) {
@@ -330,7 +330,7 @@ export function registerNotesIpc(): void {
       const ok = await saveQueue(saveKey(edit.fullPath), async () => {
         if (!fs.existsSync(edit.fullPath)) return false;
         capturePreImage(repo, edit.fullPath, 'overwrite', { coalesce: false });
-        await writeAtomically(edit.fullPath, edit.content, `${edit.fullPath}.${process.pid}.${Date.now()}.${randomBytes(6).toString('hex')}.tmp`, { root: repo });
+        await writeAtomically(edit.fullPath, edit.content, `${edit.fullPath}.${process.pid}.${Date.now()}.${randomBytes(6).toString('hex')}.tmp`, { root: repo, noInPlaceFallback: true });
         ownSaves.set(`${event.sender.id}\n${saveKey(edit.fullPath)}`, textHash(edit.content));
         return true;
       }).catch((error) => { console.error('Failed to rewrite links:', error); return false; });

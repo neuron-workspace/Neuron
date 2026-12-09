@@ -131,6 +131,7 @@ export function WorkspaceDropdown(props: Pick<TitleBarProps, 'repository' | 'rec
               </>
             )}
             <DropdownMenuSeparator />
+            {repository && <DropdownMenuItem onSelect={() => window.alert('Share this folder using Google Drive, OneDrive, Dropbox, iCloud or your folder provider. Invite people in the provider\'s sharing controls, then have them open the shared folder in Neuron. Set view-only access in the provider.')}>Share...</DropdownMenuItem>}
             {repository && <DropdownMenuItem onClick={props.onOpenWorkspaceSettings}><SlidersHorizontal className="h-4 w-4" /> Workspace settings…</DropdownMenuItem>}
             <DropdownMenuItem onClick={props.onManageWorkspaces}><Settings2 className="h-4 w-4" /> Manage workspaces…</DropdownMenuItem>
           </DropdownMenuContent>

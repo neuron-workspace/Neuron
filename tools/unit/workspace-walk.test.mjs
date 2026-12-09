@@ -35,6 +35,7 @@ try {
   write(ws, 'pics/photo.png');
   write(ws, 'docs/deep/report.pdf');
   write(ws, 'note.md');
+  for (const name of ['~$draft.docx', 'desktop.ini', 'docs/DESKTOP.INI', '.dropbox.cache', '.~lock.note#', 'other.TMP']) write(ws, name);
   write(ws, 'note.md.123.456.abcdef.tmp');
   write(ws, '.neuron/config.json.123.456.abcdef.tmp');
   write(ws, '.git/config');
