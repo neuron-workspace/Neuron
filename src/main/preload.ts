@@ -60,6 +60,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('notes:changed', listener);
   },
 
+  // Publish credentials only travel to main; they are never read back.
+  publish: {
+    targets: () => ipcRenderer.invoke('publish:targets'),
+    saveTarget: (target: unknown) => ipcRenderer.invoke('publish:target-save', target),
+    deleteTarget: (kind: string) => ipcRenderer.invoke('publish:target-delete', kind),
+    saveToken: (kind: string, token: string) => ipcRenderer.invoke('publish:token-save', kind, token),
+    clearToken: (kind: string) => ipcRenderer.invoke('publish:token-clear', kind),
+    test: (kind: string) => ipcRenderer.invoke('publish:test-connection', kind),
+  },
+
   // Sync (Settings window only; main refuses every other sender)
   sync: {
     available: () => ipcRenderer.invoke('sync:available'),

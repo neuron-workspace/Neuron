@@ -1,3 +1,9 @@
+export type PublishTarget =
+  | { kind: 'cloudflare'; account: string; project: string }
+  | { kind: 'netlify'; site: string }
+  | { kind: 'vercel'; project: string; team?: string }
+  | { kind: 's3'; endpoint: string; region: string; bucket: string; prefix?: string };
+
 import type { SettingsSection } from '../shared/workspace-windows';
 import type { WorkspaceEntries } from '../shared/workspace-walk';
 
@@ -159,6 +165,15 @@ export interface ElectronAPI {
   }) => Promise<{ success: boolean; error?: string }>;
   /** A note or Neuron document changed on disk, or a text file (JSON, YAML, ...), which is not a note; or anything went away. */
   onNotesChanged: (callback: (event: 'add' | 'change' | 'unlink', path: string) => void) => () => void;
+
+  publish: {
+    targets(): Promise<{ success: boolean; targets?: PublishTarget[]; error?: string }>;
+    saveTarget(target: PublishTarget): Promise<{ success: boolean; error?: string }>;
+    deleteTarget(kind: PublishTarget['kind']): Promise<{ success: boolean; error?: string }>;
+    saveToken(kind: PublishTarget['kind'], token: string): Promise<{ success: boolean; error?: string }>;
+    clearToken(kind: PublishTarget['kind']): Promise<{ success: boolean; error?: string }>;
+    test(kind: PublishTarget['kind']): Promise<{ success: boolean; error?: string }>;
+  };
 
   /** Settings window only: main refuses every other sender. */
   sync: {
