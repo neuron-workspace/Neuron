@@ -33,7 +33,7 @@ const asts = mainFiles.map((file) => ts.createSourceFile(path.basename(file.path
 const topLevel = asts.flatMap((ast) => ast.statements.map((node) => ({ node, ast })));
 const statementText = ({ node, ast }) => node.getText(ast).replace(/^export\s+/, '');
 const helpers = new Set(['entryOf', 'windowOf', 'repoOf', 'resolveInRepo', 'ownsPty', 'safeSettingsKey', 'isRecord', 'SECRETS_KEY', 'saveQueue', 'ownSaves', 'diskText',
-  'storedSecret', 'readSecret', 'CONNECTOR_NAMES', 'connectorValues', 'moveEntry', 'syncTarget', 'runningSync', 'syncAction']);
+  'failure', 'storedSecret', 'readSecret', 'CONNECTOR_NAMES', 'connectorValues', 'moveEntry', 'syncTarget', 'runningSync', 'syncAction']);
 // Walk every nesting level. A new handler cannot silently fall outside this test.
 function registrations(ast) {
   const found = [];
@@ -180,6 +180,9 @@ const contracts = {
   'diagnostics:open-logs': [],
   'htmx-views:open': ['view.html', 'dark'], 'htmx-views:approve': ['view.html', 'a'.repeat(64)],
   'htmx-views:close': ['session-id'], 'htmx-views:reset-approval': ['view.html'], 'htmx-views:list-trusted': [],
+  'publish:targets': [], 'publish:target-save': [{ kind: 'netlify', site: 'site' }], 'publish:target-delete': ['netlify'],
+  'publish:token-save': ['netlify', 'token'], 'publish:token-clear': ['netlify'], 'publish:test-connection': ['netlify'],
+  'publish:preview': ['/recent', 'netlify', true], 'publish:publish': ['/recent', 'netlify', 'a'.repeat(64)], 'publish:unpublish': ['/recent', 'netlify'],
   // Sync: the Settings window only (it loads no plugins).
   'sync:available': [], 'sync:status': [], 'sync:list': [], 'sync:setup': ['/recent'], 'sync:confirm': ['/recent', 'ABCD-EFGH-JK'], 'sync:cancel': ['/recent'],
   'sync:join': ['/recent', 'recovery key'], 'sync:now': ['/recent'], 'sync:approve': ['/recent', 'a'.repeat(64)],
@@ -273,7 +276,7 @@ async function rejectArgs(name, args) {
   badTypes++;
 }
 // A workspace window -- where renderer plugins run -- cannot drive sync at all, even with valid arguments.
-for (const name of Object.keys(contracts).filter((n) => n.startsWith('sync:'))) await rejectArgs(name, contracts[name]);
+for (const name of Object.keys(contracts).filter((n) => n.startsWith('sync:') || n.startsWith('publish:'))) await rejectArgs(name, contracts[name]);
 const wrongTypes = [null, undefined, 42, true, {}, [], ['text'], new Date(), new Uint8Array([1])];
 for (const [name, args] of Object.entries(contracts)) {
   for (let index = 0; index < args.length; index++) {

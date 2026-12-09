@@ -15,6 +15,7 @@ export type PublishTarget =
   | { kind: 's3'; endpoint: string; region: string; bucket: string; prefix?: string };
 export interface Deployment { id: string; keys?: string[] }
 export interface TargetAdapter {
+  testConnection(): Promise<void>;
   publish(preview: PublishPreview): Promise<Deployment>;
   unpublish(deployment: Deployment): Promise<void>;
   close(): void;
@@ -60,6 +61,10 @@ export function createTarget(target: PublishTarget, token: () => string | null, 
   }
   const json = (value: unknown) => Buffer.from(JSON.stringify(value));
   return {
+    async testConnection() {
+      const result = await request('GET', target.kind === 'cloudflare' ? cfBase : target.kind === 'netlify' ? `/api/v1/sites/${targetId}` : `/v9/projects/${targetId}${team}`);
+      if (target.kind === 'cloudflare' && result.success !== true) throw new Error('Publish request failed.');
+    },
     async publish(preview) {
       const files = validatePreview(preview);
       if (target.kind === 'cloudflare') {

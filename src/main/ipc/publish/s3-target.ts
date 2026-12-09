@@ -1,4 +1,4 @@
-﻿import { DeleteObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+﻿import { DeleteObjectCommand, HeadBucketCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { randomBytes } from 'node:crypto';
 import { isLoopbackAddress, parseEndpoint, pinnedAgents } from '../../sync/sync-network';
 import type { PublishPreview } from '../publish-stage';
@@ -32,6 +32,10 @@ export function createS3Target(target: S3Target, token: () => string | null, tes
   });
   const validPath = (p: string) => !!p && !p.includes('\\') && !p.split('/').some(part => !part || part === '.' || part === '..') && (/\.html$/i.test(p) || p === '_headers' || p === 'vercel.json');
   return {
+    async testConnection() {
+      try { await client.send(new HeadBucketCommand({ Bucket: target.bucket }), { abortSignal: AbortSignal.timeout(120_000) }); }
+      catch { throw new Error('Publish request failed.'); }
+    },
     async publish(preview) {
       const files = validate(preview);
       const keys = files.map(f => prefix + f.path);

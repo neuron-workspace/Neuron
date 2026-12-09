@@ -9,7 +9,7 @@ import { readSafeSync } from '../safe-fs';
 import { stripImageMetadata } from './publish/image-metadata';
 
 export interface StagedFile { path: string; size: number; sha256: string }
-export interface PublishPreview { directory: string; files: StagedFile[]; strippedLinks: string[]; blocked: string[]; errors: string[] }
+export interface PublishPreview { directory: string; files: StagedFile[]; strippedLinks: string[]; blocked: string[]; errors: string[]; sourceHashes: Array<{ path: string; sha256: string }> }
 
 const denied = (name: string) => name.split('/').some((part) => fileKind(part) === 'blocked' || /^(?:\.neuron|\.git|\.env.*|id_.*|journal|sync-state)$/i.test(part) || /\.(?:pem|key|p12|pfx|crt|cer)$/i.test(part));
 const secrets: Array<[string, RegExp]> = [
@@ -69,6 +69,7 @@ export function stageNotes(workspace: string, tempRoot = os.tmpdir(), options: {
         notes.set(key, { name: relative, text, body: text.slice(match[0].length) });
       }
     }
+    const sourceHashes = [...notes.values()].map(({ name, text }) => ({ path: name, sha256: createHash('sha256').update(text).digest('hex') })).sort((a, b) => a.path.localeCompare(b.path));
     for (const { name, text, body } of notes.values()) {
       scan(name, text);
       const link = (target: string, label: string) => {
@@ -107,6 +108,6 @@ export function stageNotes(workspace: string, tempRoot = os.tmpdir(), options: {
       write('vercel.json', Buffer.from(JSON.stringify({ headers: [{ source: '/(.*)', headers: Object.entries(headers).map(([key, value]) => ({ key, value })) }] }) + '\n'));
     }
     files.sort((a, b) => a.path.localeCompare(b.path));
-    return { directory, files, strippedLinks: strippedLinks.sort(), blocked: blocked.sort(), errors: errors.sort() };
+    return { directory, files, strippedLinks: strippedLinks.sort(), blocked: blocked.sort(), errors: errors.sort(), sourceHashes };
   } catch (error) { fs.rmSync(directory, { recursive: true, force: true }); throw error; }
 }

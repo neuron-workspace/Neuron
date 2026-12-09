@@ -35,6 +35,8 @@ try {
   assert.throws(() => createTarget({ ...config, endpoint: 'http://192.0.2.1' }, () => credential), /https/i);
   assert.throws(() => createTarget({ ...config, prefix: '../' }, () => credential), /target/);
   adapter = createTarget(config, () => credential);
+  await adapter.testConnection();
+  assert.equal(requests.pop().method, 'HEAD');
   const result = await adapter.publish(preview);
   assert.match(result.id, /^[a-f0-9]{32}$/);
   assert.deepEqual(result.keys, ['site/index.html', 'site/nested/page.html']);

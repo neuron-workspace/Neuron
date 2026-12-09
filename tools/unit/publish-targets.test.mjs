@@ -41,6 +41,8 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 try {
   assert.throws(() => createTarget({ kind: 'netlify', site: 'site' }, () => 'x', 'https://example.com'), /test origin/);
   const netlify = createTarget({ kind: 'netlify', site: 'site' }, () => 'netlify-token', origin);
+  await netlify.testConnection();
+  assert.equal(requests.pop().url, '/api/v1/sites/site');
   const deploy = await netlify.publish(preview);
   assert.deepEqual(deploy, { id: 'deploy' });
   assert.deepEqual(JSON.parse(requests[0].body), { files: { '/index.html': sha1 } });
@@ -66,6 +68,8 @@ try {
   netlify.close();
   const vercelStart = requests.length;
   const vercel = createTarget({ kind: 'vercel', project: 'project', team: 'team' }, () => 'vercel-token', origin);
+  await vercel.testConnection();
+  assert.equal(requests.pop().url, '/v9/projects/project?teamId=team');
   const v = await vercel.publish(preview);
   assert.deepEqual(v, { id: 'vercel-deploy' });
   assert.equal(requests[vercelStart].url, '/v2/now/files?teamId=team');
@@ -78,6 +82,8 @@ try {
   vercel.close();
   const start = requests.length;
   const cloudflare = createTarget({ kind: 'cloudflare', account: 'account', project: 'project' }, () => 'cf-token', origin);
+  await cloudflare.testConnection();
+  assert.equal(requests.pop().url, '/client/v4/accounts/account/pages/projects/project');
   const cf = await cloudflare.publish(preview);
   assert.deepEqual(cf, { id: 'cf-deploy' });
   assert.equal(requests[start].auth, 'Bearer cf-token');
