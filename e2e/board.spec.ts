@@ -12,7 +12,7 @@ const board = { format: 'neuron-board', version: 1, extra: 'keep', objects: [
 
 test.use({ prepareWorkspace: async ({}, use) => use(dir => {
   writeFileSync(join(dir, 'ideas.board'), JSON.stringify(board));
-  writeFileSync(join(dir, 'future.board'), JSON.stringify({ ...board, version: 2 }));
+  writeFileSync(join(dir, 'future.board'), JSON.stringify({ ...board, version: 3 }));
 }) });
 
 test('renders, navigates, saves moves and protects future versions', async ({ page, workspace }) => {
@@ -33,7 +33,7 @@ test('renders, navigates, saves moves and protects future versions', async ({ pa
   expect(JSON.parse(readFileSync(join(workspace, 'ideas.board'), 'utf8')).extra).toBe('keep');
   await openNote(page, 'future.board');
   await expect(page.getByRole('alert').filter({ hasText: 'Unsupported board version' })).toBeVisible();
-  expect(JSON.parse(readFileSync(join(workspace, 'future.board'), 'utf8')).version).toBe(2);
+  expect(JSON.parse(readFileSync(join(workspace, 'future.board'), 'utf8')).version).toBe(3);
 });
 
 test('wheel pans and modifier wheel zooms around the cursor', async ({ page }) => {
@@ -59,7 +59,7 @@ test('New board creates an empty board', async ({ page, workspace }) => {
   await page.getByRole('dialog').getByRole('combobox').fill('New board');
   await page.getByRole('option', { name: 'New board', exact: true }).click();
   await expect.poll(() => existsSync(join(workspace, 'Untitled.board'))).toBe(true);
-  expect(JSON.parse(readFileSync(join(workspace, 'Untitled.board'), 'utf8'))).toEqual({ format: 'neuron-board', version: 1, objects: [], connectors: [], frameOrder: [] });
+  expect(JSON.parse(readFileSync(join(workspace, 'Untitled.board'), 'utf8'))).toEqual({ format: 'neuron-board', version: 2, objects: [], connectors: [], frameOrder: [] });
   await expect(page.locator('[data-board-surface]')).toBeVisible();
 });
 
@@ -107,4 +107,26 @@ test('deleting a connected object is undoable', async ({ page, workspace }) => {
   await surface.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect.poll(() => read().connectors.length).toBe(1);
   expect(read().objects[0].childIds).toEqual(['sticky']);
+});
+
+test('draws and erases strokes with undo and minimap navigation', async ({ page, workspace }) => {
+  await openNote(page, 'ideas.board');
+  const surface = page.locator('[data-board-surface]');
+  const canvas = surface.getByLabel('Board canvas');
+  const read = () => JSON.parse(readFileSync(join(workspace, 'ideas.board'), 'utf8'));
+  const box = (await canvas.boundingBox())!;
+  await surface.getByRole('button', { name: 'Pen', exact: true }).click();
+  await page.mouse.move(box.x + 150, box.y + 300); await page.mouse.down();
+  await page.mouse.move(box.x + 220, box.y + 340, { steps: 8 }); await page.mouse.up();
+  await expect.poll(() => read().objects.filter((o: { type: string }) => o.type === 'stroke').length).toBe(1);
+  expect(read().version).toBe(2);
+  await surface.getByRole('button', { name: 'Object eraser' }).click();
+  await page.mouse.click(box.x + 180, box.y + 317);
+  await expect.poll(() => read().objects.filter((o: { type: string }) => o.type === 'stroke').length).toBe(0);
+  await surface.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect.poll(() => read().objects.filter((o: { type: string }) => o.type === 'stroke').length).toBe(1);
+  const layer = canvas.locator('div[style*="transform-origin"]').first();
+  const before = await layer.getAttribute('style');
+  await surface.getByLabel('Board minimap').click({ position: { x: 10, y: 10 } });
+  await expect(layer).not.toHaveAttribute('style', before!);
 });

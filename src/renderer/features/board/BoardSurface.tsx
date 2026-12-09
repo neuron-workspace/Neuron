@@ -5,7 +5,8 @@ import { registerSurface, type SurfaceProps } from '../../shell';
 import { useExplorer } from '../workspace/explorer-state';
 import { copyBoardSelection, deleteBoardObjects, isBoardImagePath, moveBoardObjects, parseBoard, pasteBoardSelection, serializeBoard, setFrameMembers, type BoardDoc, type BoardObject } from './model';
 import type { Side } from '../canvas/model';
-import { BoardPalette, BoardContextToolbar, BoardObjectView } from './BoardControls';
+import { BoardPalette, BoardContextToolbar, BoardObjectView, type BoardTool } from './BoardControls';
+import { BoardMinimap, makeStroke, type DrawingPoint } from './board-drawing';
 
 const uid = () => crypto.randomUUID();
 function point(o: BoardObject, side: Side) {
@@ -14,6 +15,8 @@ function point(o: BoardObject, side: Side) {
 type Gesture = { x: number; y: number; panX: number; panY: number; kind: 'pan' | 'move' | 'resize' | 'marquee'; initial: BoardDoc; ids: Set<string>; moved: boolean };
 
 export function BoardSurface({ path, content, onChangeNote, saveState }: SurfaceProps) {
+  const [tool, setTool] = useState<BoardTool>('select');
+  const drawing = useRef<{ pointerId: number; initial: BoardDoc; points: DrawingPoint[]; erased: Set<string> } | null>(null);
   const [doc, setDoc] = useState<BoardDoc | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pan, setPan] = useState({ x: 80, y: 80 });
@@ -34,11 +37,11 @@ export function BoardSurface({ path, content, onChangeNote, saveState }: Surface
   const history = useRef<{ past: BoardDoc[]; future: BoardDoc[] }>({ past: [], future: [] });
   const [clipboard, setClipboard] = useState<BoardDoc | null>(null);
   const explorer = useExplorer();
-  const adopt = (text: string) => { gesture.current = null; const parsed = parseBoard(text); current.current = parsed.doc; setDoc(parsed.doc); setError(parsed.error); setSelected(new Set()); history.current = { past: [], future: [] }; writer.loaded(text); };
+  const adopt = (text: string) => { gesture.current = null; drawing.current = null; const parsed = parseBoard(text); current.current = parsed.doc; setDoc(parsed.doc); setError(parsed.error); setSelected(new Set()); history.current = { past: [], future: [] }; writer.loaded(text); };
   const writer = useFileWriter(path, adopt, { askOnConflict: true, save: onChangeNote, saveState });
   useEffect(() => { writer.follow(path); if (loaded.current === path && !writer.ignores(content)) adopt(content); }, [path, content]);
   useEffect(() => {
-    let cancelled = false; loaded.current = null; current.current = null; setDoc(null); setError(null); setFailedImages(new Set()); gesture.current = null;
+    let cancelled = false; loaded.current = null; current.current = null; setDoc(null); setError(null); setFailedImages(new Set()); gesture.current = null; drawing.current = null;
     void window.electronAPI.readNote(path).then(text => { if (!cancelled && loaded.current !== path) { loaded.current = path; adopt(text); } });
     return () => { cancelled = true; };
   }, [path]);
@@ -56,7 +59,7 @@ export function BoardSurface({ path, content, onChangeNote, saveState }: Surface
   const stage = (next: BoardDoc) => { current.current = next; setDoc(next); };
   const save = (next: BoardDoc, before = current.current) => {
     if (!before || JSON.stringify(before) === JSON.stringify(next)) return;
-    if (!parseBoard(serializeBoard(next)).doc) return;
+    if (!parseBoard(serializeBoard(next)).doc) { stage(before); return; }
     history.current.past.push(before); if (history.current.past.length > 100) history.current.past.shift(); history.current.future = [];
     stage(next); void writer.write(serializeBoard(next));
   };
@@ -136,6 +139,32 @@ export function BoardSurface({ path, content, onChangeNote, saveState }: Surface
     save({ ...current.current, connectors: [...current.current.connectors, { id: uid(), from: { objectId: from.id, side: from.side }, to: { objectId: object.id, side: distances[0][0] }, start: 'none', end: 'arrow', label: '', color: '#333333' }] });
   };
   const end = () => { const g = gesture.current; gesture.current = null; setMarquee(null); if (g && g.moved && (g.kind === 'move' || g.kind === 'resize') && current.current) save(current.current, g.initial); };
+  const worldPoint = (e: React.PointerEvent) => { const r = view.current!.getBoundingClientRect(); return { x: Math.max(-1000000, Math.min(1000000, (e.clientX-r.left-pan.x)/zoom)), y: Math.max(-1000000, Math.min(1000000, (e.clientY-r.top-pan.y)/zoom)) }; };
+  const drawMove = (e: React.PointerEvent) => {
+    const d = drawing.current; if (!d || d.pointerId !== e.pointerId) return;
+    if (tool === 'eraser') {
+      const target = document.elementsFromPoint(e.clientX, e.clientY).map(el => el.closest<HTMLElement>('[data-board-object]')).find(Boolean);
+      if (target?.dataset.boardObject) d.erased.add(target.dataset.boardObject);
+      stage(deleteBoardObjects(d.initial, d.erased));
+    } else if (tool === 'pen' || tool === 'highlighter') {
+      const p = worldPoint(e), first = d.points[0];
+      if (d.points.length < 5000 && (!first || (Math.abs(p.x - first.x) <= 500000 && Math.abs(p.y - first.y) <= 500000))) d.points.push(p);
+      const stroke = makeStroke('drawing-preview', tool, d.points);
+      stage({ ...d.initial, version: 2, objects: [...d.initial.objects, stroke] });
+    }
+  };
+  const drawStart = (e: React.PointerEvent) => {
+    if (!doc || tool === 'select' || e.button !== 0 || (e.target as HTMLElement).closest('.board-palette, .board-bottom, .board-context, svg[aria-label="Board minimap"]')) return;
+    e.stopPropagation(); e.preventDefault(); view.current?.focus(); view.current?.setPointerCapture(e.pointerId);
+    drawing.current = { pointerId: e.pointerId, initial: doc, points: [], erased: new Set() }; setSelected(new Set()); drawMove(e);
+  };
+  const drawEnd = (e: React.PointerEvent, cancel = false) => {
+    const d = drawing.current; if (!d || d.pointerId !== e.pointerId) return;
+    drawing.current = null;
+    if (cancel) { stage(d.initial); return; }
+    if (tool === 'eraser') save(deleteBoardObjects(d.initial, d.erased), d.initial);
+    else if ((tool === 'pen' || tool === 'highlighter') && d.points.length) save({ ...d.initial, version: 2, objects: [...d.initial.objects, makeStroke(uid(), tool, d.points)] }, d.initial);
+  };
   const objects = new Map(doc?.objects.map(o => [o.id, o]));
   const chosen = doc?.objects.filter(o => selected.has(o.id)) ?? [];
   const single = chosen.length === 1 && selected.size === 1 ? chosen[0] : null;
@@ -151,8 +180,8 @@ export function BoardSurface({ path, content, onChangeNote, saveState }: Surface
     {imagePicker && <div className="border-b border-[var(--divider)] p-2 text-sm"><label>Workspace image <select aria-label="Workspace image" defaultValue="" onChange={e => { if (e.target.value) { add('image', e.target.value); setImagePicker(false); } }}><option value="">Choose an image?</option>{images.map(p => <option key={p} value={p}>{p}</option>)}</select></label>{!images.length && <span> No workspace images found.</span>} <button className={HEADER_BUTTON} onClick={() => setImagePicker(false)}>Cancel</button></div>}
     {connectFrom && <div role="status" className="px-2 text-xs">Select another object to connect. Escape cancels.</div>}
     {search && doc && <div role="status" className="px-2 text-xs">{doc.objects.filter(o => String(o.text ?? o.title ?? o.alt ?? '').toLowerCase().includes(search.toLowerCase())).length} matching objects, {doc.connectors.filter(c => c.label.toLowerCase().includes(search.toLowerCase())).length} matching connectors</div>}
-    <div ref={view} tabIndex={0} aria-label="Board canvas" className="relative min-h-0 flex-1 overflow-hidden bg-[var(--canvas)] touch-none" style={{ backgroundImage: 'radial-gradient(var(--divider) 1px, transparent 1px)', backgroundSize: `${16 * zoom}px ${16 * zoom}px`, backgroundPosition: `${pan.x}px ${pan.y}px` }} onPointerDown={e => start(e)} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
-      <BoardPalette disabled={!doc} add={add} image={() => setImagePicker(!imagePicker)} undo={() => travel(false)} redo={() => travel(true)} fit={fit} zoom={zoom} setZoom={setZoom} search={search} setSearch={setSearch} snap={snap} setSnap={setSnap} paste={paste} canPaste={!!clipboard} />
+    <div ref={view} tabIndex={0} aria-label="Board canvas" className="relative min-h-0 flex-1 overflow-hidden bg-[var(--canvas)] touch-none" style={{ backgroundImage: 'radial-gradient(var(--divider) 1px, transparent 1px)', backgroundSize: `${16 * zoom}px ${16 * zoom}px`, backgroundPosition: `${pan.x}px ${pan.y}px` }} onPointerDownCapture={drawStart} onPointerDown={e => start(e)} onPointerMove={e => { if (drawing.current) drawMove(e); else move(e); }} onPointerUp={e => { if (drawing.current) drawEnd(e); else end(); }} onPointerCancel={e => { if (drawing.current) drawEnd(e, true); else end(); }}>
+      <BoardPalette tool={tool} setTool={value => { setTool(value); setConnectFrom(null); setEditing(null); }} disabled={!doc} add={add} image={() => setImagePicker(!imagePicker)} undo={() => travel(false)} redo={() => travel(true)} fit={fit} zoom={zoom} setZoom={setZoom} search={search} setSearch={setSearch} snap={snap} setSnap={setSnap} paste={paste} canPaste={!!clipboard} />
       {doc && (single || connector || chosen.length > 1) && <BoardContextToolbar single={single} connector={connector} chosen={chosen} frames={frames} pan={pan} zoom={zoom} objects={objects} patch={patch} patchConnector={patchConnector} remove={remove} copy={copy} order={order} align={align} addFrame={id => save(setFrameMembers(doc, id, selected, true))} connect={() => setConnectFrom(single?.id ?? null)} removeFrames={() => { let next = doc; for (const f of frames) next = setFrameMembers(next, f.id, selected, false); save(next); }} />}
       {doc && <div style={{ position: 'absolute', transformOrigin: '0 0', transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}>
         <svg style={{ position: 'absolute', overflow: 'visible', pointerEvents: 'none' }} aria-label="Connectors">
@@ -161,6 +190,7 @@ export function BoardSurface({ path, content, onChangeNote, saveState }: Surface
         {doc.objects.map(o => <BoardObjectView key={o.id} object={o} selected={selected.has(o.id)} single={selected.size === 1} search={search} editing={editing === o.id} failed={failedImages.has(o.id)} onError={() => setFailedImages(v => new Set(v).add(o.id))} onStart={e => start(e, o.id)} onResize={e => start(e, o.id, true)} onEdit={() => { setSelected(new Set([o.id])); setEditing(o.id); }} onEditEnd={value => { setEditing(null); patch(o.id, { [o.type === 'frame' ? 'title' : 'text']: value.slice(0, 100000) }); }} onSelect={shift => { if (connectFrom && o.type !== 'frame' && connectFrom !== o.id) { save({ ...doc, connectors: [...doc.connectors, { id: uid(), from: { objectId: connectFrom, side: 'right' }, to: { objectId: o.id, side: 'left' }, start: 'none', end: 'arrow', label: '', color: '#333333' }] }); setConnectFrom(null); } else setSelected(shift ? new Set([...selected, o.id]) : new Set([o.id])); }} onConnect={(e, side) => { e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId); connection.current = { id: o.id, side }; }} onConnectEnd={endConnection} />)}
         {marquee && <div style={{ position: 'absolute', ...marquee, border: '1px solid var(--accent)', background: 'color-mix(in srgb, var(--accent) 14%, transparent)', pointerEvents: 'none' }} />}
       </div>}
+      {doc && view.current && <BoardMinimap objects={doc.objects} pan={pan} zoom={zoom} size={{ width: view.current.clientWidth, height: view.current.clientHeight }} navigate={p => setPan({ x: view.current!.clientWidth / 2 - p.x * zoom, y: view.current!.clientHeight / 2 - p.y * zoom })} />}
     </div>
   </div>;
 }

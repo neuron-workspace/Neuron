@@ -56,5 +56,5 @@ assert.equal(m.startingContent('note'), undefined);
 
 console.log('untitled: 22 checks passed');
 
-assert.deepEqual(m.parseBoard(m.startingContent('board')).doc, { format: 'neuron-board', version: 1, objects: [], connectors: [], frameOrder: [] });
+assert.deepEqual(m.parseBoard(m.startingContent('board')).doc, { format: 'neuron-board', version: 2, objects: [], connectors: [], frameOrder: [] });
 assert.equal(m.NEW_FILE_KINDS.board.ext, '.board');

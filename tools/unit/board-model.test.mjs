@@ -20,7 +20,10 @@ assert.deepEqual(parse(doc).doc, doc);
 assert.deepEqual(m.parseBoard(m.serializeBoard(doc)).doc, doc);
 assert.ok(m.serializeBoard(doc).endsWith('\n'));
 assert.ok(m.parseBoard('{').error);
-assert.ok(parse({ ...doc, version: 2 }).error);
+assert.ok(parse({ ...doc, version: 3 }).error);
+const v1 = { ...doc, version: 1 };
+assert.deepEqual(parse(v1).doc, v1);
+assert.equal(JSON.parse(m.serializeBoard(v1)).version, 2);
 assert.ok(parse({ ...doc, objects: [...doc.objects, doc.objects[0]] }).error);
 assert.ok(parse({ ...doc, objects: [{ ...doc.objects[0], childIds: ['missing'] }, ...doc.objects.slice(1)] }).error);
 assert.ok(parse({ ...doc, connectors: [{ ...doc.connectors[0], to: { objectId: 'f', side: 'left' } }] }).error);
@@ -52,3 +55,22 @@ assert.deepEqual(pasted.doc.objects[3].childIds, ['new-2']);
 assert.equal(pasted.doc.connectors[1].from.objectId, 'new-2');
 assert.equal(pasted.doc.connectors[1].to.objectId, 'new-3');
 assert.ok(m.parseBoard(m.serializeBoard(pasted.doc)).doc);
+
+const stroke = { id: 'stroke', type: 'stroke', x: 0, y: 0, width: 10, height: 10, tool: 'pen', color: '#222222', strokeWidth: 3, points: [{ x: 0, y: 0 }, { x: 1, y: 1 }] };
+assert.ok(parse({ ...doc, objects: [...doc.objects, stroke] }).doc);
+assert.ok(parse({ ...v1, objects: [...v1.objects, stroke] }).error);
+for (const invalid of [{ points: [] }, { points: [{ x: 2, y: 0 }] }, { points: Array(5001).fill({ x: 0, y: 0 }) }, { strokeWidth: 0 }, { tool: 'brush' }]) assert.ok(parse({ ...doc, objects: [...doc.objects, { ...stroke, ...invalid }] }).error);
+assert.equal(m.deleteBoardObjects({ ...doc, objects: [...doc.objects, stroke] }, new Set(['stroke'])).objects.length, doc.objects.length);
+
+const drawingFile = resolve('tools/.board-drawing.tmp.mjs');
+await build({ entryPoints: ['src/renderer/features/board/board-drawing.tsx'], bundle: true, platform: 'node', format: 'esm', outfile: drawingFile });
+const drawing = await import(pathToFileURL(drawingFile));
+rmSync(drawingFile);
+for (const tool of ['pen', 'highlighter']) {
+  const drawn = drawing.makeStroke('drawn', tool, [{ x: -20, y: 30 }, { x: 40, y: 80 }]);
+  assert.deepEqual(drawn.points, [{ x: 0, y: 0 }, { x: 1, y: 1 }]);
+  assert.ok(parse({ ...doc, objects: [...doc.objects, drawn] }).doc);
+  const translated = m.moveBoardObjects({ ...doc, objects: [...doc.objects, drawn] }, new Set(['drawn']), 10, -5).objects.at(-1);
+  assert.equal(translated.x, -10); assert.equal(translated.y, 25);
+  assert.deepEqual(translated.points, drawn.points);
+}

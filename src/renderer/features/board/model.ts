@@ -1,7 +1,8 @@
 ﻿import type { Side } from '../canvas/model';
 
+// V2 strokes use normalized local points so moving and resizing use ordinary object geometry.
 export type BoardObject = {
-  id: string; type: 'sticky' | 'text' | 'shape' | 'image' | 'frame';
+  id: string; type: 'sticky' | 'text' | 'shape' | 'image' | 'frame' | 'stroke';
   x: number; y: number; width: number; height: number;
   [key: string]: unknown;
 };
@@ -12,7 +13,7 @@ export type BoardConnector = {
   [key: string]: unknown;
 };
 export type BoardDoc = {
-  format: 'neuron-board'; version: 1; objects: BoardObject[];
+  format: 'neuron-board'; version: 1 | 2; objects: BoardObject[];
   connectors: BoardConnector[]; frameOrder: string[]; [key: string]: unknown;
 };
 
@@ -38,7 +39,7 @@ export function parseBoard(text: string): { doc: BoardDoc | null; error: string 
   let raw: unknown;
   try { raw = JSON.parse(text); } catch { return fail('Board is not valid JSON.'); }
   if (!object(raw) || raw.format !== 'neuron-board') return fail('Not a Neuron board.');
-  if (raw.version !== 1) return fail('Unsupported board version.');
+  if (raw.version !== 1 && raw.version !== 2) return fail('Unsupported board version.');
   if (!Array.isArray(raw.objects) || !Array.isArray(raw.connectors) || !Array.isArray(raw.frameOrder)) return fail('Board arrays are missing or invalid.');
   if (raw.objects.length > 10_000 || raw.connectors.length > 20_000 || raw.frameOrder.length > 10_000) return fail('Board contains too many items.');
   const ids = new Set<string>();
@@ -52,6 +53,7 @@ export function parseBoard(text: string): { doc: BoardDoc | null; error: string 
       case 'text': if (!string(item.text) || !number(item.fontSize) || item.fontSize < 8 || item.fontSize > 128 || !color(item.color)) return fail(`Invalid text ${item.id}.`); break;
       case 'shape': if (!['rectangle', 'ellipse', 'diamond'].includes(String(item.shape)) || !string(item.text) || !color(item.fill) || !color(item.stroke)) return fail(`Invalid shape ${item.id}.`); break;
       case 'image': if (!isBoardImagePath(item.path) || !string(item.alt)) return fail(`Invalid image ${item.id}.`); break;
+      case 'stroke': if (raw.version !== 2 || !color(item.color) || !number(item.strokeWidth) || item.strokeWidth <= 0 || item.strokeWidth > 128 || (item.tool !== 'pen' && item.tool !== 'highlighter') || !Array.isArray(item.points) || item.points.length < 1 || item.points.length > 5000 || !item.points.every((p: unknown) => object(p) && number(p.x) && number(p.y) && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1)) return fail(`Invalid stroke ${item.id}.`); break;
       case 'frame': if (!string(item.title) || !Array.isArray(item.childIds) || item.childIds.length > 10_000) return fail(`Invalid frame ${item.id}.`); break;
       default: return fail(`Unknown object type for ${item.id}.`);
     }
@@ -77,8 +79,8 @@ export function parseBoard(text: string): { doc: BoardDoc | null; error: string 
   return { doc: raw as BoardDoc, error: null };
 }
 
-export function serializeBoard(doc: BoardDoc): string { return JSON.stringify(doc, null, 2) + '\n'; }
-export function emptyBoard(): BoardDoc { return { format: 'neuron-board', version: 1, objects: [], connectors: [], frameOrder: [] }; }
+export function serializeBoard(doc: BoardDoc): string { return JSON.stringify({ ...doc, version: 2 }, null, 2) + '\n'; }
+export function emptyBoard(): BoardDoc { return { format: 'neuron-board', version: 2, objects: [], connectors: [], frameOrder: [] }; }
 
 /** Frame members translate once, even when explicitly selected too. */
 export function moveBoardObjects(doc: BoardDoc, selected: ReadonlySet<string>, dx: number, dy: number): BoardDoc {
