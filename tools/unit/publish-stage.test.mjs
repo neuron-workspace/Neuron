@@ -21,9 +21,10 @@ try {
   put('private.md', '---\npublish: true\nprivate: true\n---\nsecret');
   put('unmarked.md', 'not marked');
   put('.neuron/hidden.md', '---\npublish: true\n---\nhidden');
+  for (const name of ['.env.production', 'id_rsa', 'certificate.pem', 'folder/run.exe', 'journal/entry.md', 'sync-state/state.md']) put(name, 'private');
   preview = stageNotes(root, base, { noindex: true });
   assert.deepEqual(preview.files.map((f) => f.path), ['_headers', 'other.html', 'public.html', 'vercel.json']);
-  assert.deepEqual(preview.blocked, ['.neuron', 'private.md']);
+  for (const name of ['.neuron', '.env.production', 'id_rsa', 'certificate.pem', 'folder/run.exe', 'journal', 'sync-state', 'private.md']) assert.ok(preview.blocked.includes(name), name);
   assert.deepEqual(preview.strippedLinks, ['public.md: javascript:alert(1)', 'public.md: private']);
   const bytes = fs.readFileSync(path.join(preview.directory, 'public.html'));
   const publicFile = preview.files.find(f => f.path === 'public.html');

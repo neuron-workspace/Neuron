@@ -6,11 +6,12 @@ import { Marked, Renderer } from 'marked';
 import { parseDocument } from 'yaml';
 import { fileKind } from '../../shared/file-kinds';
 import { readSafeSync } from '../safe-fs';
+import { stripImageMetadata } from './publish/image-metadata';
 
 export interface StagedFile { path: string; size: number; sha256: string }
 export interface PublishPreview { directory: string; files: StagedFile[]; strippedLinks: string[]; blocked: string[]; errors: string[] }
 
-const denied = (name: string) => fileKind(name) === 'blocked' || name.split('/').some((part) => /^(?:\.neuron|\.git|\.env.*|id_.*)$/i.test(part) || /\.(?:pem|key|p12|pfx|crt|cer)$/i.test(part));
+const denied = (name: string) => name.split('/').some((part) => fileKind(part) === 'blocked' || /^(?:\.neuron|\.git|\.env.*|id_.*|journal|sync-state)$/i.test(part) || /\.(?:pem|key|p12|pfx|crt|cer)$/i.test(part));
 const secrets: Array<[string, RegExp]> = [
   ['private key', /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----/i],
   ['AWS access key', /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/],
@@ -36,6 +37,7 @@ export function stageNotes(workspace: string, tempRoot = os.tmpdir(), options: {
   const notes = new Map<string, { name: string; text: string; body: string }>();
   const scan = (name: string, text: string) => { for (const label of scanSecretLabels(text)) if (!errors.includes(`${name}: ${label} detected`)) errors.push(`${name}: ${label} detected`); };
   const write = (name: string, bytes: Buffer) => {
+    bytes = stripImageMetadata(name, bytes);
     if (files.some(file => file.path.toLowerCase() === name.toLowerCase())) throw new Error(`Duplicate output path: ${name}`);
     const destination = path.join(directory, name);
     fs.mkdirSync(path.dirname(destination), { recursive: true });
