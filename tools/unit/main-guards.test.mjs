@@ -21,6 +21,7 @@ const bundle = await build({ stdin: { contents: `
   export * from './src/main/workspace-rename';
   export { fileKind } from './src/shared/file-kinds';
   export * from './src/main/safe-fs';
+  export { parseWebDavTarget, parseWebDavCredentials } from './src/main/sync/webdav-setup';
 `, resolveDir: process.cwd(), loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', write: false });
 const policy = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'));
 
@@ -33,7 +34,7 @@ const asts = mainFiles.map((file) => ts.createSourceFile(path.basename(file.path
 const topLevel = asts.flatMap((ast) => ast.statements.map((node) => ({ node, ast })));
 const statementText = ({ node, ast }) => node.getText(ast).replace(/^export\s+/, '');
 const helpers = new Set(['entryOf', 'windowOf', 'repoOf', 'resolveInRepo', 'ownsPty', 'safeSettingsKey', 'isRecord', 'SECRETS_KEY', 'saveQueue', 'ownSaves', 'diskText',
-  'storedSecret', 'readSecret', 'CONNECTOR_NAMES', 'connectorValues', 'moveEntry', 'syncTarget', 'runningSync', 'syncAction']);
+  'storedSecret', 'readSecret', 'CONNECTOR_NAMES', 'connectorValues', 'moveEntry', 'syncTarget', 'runningSync', 'syncAction', 'webDavConfigOf', 'syncConfigOf']);
 // Walk every nesting level. A new handler cannot silently fall outside this test.
 function registrations(ast) {
   const found = [];
@@ -82,6 +83,7 @@ let captures = 0;
 const keychain = { codec: { available: true } };
 const ai = { generateText: effect('generateText') };
 const context = vm.createContext({
+  parseWebDavTarget: policy.parseWebDavTarget, parseWebDavCredentials: policy.parseWebDavCredentials, storeOf: () => null, pendingSyncSetup: new Map(), pairingHosts: new Map(),
   appWindows, ptyOwner: new Map([[7, 1]]), syncHosts: new Map(), webDavHosts: new Map(), syncEnabled: () => true,
   ipcMain: { handle: (name, fn) => handlers.set(name, fn), on: (name, fn) => handlers.set(name, fn) },
   path, process, randomBytes, Object, Date: { now: () => 123 },
@@ -181,7 +183,7 @@ const contracts = {
   'htmx-views:open': ['view.html', 'dark'], 'htmx-views:approve': ['view.html', 'a'.repeat(64)],
   'htmx-views:close': ['session-id'], 'htmx-views:reset-approval': ['view.html'], 'htmx-views:list-trusted': [],
   // Sync: the Settings window only (it loads no plugins).
-  'webdav:now': [], 'sync:available': [], 'sync:status': [], 'sync:list': [], 'sync:setup': ['/recent'], 'sync:confirm': ['/recent', 'ABCD-EFGH-JK'], 'sync:cancel': ['/recent'],
+  'webdav:setup': ['/recent', { url: 'https://example.com/dav/' }, { username: 'user', password: 'secret' }], 'webdav:now': [], 'sync:available': [], 'sync:status': [], 'sync:list': [], 'sync:setup': ['/recent'], 'sync:confirm': ['/recent', 'ABCD-EFGH-JK'], 'sync:cancel': ['/recent'],
   'sync:join': ['/recent', 'recovery key'], 'sync:now': ['/recent'], 'sync:approve': ['/recent', 'a'.repeat(64)],
   'sync:clear-alarm': ['/recent'], 'sync:disable': ['/recent'],
   'sync:pair-new': ['/recent', 'start'], 'sync:pair-add': ['/recent', 'accept', 'a'.repeat(32)],
@@ -284,6 +286,41 @@ async function rejectArgs(name, args) {
 }
 // A workspace window -- where renderer plugins run -- cannot drive sync at all, even with valid arguments.
 for (const name of Object.keys(contracts).filter((n) => n.startsWith('sync:'))) await rejectArgs(name, contracts[name]);
+// Exercise WebDAV input validation as an authorized Settings sender, before any network or keychain work.
+entry.kind = 'settings';
+context.usableRepo = () => true;
+for (const args of [
+  ['/unknown', ...contracts['webdav:setup'].slice(1)],
+  ['/recent', { url: 'http://example.com/' }, { username: 'u', password: 'p' }],
+  ['/recent', { url: 'https://example.com/', extra: true }, { username: 'u', password: 'p' }],
+  ['/recent', { url: 'https://example.com/' }, { username: 'u:bad', password: 'p' }],
+  [...contracts['webdav:setup'], 'extra'],
+]) await rejectArgs('webdav:setup', args);
+assert.match((await handlers.get('webdav:setup')(event, '/recent', { url: 'http://example.com/' }, { username: 'u', password: 'p' })).error, /HTTPS/);
+assert.match((await handlers.get('webdav:setup')(event, '/recent', { url: 'https://example.com/' }, { username: 'u:bad', password: 'p' })).error, /username/);
+for (const bad of [null, undefined, 42, true, {}, [], 'bad']) {
+  const invalidTarget = await handlers.get('webdav:setup')(event, '/recent', bad, contracts['webdav:setup'][2]);
+  assert.match(invalidTarget.error, /WebDAV|URL/);
+  const invalidCredentials = await handlers.get('webdav:setup')(event, '/recent', contracts['webdav:setup'][1], bad);
+  assert.match(invalidCredentials.error, /username|password/);
+}
+// Settings receives the running mirror's status and conflict paths in the existing list.
+context.listedWorkspaces = dirs => dirs.map(dir => ({ dir }));
+context.isInstallWorkspace = () => false;
+context.isFolder = () => true;
+context.s3Keys = () => ({ has: () => false });
+context.OAuthTokens = { signedIn: () => null };
+context.app = { getPath: () => '/data' };
+const davKey = policy.folderKey('/recent');
+settings.sync = { workspaces: { [davKey]: { kind: 'webdav', target: { url: 'https://example.com/dav/' }, label: 'Device' } } };
+context.webDavHosts.set(davKey, { host: { current: () => ({ state: 'idle', conflictFiles: ['note (conflict, Device, date).md'] }), pass: async () => ({ state: 'idle' }) } });
+const davRow = (await handlers.get('sync:list')(event))[0];
+assert.equal(davRow.storeKind, 'webdav');
+assert.equal(davRow.status.conflictFiles[0], 'note (conflict, Device, date).md');
+assert.equal((await handlers.get('sync:now')(event, '/recent')).success, true);
+assert.equal((await handlers.get('sync:now')(event, '/recent', 'extra')).success, false);
+context.webDavHosts.clear(); delete settings.sync;
+entry.kind = 'workspace';
 const wrongTypes = [null, undefined, 42, true, {}, [], ['text'], new Date(), new Uint8Array([1])];
 for (const [name, args] of Object.entries(contracts)) {
   for (let index = 0; index < args.length; index++) {

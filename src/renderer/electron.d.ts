@@ -24,7 +24,7 @@ export interface SyncWorkspace extends RepositoryInfo {
   open: boolean;
   /** The sync folder, or a description of the S3 store, once set up. */
   store: string | null;
-  storeKind: 'folder' | 's3' | 'graph' | 'dropbox' | 'drive' | 'neuron' | 'peer' | null;
+  storeKind: 'folder' | 's3' | 'graph' | 'dropbox' | 'drive' | 'neuron' | 'peer' | 'webdav' | null;
   /** An S3 access key is saved for this workspace. The key itself never comes back. */
   s3Key: boolean;
   /** The OneDrive, Dropbox or Google Drive app this workspace is signed in to. No token ever comes back. */
@@ -162,6 +162,7 @@ export interface ElectronAPI {
 
   /** Setup is restricted to Settings; workspace actions use the sender's workspace. */
   sync: {
+    webDavSetup: (dir: string, target: { url: string }, credentials: { username: string; password: string }) => Promise<SyncResult>;
     webDavNow: () => Promise<SyncResult>;
     onWebDavStatus: (callback: (status: import('../shared/sync-status').SyncStatus) => void) => () => void;
     /** False in a packaged build until sync's security gates pass (D39). */

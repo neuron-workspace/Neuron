@@ -13,7 +13,7 @@ export function parseWebDavTarget(raw: unknown): WebDavTarget {
   if (Object.keys(value).some(k => k !== 'url' && k !== 'spkiPin') || typeof value.url !== 'string' || value.url.length > 4096 || (value.spkiPin !== undefined && typeof value.spkiPin !== 'string')) throw new Error('Invalid WebDAV settings.');
   let url: URL;
   try { url = new URL(value.url); } catch { throw new Error('Enter a valid WebDAV URL.'); }
-  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || /%2f|%5c/i.test(url.pathname)) throw new Error('WebDAV requires an HTTPS URL without credentials, a query or a fragment.');
+  if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && url.hostname === '127.0.0.1')) || url.username || url.password || url.search || url.hash || /%2f|%5c/i.test(url.pathname)) throw new Error('WebDAV requires an HTTPS URL without credentials, a query or a fragment.');
   if (!url.pathname.endsWith('/')) url.pathname += '/';
   const pin = value.spkiPin as string | undefined;
   if (pin !== undefined && !/^[A-Za-z0-9+/]{43}=$/.test(pin)) throw new Error('Invalid certificate pin.');

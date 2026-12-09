@@ -62,6 +62,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // Sync (setup is restricted to Settings; workspace actions use the sender's workspace)
   sync: {
+    webDavSetup: (dir: string, target: { url: string }, credentials: { username: string; password: string }) => ipcRenderer.invoke('webdav:setup', dir, target, credentials),
     webDavNow: () => ipcRenderer.invoke('webdav:now'),
     onWebDavStatus: (callback: (status: import('../shared/sync-status').SyncStatus) => void) => {
       const listener = (_event: unknown, status: import('../shared/sync-status').SyncStatus) => callback(status);

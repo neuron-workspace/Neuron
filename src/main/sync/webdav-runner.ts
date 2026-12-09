@@ -1,3 +1,4 @@
+import { folderKey } from '../recentRepos';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -36,7 +37,7 @@ export class WebDavRunner {
 
   async run(): Promise<void> {
     const root = fs.realpathSync(this.deps.root);
-    const key = process.platform === 'win32' ? root.toLowerCase() : root;
+    const key = folderKey(root);
     if (running.has(key)) throw new Error('A WebDAV pass is already running for this workspace.');
     running.add(key);
     try {

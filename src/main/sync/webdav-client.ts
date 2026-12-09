@@ -92,7 +92,7 @@ export class WebDavClient {
   private authorization: string;
   constructor(endpoint: string, username: string, password: string, options: NetworkOptions = {}) {
     let url: URL; try { url = new URL(endpoint); } catch { throw new Error('Invalid WebDAV URL'); }
-    if (url.username || url.password || url.search || url.hash || /%2f|%5c/i.test(url.pathname)) throw new Error('Invalid WebDAV URL');
+    if ((url.protocol === 'http:' && url.hostname !== '127.0.0.1') || url.username || url.password || url.search || url.hash || /%2f|%5c/i.test(url.pathname)) throw new Error('Invalid WebDAV URL');
     const origin = parseEndpoint(url.origin);
     if (!url.pathname.endsWith('/')) url.pathname += '/';
     this.base = url; this.agents = pinnedAgents(origin, options);

@@ -7,9 +7,10 @@ import { loadSync } from './sync-test-helpers.mjs';
 const { parseWebDavTarget, parseWebDavCredentials, WebDavCredentialStore } = await loadSync('webdav-setup', ['webdav-setup']);
 const target = parseWebDavTarget({ url: 'https://example.com/dav' });
 assert.deepEqual(target, { url: 'https://example.com/dav/' });
-for (const url of ['http://localhost/dav', 'https://user:pass@example.com/', 'https://example.com/?x=1', 'https://example.com/a%2fb']) {
+for (const url of ['http://localhost/dav', 'http://127.0.0.2/dav', 'http://example.com/dav', 'https://user:pass@example.com/', 'https://example.com/?x=1', 'https://example.com/a%2fb']) {
   assert.throws(() => parseWebDavTarget({ url }));
 }
+assert.equal(parseWebDavTarget({ url: 'http://127.0.0.1:1234/dav' }).url, 'http://127.0.0.1:1234/dav/');
 assert.throws(() => parseWebDavTarget({ url: target.url, extra: true }));
 assert.throws(() => parseWebDavTarget({ url: target.url, spkiPin: 'bad' }));
 assert.throws(() => parseWebDavCredentials({ username: 'a:b', password: 'p' }));
