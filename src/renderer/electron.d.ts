@@ -118,6 +118,8 @@ export interface WindowChromeState {
 }
 
 export interface ElectronAPI {
+  exportBoardPdf: (name: string, pages: string[]) => Promise<{ success: boolean; error?: string }>;
+  boardImageData: (path: string) => Promise<string | null>;
   /** The host main is running on, straight from `process.platform`. */
   platform: NodeJS.Platform;
   diagnostics: {

@@ -47,6 +47,13 @@ export function fileKind(path: string): FileKind {
   return NAMES.get(nameOf(path)) ?? EXTENSIONS.get(extensionOf(path)) ?? 'other';
 }
 
+/** Board image paths are workspace-relative, never URLs, drives, or traversal. */
+export function isBoardImagePath(v: unknown): v is string {
+  return typeof v === 'string' && v.length > 0 && v.length <= 4096 && !/[\\\u0000-\u001f]/.test(v)
+    && !v.startsWith('/') && !v.includes(':') && v.split('/').every(part => part !== '' && part !== '.' && part !== '..')
+    && /\.(png|jpe?g|gif|webp|svg|avif|bmp|ico)$/i.test(v);
+}
+
 /**
  * True for a name the table does not know: such a file opens as text only if
  * its first bytes say it is text (see looksLikeText).

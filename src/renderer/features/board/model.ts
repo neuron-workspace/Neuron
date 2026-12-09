@@ -1,4 +1,6 @@
-﻿import type { Side } from '../canvas/model';
+import { isBoardImagePath } from '../../../shared/file-kinds';
+export { isBoardImagePath } from '../../../shared/file-kinds';
+import type { Side } from '../canvas/model';
 
 // V2 strokes use normalized local points so moving and resizing use ordinary object geometry.
 export type BoardObject = {
@@ -24,13 +26,6 @@ const color = (v: unknown) => typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(
 const number = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1_000_000;
 const side = (v: unknown) => v === 'top' || v === 'right' || v === 'bottom' || v === 'left';
 const end = (v: unknown) => v === 'none' || v === 'arrow';
-
-/** Paths are workspace-root-relative, never URLs, drives, or traversal. */
-export function isBoardImagePath(v: unknown): v is string {
-  return string(v) && v.length > 0 && v.length <= 4096 && !/[\\\u0000-\u001f]/.test(v)
-    && !v.startsWith('/') && !v.includes(':') && v.split('/').every(part => part !== '' && part !== '.' && part !== '..')
-    && /\.(png|jpe?g|gif|webp|svg|avif|bmp|ico)$/i.test(v);
-}
 
 /** Reject invalid input without repairing it; the caller must retain the original bytes. */
 export function parseBoard(text: string): { doc: BoardDoc | null; error: string | null } {
