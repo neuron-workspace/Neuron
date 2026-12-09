@@ -12,7 +12,7 @@ export type BoardConnector = {
   [key: string]: unknown;
 };
 export type BoardDoc = {
-  format: 'neuron-board'; version: 1; objects: BoardObject[];
+  format: 'neuron-board'; version: 1 | 2; objects: BoardObject[];
   connectors: BoardConnector[]; frameOrder: string[]; [key: string]: unknown;
 };
 
@@ -38,7 +38,7 @@ export function parseBoard(text: string): { doc: BoardDoc | null; error: string 
   let raw: unknown;
   try { raw = JSON.parse(text); } catch { return fail('Board is not valid JSON.'); }
   if (!object(raw) || raw.format !== 'neuron-board') return fail('Not a Neuron board.');
-  if (raw.version !== 1) return fail('Unsupported board version.');
+  if (raw.version !== 1 && raw.version !== 2) return fail('Unsupported board version.');
   if (!Array.isArray(raw.objects) || !Array.isArray(raw.connectors) || !Array.isArray(raw.frameOrder)) return fail('Board arrays are missing or invalid.');
   if (raw.objects.length > 10_000 || raw.connectors.length > 20_000 || raw.frameOrder.length > 10_000) return fail('Board contains too many items.');
   const ids = new Set<string>();
@@ -72,6 +72,9 @@ export function parseBoard(text: string): { doc: BoardDoc | null; error: string 
     for (const endpoint of [connector.from, connector.to]) {
       if (!object(endpoint) || !id(endpoint.objectId) || !objects.has(endpoint.objectId) || frames.has(endpoint.objectId) || !side(endpoint.side)) return fail(`Invalid endpoint in ${connector.id}.`);
     }
+    if (raw.version === 2 && connector.routing !== undefined && (typeof connector.routing !== 'string' || !['straight', 'elbow', 'curved'].includes(connector.routing))) return fail(`Invalid routing in ${connector.id}.`);
+    if (raw.version === 2 && connector.dashed !== undefined && typeof connector.dashed !== 'boolean') return fail(`Invalid style in ${connector.id}.`);
+    if (raw.version === 2 && connector.mindMap !== undefined && typeof connector.mindMap !== 'boolean') return fail(`Invalid mind map in ${connector.id}.`);
     if (!end(connector.start) || !end(connector.end) || !string(connector.label) || !color(connector.color)) return fail(`Invalid connector ${connector.id}.`);
   }
   return { doc: raw as BoardDoc, error: null };
@@ -110,7 +113,7 @@ export function copyBoardSelection(doc: BoardDoc, ids: ReadonlySet<string>): Boa
   for (const o of doc.objects) if (o.type === 'frame' && ids.has(o.id)) for (const child of o.childIds as string[]) copied.add(child);
   const objects = doc.objects.filter(o => copied.has(o.id));
   const included = new Set(objects.map(o => o.id));
-  return { ...emptyBoard(), objects: objects.map(o => o.type === 'frame' ? { ...o, childIds: (o.childIds as string[]).filter(id => included.has(id)) } : o),
+  return { ...emptyBoard(), version: doc.version, objects: objects.map(o => o.type === 'frame' ? { ...o, childIds: (o.childIds as string[]).filter(id => included.has(id)) } : o),
     connectors: doc.connectors.filter(c => included.has(c.from.objectId) && included.has(c.to.objectId)),
     frameOrder: doc.frameOrder.filter(id => included.has(id)) };
 }
@@ -119,5 +122,5 @@ export function pasteBoardSelection(doc: BoardDoc, fragment: BoardDoc, makeId: (
   const ids = new Map([...fragment.objects, ...fragment.connectors].map(o => [o.id, makeId()]));
   const objects = fragment.objects.map(o => ({ ...o, id: ids.get(o.id)!, x: o.x + 24, y: o.y + 24,
     ...(o.type === 'frame' ? { childIds: (o.childIds as string[]).map(id => ids.get(id)!) } : {}) }));
-  return { doc: { ...doc, objects: [...doc.objects, ...objects], connectors: [...doc.connectors, ...fragment.connectors.map(c => ({ ...c, id: ids.get(c.id)!, from: { ...c.from, objectId: ids.get(c.from.objectId)! }, to: { ...c.to, objectId: ids.get(c.to.objectId)! } }))], frameOrder: [...doc.frameOrder, ...fragment.frameOrder.map(id => ids.get(id)!)] }, ids: new Set(objects.map(o => o.id)) };
+  return { doc: { ...doc, version: Math.max(doc.version, fragment.version) as 1 | 2, objects: [...doc.objects, ...objects], connectors: [...doc.connectors, ...fragment.connectors.map(c => ({ ...c, id: ids.get(c.id)!, from: { ...c.from, objectId: ids.get(c.from.objectId)! }, to: { ...c.to, objectId: ids.get(c.to.objectId)! } }))], frameOrder: [...doc.frameOrder, ...fragment.frameOrder.map(id => ids.get(id)!)] }, ids: new Set(objects.map(o => o.id)) };
 }

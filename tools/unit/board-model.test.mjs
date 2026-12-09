@@ -20,7 +20,11 @@ assert.deepEqual(parse(doc).doc, doc);
 assert.deepEqual(m.parseBoard(m.serializeBoard(doc)).doc, doc);
 assert.ok(m.serializeBoard(doc).endsWith('\n'));
 assert.ok(m.parseBoard('{').error);
-assert.ok(parse({ ...doc, version: 2 }).error);
+assert.ok(parse({ ...doc, version: 3 }).error);
+assert.ok(parse({ ...doc, version: 2 }).doc);
+assert.ok(parse({ ...doc, version: 2, connectors: [{ ...doc.connectors[0], routing: ['curved'] }] }).error);
+assert.ok(parse({ ...doc, version: 2, connectors: [{ ...doc.connectors[0], dashed: 'yes' }] }).error);
+assert.ok(parse({ ...doc, version: 1, connectors: [{ ...doc.connectors[0], routing: { future: true } }] }).doc);
 assert.ok(parse({ ...doc, objects: [...doc.objects, doc.objects[0]] }).error);
 assert.ok(parse({ ...doc, objects: [{ ...doc.objects[0], childIds: ['missing'] }, ...doc.objects.slice(1)] }).error);
 assert.ok(parse({ ...doc, connectors: [{ ...doc.connectors[0], to: { objectId: 'f', side: 'left' } }] }).error);
@@ -52,3 +56,5 @@ assert.deepEqual(pasted.doc.objects[3].childIds, ['new-2']);
 assert.equal(pasted.doc.connectors[1].from.objectId, 'new-2');
 assert.equal(pasted.doc.connectors[1].to.objectId, 'new-3');
 assert.ok(m.parseBoard(m.serializeBoard(pasted.doc)).doc);
+
+assert.equal(m.pasteBoardSelection(doc, { ...fragment, version: 2 }, () => `v2-${++nextId}`).doc.version, 2);

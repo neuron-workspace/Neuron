@@ -7,7 +7,7 @@ const button = 'board-button';
 function IconButton({ label, children, onClick, disabled }: { label: string; children: ReactNode; onClick: () => void; disabled?: boolean }) {
   return <button className={button} title={label} aria-label={label} onClick={onClick} disabled={disabled}>{children}</button>;
 }
-export function BoardPalette(p: { disabled: boolean; add: (type: BoardObject['type']) => void; image: () => void; undo: () => void; redo: () => void; fit: () => void; zoom: number; setZoom: (fn: (z: number) => number) => void; search: string; setSearch: (s: string) => void; snap: boolean; setSnap: (s: boolean) => void; paste: () => void; canPaste: boolean }) {
+export function BoardPalette(p: { disabled: boolean; add: (type: BoardObject['type']) => void; image: () => void; undo: () => void; redo: () => void; fit: () => void; zoom: number; setZoom: (fn: (z: number) => number) => void; search: string; setSearch: (s: string) => void; snap: boolean; setSnap: (s: boolean) => void; paste: () => void; canPaste: boolean; template: (name: 'mind-map' | 'retrospective') => void }) {
   return <>
     <div className="board-palette" role="toolbar" aria-label="Board tools" onPointerDown={e => e.stopPropagation()}>
       <IconButton label="Add sticky" disabled={p.disabled} onClick={() => p.add('sticky')}><StickyNote /></IconButton>
@@ -15,6 +15,7 @@ export function BoardPalette(p: { disabled: boolean; add: (type: BoardObject['ty
       <IconButton label="Add shape" disabled={p.disabled} onClick={() => p.add('shape')}><Shapes /></IconButton>
       <IconButton label="Add frame" disabled={p.disabled} onClick={() => p.add('frame')}><Frame /></IconButton>
       <IconButton label="Add image" disabled={p.disabled} onClick={p.image}><ImagePlus /></IconButton>
+      <select aria-label="Insert template" value="" disabled={p.disabled} onChange={e => { if (e.target.value) p.template(e.target.value as 'mind-map' | 'retrospective'); }}><option value="">Templates...</option><option value="mind-map">Mind map</option><option value="retrospective">Retrospective</option></select>
       <span className="board-separator" />
       <IconButton label="Undo" onClick={p.undo}><Undo2 /></IconButton><IconButton label="Redo" onClick={p.redo}><Redo2 /></IconButton>
       <IconButton label="Paste" disabled={!p.canPaste} onClick={p.paste}><ClipboardPaste /></IconButton>
@@ -26,7 +27,7 @@ export function BoardPalette(p: { disabled: boolean; add: (type: BoardObject['ty
     </div>
   </>;
 }
-export function BoardContextToolbar(p: { single: BoardObject | null; connector: BoardConnector | undefined; chosen: BoardObject[]; frames: BoardObject[]; pan: {x:number;y:number}; zoom: number; objects: Map<string, BoardObject>; patch: (id:string, fields:Record<string, unknown>) => void; patchConnector: (id:string, fields:Record<string, unknown>) => void; remove: () => void; copy: () => void; order: (front:boolean) => void; align: (axis:'x'|'y') => void; addFrame: (id:string) => void; removeFrames: () => void; connect: () => void }) {
+export function BoardContextToolbar(p: { single: BoardObject | null; connector: BoardConnector | undefined; chosen: BoardObject[]; frames: BoardObject[]; pan: {x:number;y:number}; zoom: number; objects: Map<string, BoardObject>; patch: (id:string, fields:Record<string, unknown>) => void; patchConnector: (id:string, fields:Record<string, unknown>) => void; remove: () => void; copy: () => void; order: (front:boolean) => void; align: (axis:'x'|'y') => void; addFrame: (id:string) => void; removeFrames: () => void; connect: () => void; addChild: () => void; layout: () => void }) {
   const o = p.single, c = p.connector;
   const anchor = o ?? p.chosen[0] ?? (c && p.objects.get(c.from.objectId));
   if (!anchor) return null;
@@ -39,9 +40,10 @@ export function BoardContextToolbar(p: { single: BoardObject | null; connector: 
       <label>W <input aria-label="Width" className="board-number" type="number" min="20" max="1000000" value={o.width} onChange={e => p.patch(o.id, { width: Math.min(1000000, Math.max(20, Number(e.target.value))) })} /></label>
       <label>H <input aria-label="Height" className="board-number" type="number" min="20" max="1000000" value={o.height} onChange={e => p.patch(o.id, { height: Math.min(1000000, Math.max(20, Number(e.target.value))) })} /></label>
     </>}
-    {c && <><label>Label <input key={c.id} defaultValue={c.label} onBlur={e => p.patchConnector(c.id, { label: e.target.value.slice(0, 100000) })} /></label>{(['from', 'to'] as const).map(end => <label key={end}>{end} side <select value={c[end].side} onChange={e => p.patchConnector(c.id, { [end]: { ...c[end], side: e.target.value } })}>{sides.map(side => <option key={side}>{side}</option>)}</select></label>)}{(['start', 'end'] as const).map(end => <label key={end}>{end} <select value={c[end]} onChange={e => p.patchConnector(c.id, { [end]: e.target.value })}><option>none</option><option>arrow</option></select></label>)}</>}
+    {c && <><label>Routing <select value={String(c.routing ?? 'straight')} onChange={e => p.patchConnector(c.id, { routing: e.target.value })}><option>straight</option><option>elbow</option><option>curved</option></select></label><label><input type="checkbox" checked={c.dashed === true} onChange={e => p.patchConnector(c.id, { dashed: e.target.checked })} /> Dashed</label><label>Label <input key={c.id} defaultValue={c.label} onBlur={e => p.patchConnector(c.id, { label: e.target.value.slice(0, 100000) })} /></label>{(['from', 'to'] as const).map(end => <label key={end}>{end} side <select value={c[end].side} onChange={e => p.patchConnector(c.id, { [end]: { ...c[end], side: e.target.value } })}>{sides.map(side => <option key={side}>{side}</option>)}</select></label>)}{(['start', 'end'] as const).map(end => <label key={end}>{end} <select value={c[end]} onChange={e => p.patchConnector(c.id, { [end]: e.target.value })}><option>none</option><option>arrow</option></select></label>)}</>}
     {p.chosen.some(item => item.type !== 'frame') && p.frames.length > 0 && <><select aria-label="Frame membership" value="" onChange={e => { if (e.target.value) p.addFrame(e.target.value); }}><option value="">Add to frame…</option>{p.frames.map(f => <option key={f.id} value={f.id}>{String(f.title)}</option>)}</select><button onClick={p.removeFrames}>Remove from frames</button></>}
     {p.chosen.length > 1 && <><IconButton label="Align left" onClick={() => p.align('x')}><AlignStartVertical /></IconButton><IconButton label="Align top" onClick={() => p.align('y')}><AlignStartHorizontal /></IconButton></>}
+    {o && o.type !== 'frame' && <><button onClick={p.addChild}>Add mind-map child</button><button onClick={p.layout}>Layout mind map</button></>}
     {o && o.type !== 'frame' && <IconButton label="Connect" onClick={p.connect}><Link2 /></IconButton>}
     {p.chosen.length > 0 && <><IconButton label="Send to back" onClick={() => p.order(false)}><SendToBack /></IconButton><IconButton label="Bring to front" onClick={() => p.order(true)}><BringToFront /></IconButton><IconButton label="Copy" onClick={p.copy}><Copy /></IconButton></>}
     <IconButton label="Delete" onClick={p.remove}><Trash2 /></IconButton>
