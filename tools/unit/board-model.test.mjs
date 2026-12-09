@@ -24,6 +24,10 @@ assert.ok(parse({ ...doc, version: 3 }).error);
 const v1 = { ...doc, version: 1 };
 assert.deepEqual(parse(v1).doc, v1);
 assert.equal(JSON.parse(m.serializeBoard(v1)).version, 2);
+assert.ok(parse({ ...doc, version: 2 }).doc);
+assert.ok(parse({ ...doc, version: 2, connectors: [{ ...doc.connectors[0], routing: ['curved'] }] }).error);
+assert.ok(parse({ ...doc, version: 2, connectors: [{ ...doc.connectors[0], dashed: 'yes' }] }).error);
+assert.ok(parse({ ...doc, version: 1, connectors: [{ ...doc.connectors[0], routing: { future: true } }] }).doc);
 assert.ok(parse({ ...doc, objects: [...doc.objects, doc.objects[0]] }).error);
 assert.ok(parse({ ...doc, objects: [{ ...doc.objects[0], childIds: ['missing'] }, ...doc.objects.slice(1)] }).error);
 assert.ok(parse({ ...doc, connectors: [{ ...doc.connectors[0], to: { objectId: 'f', side: 'left' } }] }).error);
@@ -74,3 +78,4 @@ for (const tool of ['pen', 'highlighter']) {
   assert.equal(translated.x, -10); assert.equal(translated.y, 25);
   assert.deepEqual(translated.points, drawn.points);
 }
+assert.equal(m.pasteBoardSelection(doc, { ...fragment, version: 2 }, () => `v2-${++nextId}`).doc.version, 2);
