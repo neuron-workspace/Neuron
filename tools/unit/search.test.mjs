@@ -52,6 +52,15 @@ check('matching is case-insensitive on both sides', () => {
   assert.ok(searchPaths(NOTES, 'monday').includes('daily/2026-08-01.md'));
 });
 
+check('cached search text follows changes to a file', () => {
+  const note = { path: 'old.md', content: 'first' };
+  assert.deepEqual(searchPaths([note], 'first'), ['old.md']);
+  note.path = 'new.md';
+  note.content = 'second';
+  assert.deepEqual(searchPaths([note], 'first'), []);
+  assert.deepEqual(searchPaths([note], 'second'), ['new.md']);
+});
+
 check('several terms narrow the result rather than widening it', () => {
   const one = searchPaths(NOTES, 'website');
   const two = searchPaths(NOTES, 'website priya');

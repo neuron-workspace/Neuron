@@ -1,6 +1,7 @@
 import { TerminalSquare } from 'lucide-react';
 import type { PluginModule } from '../types';
-import TerminalPanel from '../../features/terminal/TerminalPanel';
+import { lazy, Suspense } from 'react';
+const TerminalPanel = lazy(() => import('../../features/terminal/TerminalPanel'));
 
 const terminal: PluginModule = {
   manifest: {
@@ -20,7 +21,7 @@ const terminal: PluginModule = {
       // The panel rail's terminal. Named, so it keeps its own shell and
       // scrollback rather than sharing with a terminal a workspace layout
       // happens to declare.
-      render: () => <TerminalPanel />,
+      render: () => <Suspense fallback={null}><TerminalPanel /></Suspense>,
     });
   },
 };

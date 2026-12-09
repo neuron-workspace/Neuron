@@ -75,14 +75,14 @@ export default function CommandPalette(props: CommandPaletteProps) {
   // the first keystrokes typed into it.
   const keepFocus = useRef(false);
 
-  const commands = paletteCommands(
+  const commands = open ? paletteCommands(
     { layout, savedLayouts, recents, editorGroups, canSplitRight, canSplitDown, shellActive: props.shellActive, graphActive: props.graphActive },
     {
       ...props,
       onToggleFullScreen: () => { void window.electronAPI.windowControls.toggleFullScreen(); },
       onToggleTerminal: () => terminal.toggle(),
     },
-  );
+  ) : [];
   const select = (command: PaletteCommand) => {
     if (command.keepsFocus) keepFocus.current = true;
     if (command.closeFirst) { close(); command.run(); }

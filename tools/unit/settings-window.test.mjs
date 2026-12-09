@@ -19,7 +19,7 @@ let checks = 0;
 // --- 1. The Settings window gives the plugin host no workspace -----------------
 const entry = readFileSync(path.join(root, 'src/renderer/main.tsx'), 'utf8');
 const settingsBranch = readFileSync(path.join(root, 'src/renderer/features/settings/SettingsApp.tsx'), 'utf8');
-assert.match(entry, /get\('window'\) === 'settings' \? <SettingsApp \/> : <WorkspaceApp \/>/, 'the entry point selects a separate Settings app');
+assert.match(entry, /get\('window'\) === 'settings'\s*\? import\('\.\/features\/settings\/SettingsApp'\) : import\('\.\/shell\/App'\)/, 'the entry point selects a separate Settings app');
 const providers = [...settingsBranch.matchAll(/<PluginProvider\b([^>]*)>/g)].map((m) => m[1]);
 assert.equal(providers.length, 1, 'one plugin host in the Settings window');
 assert.match(providers[0], /\bworkspace=\{null\}/, 'the Settings window plugin host has no workspace');

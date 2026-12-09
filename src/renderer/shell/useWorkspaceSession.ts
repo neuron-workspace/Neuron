@@ -29,7 +29,15 @@ export function useWorkspaceFiles({ repository, setEditor, setNotice }: Workspac
   // they went away is our own rename, not a file deleted outside.
   const movedAway = useRef(new Map<string, number>());
   // Every file and every alias, for resolving links and `[[` autocomplete.
-  const wikiIndex = useMemo(() => buildWikiIndex(notes, aliasesOf(notesData)), [notes, notesData]);
+  const wikiCache = useRef<{ notes: string[]; aliases: string; index: ReturnType<typeof buildWikiIndex> }>();
+  const wikiIndex = useMemo(() => {
+    const aliases = aliasesOf(notesData);
+    const key = JSON.stringify(aliases);
+    if (!wikiCache.current || wikiCache.current.notes !== notes || wikiCache.current.aliases !== key) {
+      wikiCache.current = { notes, aliases: key, index: buildWikiIndex(notes, aliases) };
+    }
+    return wikiCache.current.index;
+  }, [notes, notesData]);
   const [entries, setEntries] = useState<WorkspaceEntries | null>(null);
   const [tags, setTags] = useState<string[]>([]);
 
