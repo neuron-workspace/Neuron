@@ -55,7 +55,16 @@ export function createTarget(target: PublishTarget, token: () => string | null, 
         headers: { ...headers, Authorization: `Bearer ${key}`, 'Content-Length': String(body?.length ?? 0) }, signal: AbortSignal.timeout(120_000),
       }, (res) => {
         const chunks: Buffer[] = []; let size = 0;
-        res.on('data', (chunk: Buffer) => { size += chunk.length; if (size > 1024 * 1024) res.destroy(); else chunks.push(chunk); });
+        res.on('data', (chunk: Buffer) => {
+          size += chunk.length;
+          if (size > 1024 * 1024) {
+            reject(new Error('Publish request failed.'));
+            res.destroy();
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.once('close', () => { if (!res.complete) reject(new Error('Publish request failed.')); });
         res.on('error', () => reject(new Error('Publish request failed.')));
         res.on('end', () => {
           if (res.complete && method === 'DELETE' && res.statusCode === 404) return resolve({ success: true });

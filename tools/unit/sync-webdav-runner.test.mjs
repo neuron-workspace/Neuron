@@ -46,10 +46,13 @@ try {
   assert.ok(fs.existsSync(otherState));
   const before = fs.readFileSync(stateFile, 'utf8');
   const nodeFs = createRequire(import.meta.url)('node:fs');
-  const rename = nodeFs.renameSync;
-  nodeFs.renameSync = () => { throw new Error('simulated rename failure'); };
+  const rename = nodeFs.promises.rename;
+  nodeFs.promises.rename = async (from, to) => {
+    if (to === stateFile) throw new Error('simulated rename failure');
+    return rename(from, to);
+  };
   try { await assert.rejects(() => runner.run(), /simulated rename failure/); }
-  finally { nodeFs.renameSync = rename; }
+  finally { nodeFs.promises.rename = rename; }
   assert.equal(fs.readFileSync(stateFile, 'utf8'), before);
   assert.deepEqual(fs.readdirSync(path.dirname(stateFile)), ['state.json']);
   fake.ignoreIfMatch = true;

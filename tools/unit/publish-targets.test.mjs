@@ -18,7 +18,7 @@ fs.writeFileSync(path.join(dir, 'index.html'), bytes);
 const sha1 = createHash('sha1').update(bytes).digest('hex');
 const preview = { directory: dir, errors: [], strippedLinks: [], files: [{ path: 'index.html', size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }] };
 const requests = [];
-let fail = false, failUploads = false, failFinalize = false, deleted = false;
+let fail = false, failUploads = false, failFinalize = false, deleted = false, responseFault = '';
 const server = http.createServer((req, res) => {
   const chunks = [];
   req.on('data', chunk => chunks.push(chunk));
@@ -26,6 +26,16 @@ const server = http.createServer((req, res) => {
     const body = Buffer.concat(chunks);
     requests.push({ method: req.method, url: req.url, auth: req.headers.authorization, body });
     res.setHeader('content-type', 'application/json');
+    if (responseFault === 'oversized') {
+      res.setHeader('content-length', 3_000_000);
+      res.write('x'.repeat(2_000_000));
+      return;
+    }
+    if (responseFault === 'truncated') {
+      res.setHeader('content-length', 100);
+      res.write('{', () => res.destroy());
+      return;
+    }
     if (fail) { res.statusCode = 401; res.end(JSON.stringify({ error: 'secret-token' })); return; }
     if (failUploads && req.method === 'PUT') { res.statusCode = 500; res.end('{}'); return; }
     if (failFinalize && (req.url === '/client/v4/pages/assets/upsert-hashes' || req.url?.startsWith('/v13/deployments?'))) { res.statusCode = 500; res.end('{}'); return; }
@@ -81,6 +91,17 @@ try {
   fail = true;
   await assert.rejects(netlify.publish(preview), error => error.message === 'Publish request failed.');
   fail = false;
+  for (responseFault of ['oversized', 'truncated']) {
+    let deadline;
+    const timeout = new Promise((_resolve, reject) => {
+      deadline = setTimeout(() => reject(new Error('Publish request did not settle.')), 4000);
+    });
+    try {
+      await assert.rejects(Promise.race([netlify.testConnection(), timeout]), /^Error: Publish request failed\.$/, responseFault);
+    } finally { clearTimeout(deadline); }
+  }
+  responseFault = '';
+  await netlify.testConnection();
   netlify.close();
   const vercelStart = requests.length;
   const vercel = createTarget({ kind: 'vercel', project: 'project', team: 'team' }, () => 'vercel-token', origin);
@@ -124,6 +145,6 @@ try {
   assert.deepEqual(cfProgress, [{ id: '', url: '', keys: [asset.key] }], 'records uploaded assets even if hash registration fails');
   cloudflare.close();
 } finally {
-  await new Promise(resolve => server.close(resolve));
+  await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
   fs.rmSync(dir, { recursive: true, force: true });
 }
