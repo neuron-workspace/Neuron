@@ -12,6 +12,7 @@ const doc = { frameOrder: ['b', 'a'], objects: [
   { id: 'a', type: 'frame', title: 'A' }, { id: 'b', type: 'frame', title: 'B' },
   { id: 's', type: 'sticky', text: ' =SUM(1,2)\n"x"' },
   { id: 't', type: 'text', text: '@cmd' }, { id: 'i', type: 'image', alt: '\tvalue' },
-], connectors: [{ label: '-2' }] };
+  { id: 'pen', type: 'stroke' },
+], connectors: [{ label: '-2' }], commentThreads: [{ comments: [{ text: 'Do not export this comment' }] }] };
 assert.deepEqual(orderedFrames(doc).map(o => o.id), ['b', 'a']);
 assert.equal(boardTextCsv(doc), 'type,text\nframe,A\nframe,B\nsticky,"\' =SUM(1,2)\n""x"""\ntext,\'@cmd\nimage,\'\tvalue\nconnector,\'-2\n');

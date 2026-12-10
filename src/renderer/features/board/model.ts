@@ -14,10 +14,23 @@ export type BoardConnector = {
   start: 'none' | 'arrow'; end: 'none' | 'arrow'; label: string; color: string;
   [key: string]: unknown;
 };
+export type BoardComment = { text: string; createdAt: number };
+export type BoardCommentThread = {
+  id: string;
+  objectId?: string;
+  resolved: boolean;
+  comments: BoardComment[];
+};
 export type BoardDoc = {
   format: 'neuron-board'; version: 1 | 2; objects: BoardObject[];
-  connectors: BoardConnector[]; frameOrder: string[]; [key: string]: unknown;
+  connectors: BoardConnector[]; frameOrder: string[];
+  commentThreads?: BoardCommentThread[];
+  [key: string]: unknown;
 };
+
+export const MAX_BOARD_THREADS = 250;
+export const MAX_THREAD_COMMENTS = 50;
+export const MAX_COMMENT_LENGTH = 4_000;
 
 const object = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 const string = (v: unknown): v is string => typeof v === 'string' && v.length <= 100_000;
@@ -73,6 +86,17 @@ export function parseBoard(text: string): { doc: BoardDoc | null; error: string 
     if (raw.version === 2 && connector.dashed !== undefined && typeof connector.dashed !== 'boolean') return fail(`Invalid style in ${connector.id}.`);
     if (raw.version === 2 && connector.mindMap !== undefined && typeof connector.mindMap !== 'boolean') return fail(`Invalid mind map in ${connector.id}.`);
     if (!end(connector.start) || !end(connector.end) || !string(connector.label) || !color(connector.color)) return fail(`Invalid connector ${connector.id}.`);
+  }
+  if (raw.commentThreads !== undefined) {
+    if (!Array.isArray(raw.commentThreads) || raw.commentThreads.length > MAX_BOARD_THREADS) return fail('Invalid board comment list.');
+    for (const thread of raw.commentThreads) {
+      if (!object(thread) || !id(thread.id) || ids.has(thread.id) || typeof thread.resolved !== 'boolean' || (thread.objectId !== undefined && !id(thread.objectId))) return fail('Invalid board comment thread.');
+      if (!Array.isArray(thread.comments) || thread.comments.length === 0 || thread.comments.length > MAX_THREAD_COMMENTS) return fail('Invalid board thread length.');
+      for (const comment of thread.comments) {
+        if (!object(comment) || typeof comment.text !== 'string' || comment.text.length > MAX_COMMENT_LENGTH || !comment.text.trim() || typeof comment.createdAt !== 'number' || !Number.isSafeInteger(comment.createdAt) || comment.createdAt < 0 || comment.createdAt > 8_640_000_000_000_000) return fail('Invalid board comment.');
+      }
+      ids.add(thread.id);
+    }
   }
   return { doc: raw as BoardDoc, error: null };
 }

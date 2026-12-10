@@ -10,6 +10,8 @@ import { BoardPalette, BoardContextToolbar, BoardObjectView, type BoardTool } fr
 import { BoardMinimap, makeStroke, type DrawingPoint } from './board-drawing';
 import { boardTextCsv, downloadText, orderedFrames } from './export';
 import { boardPng, boardPdfPages } from './render-export';
+import { BoardComments } from './BoardComments';
+import { BoardTimer } from './BoardTimer';
 
 const uid = () => crypto.randomUUID();
 function point(o: BoardObject, side: Side) {
@@ -17,7 +19,7 @@ function point(o: BoardObject, side: Side) {
 }
 type Gesture = { x: number; y: number; panX: number; panY: number; kind: 'pan' | 'move' | 'resize' | 'marquee'; initial: BoardDoc; ids: Set<string>; moved: boolean };
 
-export function BoardSurface({ path, content, onChangeNote, saveState }: SurfaceProps) {
+export function BoardSurface({ path, content, onChangeNote, saveState, readOnly }: SurfaceProps) {
   const [tool, setTool] = useState<BoardTool>('select');
   const drawing = useRef<{ pointerId: number; initial: BoardDoc; points: DrawingPoint[]; erased: Set<string> } | null>(null);
   const [doc, setDoc] = useState<BoardDoc | null>(null);
@@ -55,6 +57,7 @@ export function BoardSurface({ path, content, onChangeNote, saveState }: Surface
   useEffect(() => {
     const el = view.current; if (!el) return;
     const wheel = (e: WheelEvent) => {
+      if (e.target instanceof Element && e.target.closest('.board-palette, .board-context, .board-bottom')) return;
       e.preventDefault();
       if (slide !== null) return;
       if (!e.ctrlKey && !e.metaKey) { setPan(p => ({ x: p.x - e.deltaX, y: p.y - e.deltaY })); return; }
@@ -66,10 +69,12 @@ export function BoardSurface({ path, content, onChangeNote, saveState }: Surface
   }, [zoom, doc, slide]);
   const stage = (next: BoardDoc) => { current.current = next; setDoc(next); };
   const save = (next: BoardDoc, before = current.current) => {
-    if (!before || JSON.stringify(before) === JSON.stringify(next)) return;
-    if (!parseBoard(serializeBoard(next)).doc) { stage(before); return; }
+    if (!before || JSON.stringify(before) === JSON.stringify(next)) return false;
+    const text = serializeBoard(next);
+    if (!parseBoard(text).doc) { stage(before); return false; }
     history.current.past.push(before); if (history.current.past.length > 100) history.current.past.shift(); history.current.future = [];
-    stage(next); void writer.write(serializeBoard(next));
+    stage(next); void writer.write(text);
+    return true;
   };
   const travel = (redo: boolean) => {
     const now = current.current; if (!now) return;
@@ -205,7 +210,7 @@ export function BoardSurface({ path, content, onChangeNote, saveState }: Surface
     try { if (kind === 'png') { const url = await boardPng(doc, selected); const a = document.createElement('a'); a.href = url; a.download = name + '.png'; a.click(); } else { const pages = await boardPdfPages(doc); const result = await window.electronAPI.exportBoardPdf(name, pages); if (!result.success) throw new Error(result.error || 'PDF export failed.'); } }
     catch (e) { setExportError(e instanceof Error ? e.message : 'Export failed.'); } finally { setExporting(false); }
   };
-  return <div className="flex h-full min-h-0 flex-col" data-board-surface onKeyDown={key}>
+  return <div className="flex h-full min-h-0 min-w-0 flex-col" data-board-surface onKeyDown={key}>
     {writer.conflict && <ExternalChangeBar path={path} onKeepMine={writer.keepMine} onUseDisk={() => { void writer.takeDisk(); }} />}
     <SaveNotice error={writer.saveError} path={path} onRetry={() => { if (current.current) void writer.write(serializeBoard(current.current)); }} />
     {error && <div role="alert" className="border-b border-[var(--divider)] p-3 text-sm">Read-only board: {error} The original file has not been changed.</div>}
@@ -213,10 +218,31 @@ export function BoardSurface({ path, content, onChangeNote, saveState }: Surface
     {imagePicker && <div className="border-b border-[var(--divider)] p-2 text-sm"><label>Workspace image <select aria-label="Workspace image" defaultValue="" onChange={e => { if (e.target.value) { add('image', e.target.value); setImagePicker(false); } }}><option value="">Choose an image?</option>{images.map(p => <option key={p} value={p}>{p}</option>)}</select></label>{!images.length && <span> No workspace images found.</span>} <button className={HEADER_BUTTON} onClick={() => setImagePicker(false)}>Cancel</button></div>}
     {connectFrom && <div role="status" className="px-2 text-xs">Select another object to connect. Escape cancels.</div>}
     {search && doc && <div role="status" className="px-2 text-xs">{doc.objects.filter(o => String(o.text ?? o.title ?? o.alt ?? '').toLowerCase().includes(search.toLowerCase())).length} matching objects, {doc.connectors.filter(c => c.label.toLowerCase().includes(search.toLowerCase())).length} matching connectors</div>}
+    <div role="toolbar" aria-label="Board actions" className="flex flex-wrap items-center gap-1 border-b border-[var(--divider)] px-2 py-1 min-[800px]:justify-end">
+      <BoardTimer key={path} />
+      {slide === null ? <>
+        {doc && <BoardComments key={path} threads={doc.commentThreads ?? []} selected={single} objects={objects} readOnly={readOnly === true} onChange={update => {
+          const active = current.current;
+          return !!active && loaded.current === path && !readOnly && save({ ...active, commentThreads: update(active.commentThreads ?? []) });
+        }} onShowObject={object => {
+          const canvas = view.current;
+          if (!canvas) return;
+          setPan({ x: canvas.clientWidth / 2 - (object.x + object.width / 2) * zoom, y: canvas.clientHeight / 2 - (object.y + object.height / 2) * zoom });
+          setSelected(new Set([object.id]));
+        }} />}
+        <button className={HEADER_BUTTON} disabled={!slides.length} onClick={() => { presentationView.current = { pan, zoom }; setEditing(null); setSelected(new Set()); setSlide(0); view.current?.focus(); }}>Present</button>
+        <button className={HEADER_BUTTON} aria-label={`Export ${chosen.length ? 'selection' : 'board'} PNG`} disabled={!doc || exporting} onClick={() => void exportBoard('png')}><span className="hidden min-[800px]:inline">Export {chosen.length ? 'selection' : 'board'}</span>PNG</button>
+        <button className={HEADER_BUTTON} aria-label="Export PDF" disabled={!slides.length || exporting} onClick={() => void exportBoard('pdf')}><span className="hidden min-[800px]:inline">Export</span>PDF</button>
+        <button className={HEADER_BUTTON} aria-label="Export CSV" disabled={!doc} onClick={() => doc && downloadText(path.replace(/\.board$/i, '').split(/[\\/]/).pop() + '.csv', boardTextCsv(doc))}><span className="hidden min-[800px]:inline">Export</span>CSV</button>
+      </> : <>
+        <button className={HEADER_BUTTON} disabled={slide === 0} onClick={() => setSlide(slide - 1)}>Previous</button>
+        <span role="status" className="min-w-0 truncate px-1 text-xs" title={String(activeFrame?.title ?? '')}>{slide + 1} / {slides.length}: {String(activeFrame?.title ?? '')}</span>
+        <button className={HEADER_BUTTON} disabled={slide >= slides.length - 1} onClick={() => setSlide(slide + 1)}>Next</button>
+        <button className={HEADER_BUTTON} onClick={exitPresentation}>Exit presentation</button>
+      </>}
+    </div>
     <div ref={view} tabIndex={0} aria-label="Board canvas" className="relative min-h-0 flex-1 overflow-hidden bg-[var(--canvas)] touch-none" style={{ backgroundImage: 'radial-gradient(var(--divider) 1px, transparent 1px)', backgroundSize: `${16 * zoom}px ${16 * zoom}px`, backgroundPosition: `${pan.x}px ${pan.y}px` }} onPointerDownCapture={drawStart} onPointerDown={e => start(e)} onPointerMove={e => { if (drawing.current) drawMove(e); else move(e); }} onPointerUp={e => { if (drawing.current) drawEnd(e); else end(); }} onPointerCancel={e => { if (drawing.current) drawEnd(e, true); else end(); }}>
-      {slide === null ? <><BoardPalette tool={tool} setTool={value => { setTool(value); setConnectFrom(null); setEditing(null); }} disabled={!doc} add={add} image={() => setImagePicker(!imagePicker)} undo={() => travel(false)} redo={() => travel(true)} fit={fit} zoom={zoom} setZoom={setZoom} search={search} setSearch={setSearch} snap={snap} setSnap={setSnap} paste={paste} canPaste={!!clipboard} template={name => { if (!doc || !view.current) return; const result = instantiateTemplate(doc, name, uid, (view.current.clientWidth / 2 - pan.x) / zoom - 90, (view.current.clientHeight / 2 - pan.y) / zoom - 60); save(result.doc); setSelected(result.ids); }} />
-        <div className="absolute right-2 top-2 z-10 flex gap-1" onPointerDown={e => e.stopPropagation()}><button className={HEADER_BUTTON} disabled={!slides.length} onClick={() => { presentationView.current = { pan, zoom }; setEditing(null); setSelected(new Set()); setSlide(0); view.current?.focus(); }}>Present</button><button className={HEADER_BUTTON} disabled={!doc || exporting} onClick={() => void exportBoard('png')}>Export {chosen.length ? 'selection' : 'board'} PNG</button><button className={HEADER_BUTTON} disabled={!slides.length || exporting} onClick={() => void exportBoard('pdf')}>Export PDF</button><button className={HEADER_BUTTON} disabled={!doc} onClick={() => doc && downloadText(path.replace(/\.board$/i, '').split(/[\\/]/).pop() + '.csv', boardTextCsv(doc))}>Export CSV</button></div></> :
-        <div className="absolute right-2 top-2 z-10 flex gap-1" onPointerDown={e => e.stopPropagation()}><button className={HEADER_BUTTON} disabled={slide === 0} onClick={() => setSlide(slide - 1)}>Previous</button><span role="status">{slide + 1} / {slides.length}: {String(activeFrame?.title ?? '')}</span><button className={HEADER_BUTTON} disabled={slide >= slides.length - 1} onClick={() => setSlide(slide + 1)}>Next</button><button className={HEADER_BUTTON} onClick={exitPresentation}>Exit presentation</button></div>}
+      {slide === null && <BoardPalette tool={tool} setTool={value => { setTool(value); setConnectFrom(null); setEditing(null); }} disabled={!doc} add={add} image={() => setImagePicker(!imagePicker)} undo={() => travel(false)} redo={() => travel(true)} fit={fit} zoom={zoom} setZoom={setZoom} search={search} setSearch={setSearch} snap={snap} setSnap={setSnap} paste={paste} canPaste={!!clipboard} template={name => { if (!doc || !view.current) return; const result = instantiateTemplate(doc, name, uid, (view.current.clientWidth / 2 - pan.x) / zoom - 90, (view.current.clientHeight / 2 - pan.y) / zoom - 60); save(result.doc); setSelected(result.ids); }} />}
       {slide === null && doc && (single || connector || chosen.length > 1) && <BoardContextToolbar single={single} addChild={() => { if (!doc || !single) return; const result = addMindMapChild(doc, single.id, uid); if (result) { save(result.doc); setSelected(new Set([result.id])); } }} layout={() => { if (doc && single) save(layoutMindMap(doc, single.id)); }} connector={connector} chosen={chosen} frames={frames} pan={pan} zoom={zoom} objects={objects} patch={patch} patchConnector={patchConnector} remove={remove} copy={copy} order={order} align={align} addFrame={id => save(setFrameMembers(doc, id, selected, true))} connect={() => setConnectFrom(single?.id ?? null)} removeFrames={() => { let next = doc; for (const f of frames) next = setFrameMembers(next, f.id, selected, false); save(next); }} />}
       {slide === null && doc && single?.type === 'frame' && <div className="absolute right-2 top-12 z-10 flex gap-1" onPointerDown={e => e.stopPropagation()}>{([-1, 1] as const).map(delta => { const index = doc.frameOrder.indexOf(single.id), target = index + delta; return <button key={delta} className={HEADER_BUTTON} disabled={target < 0 || target >= doc.frameOrder.length} onClick={() => { const order = [...doc.frameOrder]; [order[index], order[target]] = [order[target], order[index]]; save({ ...doc, frameOrder: order }); }}>{delta < 0 ? 'Earlier frame' : 'Later frame'}</button>; })}</div>}
       {doc && <div style={{ position: 'absolute', transformOrigin: '0 0', transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, pointerEvents: slide === null ? undefined : 'none', clipPath: activeFrame ? `polygon(${activeFrame.x}px ${activeFrame.y}px, ${activeFrame.x + activeFrame.width}px ${activeFrame.y}px, ${activeFrame.x + activeFrame.width}px ${activeFrame.y + activeFrame.height}px, ${activeFrame.x}px ${activeFrame.y + activeFrame.height}px)` : undefined }}>

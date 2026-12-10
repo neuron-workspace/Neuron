@@ -778,7 +778,8 @@ html[data-theme='light'] .neuron-logo {
 [data-background] { background-attachment: fixed; }
 [data-background] > .reading-column { background: var(--canvas); border: 1px solid var(--divider); padding: 1.5rem; }
 .board-palette, .board-context, .board-bottom { position:absolute; z-index:10; display:flex; align-items:center; gap:4px; padding:5px; background:var(--surface); color:var(--ink); border:1px solid var(--divider); border-radius:14px; box-shadow:0 5px 18px color-mix(in srgb, var(--ink) 14%, transparent); font-size:12px; }
-.board-palette { top:50%; left:12px; transform:translateY(-50%); flex-direction:column; }
+.board-palette { top:50%; left:12px; transform:translateY(-50%); flex-direction:column; max-height:calc(100% - 12px); overflow-y:auto; }
+.board-palette > * { flex-shrink:0; }
 .board-context { transform:translateX(-50%); max-width:calc(100% - 90px); overflow-x:auto; white-space:nowrap; }
 .board-bottom { right:12px; bottom:12px; }
 .board-button { display:grid; place-items:center; width:34px; height:34px; flex:none; border:0; border-radius:9px; color:var(--ink-secondary); background:transparent; }

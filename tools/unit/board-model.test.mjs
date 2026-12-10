@@ -33,6 +33,14 @@ assert.ok(parse({ ...doc, objects: [{ ...doc.objects[0], childIds: ['missing'] }
 assert.ok(parse({ ...doc, connectors: [{ ...doc.connectors[0], to: { objectId: 'f', side: 'left' } }] }).error);
 assert.ok(parse({ ...doc, frameOrder: [] }).error);
 assert.ok(parse({ ...doc, objects: [{ ...doc.objects[0], width: 0 }, ...doc.objects.slice(1)] }).error);
+const thread = { id: 'review', objectId: 's', resolved: false, comments: [{ text: '<b>Plain text</b>', createdAt: 1720000000000, future: true }] };
+const withComments = { ...doc, commentThreads: [thread] };
+assert.deepEqual(m.parseBoard(m.serializeBoard(withComments)).doc, withComments);
+assert.deepEqual(parse(m.deleteBoardObjects(withComments, new Set(['s']))).doc.commentThreads, [thread]);
+assert.equal(m.copyBoardSelection(withComments, new Set(['s'])).commentThreads, undefined);
+for (const commentThreads of [null, [thread, thread], [{ ...thread, id: 's' }], [{ ...thread, objectId: 1 }], [{ ...thread, resolved: 'yes' }], [{ ...thread, comments: [] }], [{ ...thread, comments: Array(51).fill(thread.comments[0]) }], [{ ...thread, comments: [{ text: ' ', createdAt: 0 }] }], [{ ...thread, comments: [{ text: 'x'.repeat(4001), createdAt: 0 }] }], [{ ...thread, comments: [{ text: 'x', createdAt: Number.MAX_SAFE_INTEGER }] }], Array(251).fill(thread)]) {
+  assert.ok(parse({ ...doc, commentThreads }).error);
+}
 for (const path of ['../x.png', '/x.png', 'https://x/y.png', 'file:x.png', 'assets\\x.png', 'x.svg?x']) assert.equal(m.isBoardImagePath(path), false);
 assert.equal(m.isBoardImagePath('assets/picture.svg'), true);
 assert.ok(m.parseBoard(' '.repeat(25 * 1024 * 1024 + 1)).error);

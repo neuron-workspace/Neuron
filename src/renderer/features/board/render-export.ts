@@ -1,12 +1,19 @@
 ﻿import type { BoardDoc, BoardObject } from './model';
 import { copyBoardSelection, isBoardImagePath } from './model';
 import { orderedFrames } from './export';
+import { connectorGeometry } from './structured';
+import type { DrawingPoint } from './board-drawing';
 
 type Rect = { x: number; y: number; width: number; height: number };
+const strokePadding = (object: BoardObject) => object.type === 'stroke' ? Number(object.strokeWidth) / 2 : 0;
 export function exportBounds(objects: BoardObject[]): Rect | null {
   if (!objects.length) return null;
   let x = Infinity, y = Infinity, right = -Infinity, bottom = -Infinity;
-  for (const o of objects) { x = Math.min(x, o.x); y = Math.min(y, o.y); right = Math.max(right, o.x + o.width); bottom = Math.max(bottom, o.y + o.height); }
+  for (const o of objects) {
+    const pad = strokePadding(o);
+    x = Math.min(x, o.x - pad); y = Math.min(y, o.y - pad);
+    right = Math.max(right, o.x + o.width + pad); bottom = Math.max(bottom, o.y + o.height + pad);
+  }
   return { x, y, width: right - x, height: bottom - y };
 }
 export function exportSize(bounds: Rect) {
@@ -29,6 +36,26 @@ function drawText(ctx: CanvasRenderingContext2D, value: string, o: Rect, fontSiz
   const step = fontSize * 1.2, start = o.y + (o.height - lines.length * step) / 2 + step / 2;
   lines.forEach((line, i) => ctx.fillText(line, o.x + o.width / 2, start + i * step, Math.max(1, o.width - 12))); ctx.restore();
 }
+function drawStroke(ctx: CanvasRenderingContext2D, object: BoardObject) {
+  const points = object.points as DrawingPoint[];
+  const px = (point: DrawingPoint) => object.x + point.x * object.width;
+  const py = (point: DrawingPoint) => object.y + point.y * object.height;
+  ctx.save();
+  ctx.globalAlpha = object.tool === 'highlighter' ? .35 : 1;
+  ctx.strokeStyle = ctx.fillStyle = String(object.color);
+  ctx.lineWidth = Number(object.strokeWidth);
+  ctx.lineCap = ctx.lineJoin = 'round';
+  ctx.beginPath();
+  if (points.length === 1) {
+    ctx.arc(px(points[0]), py(points[0]), ctx.lineWidth / 2, 0, 2 * Math.PI);
+    ctx.fill();
+  } else {
+    ctx.moveTo(px(points[0]), py(points[0]));
+    for (const point of points.slice(1)) ctx.lineTo(px(point), py(point));
+    ctx.stroke();
+  }
+  ctx.restore();
+}
 export async function renderBoard(doc: BoardDoc, bounds: Rect): Promise<string> {
   const size = exportSize(bounds), canvas = document.createElement('canvas'); canvas.width = size.width; canvas.height = size.height;
   const ctx = canvas.getContext('2d'); if (!ctx) throw new Error('Canvas is unavailable.');
@@ -36,13 +63,24 @@ export async function renderBoard(doc: BoardDoc, bounds: Rect): Promise<string> 
   const objects = new Map(doc.objects.map(o => [o.id, o]));
   for (const c of doc.connectors) {
     const from = objects.get(c.from.objectId), to = objects.get(c.to.objectId); if (!from || !to) continue;
-    const a = anchor(from, c.from.side), b = anchor(to, c.to.side), angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
-    ctx.strokeStyle = c.color; ctx.fillStyle = c.color; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke();
-    for (const [p, dir, enabled] of [[a, 1, c.start === 'arrow'], [b, -1, c.end === 'arrow']] as const) if (enabled) { ctx.beginPath(); ctx.moveTo(p[0] + dir * 12 * Math.cos(angle + .45), p[1] + dir * 12 * Math.sin(angle + .45)); ctx.lineTo(...p); ctx.lineTo(p[0] + dir * 12 * Math.cos(angle - .45), p[1] + dir * 12 * Math.sin(angle - .45)); ctx.stroke(); }
-    drawText(ctx, c.label, { x: (a[0]+b[0])/2-100, y: (a[1]+b[1])/2-10, width: 200, height: 20 }, 14);
+    const a = anchor(from, c.from.side), b = anchor(to, c.to.side);
+    const geometry = connectorGeometry(a, b, c.from.side, c.to.side, doc.version === 2 ? c.routing : undefined);
+    ctx.strokeStyle = c.color; ctx.fillStyle = c.color; ctx.lineWidth = 1;
+    ctx.setLineDash(doc.version === 2 && c.dashed === true ? [8, 5] : []);
+    ctx.stroke(new Path2D(geometry.path));
+    ctx.setLineDash([]);
+    for (const [p, vector, arrow] of [[a, geometry.start, c.start], [b, geometry.end, c.end]] as const) {
+      if (arrow !== 'arrow') continue;
+      const angle = Math.atan2(vector[1], vector[0]);
+      ctx.beginPath(); ctx.moveTo(p[0] + 12 * Math.cos(angle + .45), p[1] + 12 * Math.sin(angle + .45));
+      ctx.lineTo(...p); ctx.lineTo(p[0] + 12 * Math.cos(angle - .45), p[1] + 12 * Math.sin(angle - .45)); ctx.stroke();
+    }
+    drawText(ctx, c.label, { x: geometry.label[0] - 100, y: geometry.label[1] - 10, width: 200, height: 20 }, 14);
   }
   for (const o of doc.objects) {
-    if (o.x >= bounds.x + bounds.width || o.y >= bounds.y + bounds.height || o.x + o.width <= bounds.x || o.y + o.height <= bounds.y) continue;
+    const pad = strokePadding(o);
+    if (o.x - pad >= bounds.x + bounds.width || o.y - pad >= bounds.y + bounds.height || o.x + o.width + pad <= bounds.x || o.y + o.height + pad <= bounds.y) continue;
+    if (o.type === 'stroke') { drawStroke(ctx, o); continue; }
     ctx.save(); ctx.beginPath(); ctx.rect(o.x, o.y, o.width, o.height); ctx.clip();
     if (o.type === 'sticky' || o.type === 'shape') { ctx.fillStyle = String(o.fill); ctx.strokeStyle = String(o.stroke ?? o.fill); ctx.beginPath(); if (o.shape === 'ellipse') ctx.ellipse(o.x + o.width/2, o.y + o.height/2, o.width/2, o.height/2, 0, 0, Math.PI*2); else if (o.shape === 'diamond') { ctx.moveTo(o.x+o.width/2,o.y); ctx.lineTo(o.x+o.width,o.y+o.height/2); ctx.lineTo(o.x+o.width/2,o.y+o.height); ctx.lineTo(o.x,o.y+o.height/2); ctx.closePath(); } else ctx.rect(o.x,o.y,o.width,o.height); ctx.fill(); if (o.type === 'shape') ctx.stroke(); }
     if (o.type === 'frame') { ctx.strokeStyle = '#777777'; ctx.strokeRect(o.x, o.y, o.width, o.height); }
