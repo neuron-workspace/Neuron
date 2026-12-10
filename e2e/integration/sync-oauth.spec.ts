@@ -43,7 +43,7 @@ test('OneDrive from Settings: sign in through the browser, test, set up, a synce
     const settings = await openSettings(app, page, 'sync');
     const row = settings.locator('[data-sync-row]').first();
     await expect(row).toHaveAttribute('data-sync-state', 'off');
-    await row.getByRole('radio', { name: 'OneDrive' }).check();
+    await row.getByRole('radio', { name: 'OneDrive', exact: true }).check();
     const form = row.locator('[data-sync-oauth="graph"]');
     await expect(form.getByLabel('OneDrive client ID')).toHaveValue('');
     await expect(form.getByRole('button', { name: 'Sign in' })).toBeDisabled();

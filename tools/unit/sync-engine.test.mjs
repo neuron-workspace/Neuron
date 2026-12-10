@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { build } from 'esbuild';
 import { loadSync, makeHelpers, root, storeUnderTest } from './sync-test-helpers.mjs';
 import { startTestServer } from './helpers/neuron-server.mjs';
 
@@ -557,10 +558,14 @@ try {
       await assert.rejects(f.store.putOnce(s.blobName('a'.repeat(64)), enc.encode('x')), /escapes|symlink|junction/);
       assert.deepEqual(fs.readdirSync(outside), []);
     }
-    for (const name of fs.readdirSync(path.join(root, 'src/main/sync'))) {
-      const code = fs.readFileSync(path.join(root, 'src/main/sync', name), 'utf8');
+    const worker = await build({ absWorkingDir: root, entryPoints: ['src/main/sync/worker.ts'], bundle: true, write: false, metafile: true, platform: 'node', packages: 'external' });
+    const files = Object.keys(worker.metafile.inputs);
+    for (const file of files) {
+      assert.doesNotMatch(file, /^src\/main\/(?:ipc\/|sync\/(?:workspace-io|provider-conflicts|webdav-runner|plain-cloud-runner)\.ts$)/);
+      if (!file.startsWith('src/main/sync/')) continue;
+      const code = fs.readFileSync(path.join(root, file), 'utf8');
       assert.ok(!/from ['"]electron['"]/.test(code));
-      if (!['folder-store.ts', 'state-store.ts'].includes(name)) assert.ok(!/\bfs\.(?:write\w*|unlink\w*|rename\w*|mkdir\w*|rm\w*)\s*\(/.test(code), name);
+      if (!['folder-store.ts', 'state-store.ts'].includes(path.basename(file))) assert.ok(!/\bfs\.(?:write\w*|unlink\w*|rename\w*|mkdir\w*|rm\w*)\s*\(/.test(code), file);
     }
   });
 

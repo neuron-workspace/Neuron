@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { SyncError } from './types';
 import { openSafeSync } from '../safe-fs';
+import { createSaveQueue, saveKey, writeAtomically } from '../save-file';
 
 /** A small JSON file only this user can read (the wrapped sync keys), written atomically. */
 export function writePrivate(file: string, value: unknown): void {
@@ -36,6 +37,8 @@ export interface StateIO {
   read<T>(schema: z.ZodType<T>): Promise<T | null>;
   write<T>(value: T, schema: z.ZodType<T>): Promise<void>;
 }
+
+const queueStateWrite = createSaveQueue();
 
 /** Local metadata only. The caller keeps keys wrapped separately (B2). */
 export class StateStore implements StateIO {
@@ -85,21 +88,14 @@ export class StateStore implements StateIO {
   async write<T>(value: T, schema: z.ZodType<T>): Promise<void> {
     const bytes = Buffer.from(JSON.stringify(schema.parse(value)), 'utf8');
     if (bytes.length > StateStore.maxBytes) throw new SyncError('state', 'Sync state exceeds 128 MiB; sync stopped without resetting it');
-    this.guard();
-    fs.mkdirSync(this.directory, { recursive: true, mode: 0o700 });
-    this.guard();
-    const temp = path.join(this.directory, `.state-${randomUUID()}.tmp`);
-    try {
-      const fd = openSafeSync(this.directory, temp, 'create');
-      try { fs.writeFileSync(fd, bytes); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    await queueStateWrite(saveKey(path.resolve(this.file)), async () => {
       this.guard();
-      fs.renameSync(temp, this.file);
-      if (process.platform !== 'win32') {
-        const dir = fs.openSync(this.directory, 'r');
-        try { fs.fsyncSync(dir); } finally { fs.closeSync(dir); }
-      }
-    } finally {
-      try { fs.unlinkSync(temp); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; }
-    }
+      fs.mkdirSync(this.directory, { recursive: true, mode: 0o700 });
+      this.guard();
+      const temp = path.join(this.directory, `.state-${randomUUID()}.tmp`);
+      await writeAtomically(this.file, bytes, temp, {
+        root: this.directory, noInPlaceFallback: true, beforeReplace: async () => this.guard(),
+      });
+    });
   }
 }

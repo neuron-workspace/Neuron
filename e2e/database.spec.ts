@@ -43,7 +43,7 @@ function firstTitleCell(page: import('@playwright/test').Page) {
   return page.locator('table tbody tr').first().locator('td').nth(1).locator('input.vw-cell');
 }
 
-test('database keeps a failed edit and saves it when retried', async ({ page, workspace }) => {
+test('database keeps a failed edit and saves it when the workspace becomes writable again', async ({ page, workspace }) => {
   await openNote(page, 'Planner.db');
   await page.getByRole('button', { name: 'Open Tasks table' }).click();
   const cell = firstTitleCell(page);
@@ -58,21 +58,21 @@ test('database keeps a failed edit and saves it when retried', async ({ page, wo
   const unblock = () => (win ? chmodSync(dbFile, 0o644) : chmodSync(workspace, 0o755));
   const before = readFileSync(dbFile, 'utf-8');
   const edited = 'Save failure retry regression';
+  const errorBar = page.getByRole('alert').filter({ hasText: "Couldn't save Planner.db:" });
+  const readOnly = page.getByRole('status').filter({ hasText: 'This workspace is read-only' });
   try {
     block();
     await cell.fill(edited);
     await cell.blur();
 
-    const errorBar = page.getByRole('alert').filter({ hasText: "Couldn't save Planner.db:" });
     await expect(errorBar).toBeVisible();
+    await expect(readOnly).toBeVisible();
     await expect(cell).toHaveValue(edited);
     expect(readFileSync(dbFile, 'utf-8')).toBe(before);
-
-    unblock();
-    await errorBar.getByRole('button', { name: 'Retry' }).click();
-    await expect(errorBar).toBeHidden();
-    await expect.poll(() => readFileSync(dbFile, 'utf-8')).toContain(edited);
   } finally {
     unblock();
   }
+  await expect.poll(() => readFileSync(dbFile, 'utf-8'), { timeout: 20_000 }).toContain(edited);
+  await expect(readOnly).toBeHidden();
+  await expect(errorBar).toBeHidden();
 });
