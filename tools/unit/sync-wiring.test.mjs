@@ -11,7 +11,7 @@ import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { root, storeUnderTest } from './sync-test-helpers.mjs';
+import { removeSyncScratch, root, storeUnderTest, trackChildProcesses } from './sync-test-helpers.mjs';
 import { startTestServer } from './helpers/neuron-server.mjs';
 
 // `--store=s3|graph|dropbox|drive`: the same scenarios with the devices' worker talking to
@@ -21,7 +21,8 @@ import { startTestServer } from './helpers/neuron-server.mjs';
 // directory; each device enrols its own key before its first store call.
 const { STORE, fake } = await storeUnderTest();
 const TOKEN = 'wiring-store';
-const scratch = fs.mkdtempSync(join(root, 'tools', `.sync-wiring-${STORE}-`));
+const scratchPrefix = `.sync-wiring-${STORE}-`;
+const scratch = fs.mkdtempSync(join(root, 'tools', scratchPrefix));
 const server = STORE === 'server' ? await startTestServer({ dataDir: join(scratch, 'server-data'), objectsDir: join(scratch, 'store') }) : null;
 const bundle = async (contents, file) => {
   const out = join(scratch, file);
@@ -41,7 +42,8 @@ async function killWorker(d) {
   worker.kill();
   await exited;
 }
-const children = new Set();
+const children = trackChildProcesses();
+const hosts = new Set();
 async function test(name, fn) {
   try { await fn(); passed++; console.log(`  ok  ${name}`); }
   catch (error) { console.error(`  FAIL ${name}`); throw error; }
@@ -57,7 +59,6 @@ const codec = (available = true) => ({
 function spawnWorker() {
   const child = fork(workerFile, [], { env: { ...process.env, NEURON_SYNC_WORKER: '1' }, serialization: 'advanced', stdio: 'inherit' });
   children.add(child);
-  child.on('exit', () => children.delete(child));
   return {
     port: { postMessage: (msg) => child.send(msg), onMessage: (f) => child.on('message', f) },
     kill: () => child.kill(),
@@ -88,6 +89,7 @@ function device(name, store, options = {}) {
     s3Credentials: async () => fake?.credentials ?? null,
     oauthToken: async () => TOKEN,
   });
+  hosts.add(host);
   const file = (p) => join(ws, ...p.split('/'));
   if (server) {
     let enrolled = null; // once; a device without a keychain has no key to enrol
@@ -452,12 +454,11 @@ try {
   });
 
   if (fake && STORE !== 's3') assert.ok(fake.requests.some((r) => r.authorization === `Bearer ${TOKEN}`), 'the worker used the OAuth store, with the host\'s token');
-  a.host.stop(); b.host.stop(); tablet?.host.stop();
   console.log(`sync-wiring (${STORE} store): ${passed} checks passed`);
 } finally {
-  // A killed worker can hold files under scratch for a moment on Windows: wait for it.
-  await Promise.all([...children].map((child) => new Promise((resolve) => { child.once('exit', resolve); child.kill(); })));
+  for (const host of hosts) host.stop();
+  await children.close();
   await fake?.close();
   await server?.close();
-  fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
+  await removeSyncScratch(scratch, scratchPrefix);
 }

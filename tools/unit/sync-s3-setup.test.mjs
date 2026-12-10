@@ -12,10 +12,11 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
-import { root } from './sync-test-helpers.mjs';
+import { removeSyncScratch, root, trackChildProcesses } from './sync-test-helpers.mjs';
 import { startFakeS3 } from './helpers/fake-s3.mjs';
 
-const scratch = fs.mkdtempSync(join(root, 'tools', '.sync-s3-setup-'));
+const scratchPrefix = '.sync-s3-setup-';
+const scratch = fs.mkdtempSync(join(root, 'tools', scratchPrefix));
 const bundle = async (contents, file) => {
   const out = join(scratch, file);
   await build({ stdin: { contents, resolveDir: root, loader: 'ts' }, bundle: true, platform: 'node', format: 'cjs', outfile: out, logLevel: 'silent' });
@@ -40,13 +41,13 @@ async function test(name, fn) {
 
 // Everything that comes back from the sync process, and everything it prints.
 const seen = [];
-const children = new Set();
+const children = trackChildProcesses();
+const hosts = new Set();
 function spawnWorker() {
   const child = fork(workerFile, [], { env: { ...process.env, NEURON_SYNC_WORKER: '1' }, serialization: 'advanced', stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
   children.add(child);
   child.stdout.on('data', (d) => seen.push(String(d)));
   child.stderr.on('data', (d) => seen.push(String(d)));
-  child.on('exit', () => children.delete(child));
   return {
     port: { postMessage: (msg) => child.send(msg), onMessage: (f) => child.on('message', (msg) => { seen.push(JSON.stringify(msg, (_k, v) => v instanceof Uint8Array || v?.type === 'Buffer' ? '[bytes]' : v)); f(msg); }) },
     kill: () => child.kill(),
@@ -173,10 +174,14 @@ try {
     const keys = new m.S3CredentialStore(userData, codec());
     let configured = false;
     const statuses = [];
-    const host = (extra = {}) => new m.SyncHost({
-      spawn: spawnWorker, io, userData, codec: codec(), readIgnore: async () => '', onStatus: (s) => statuses.push(JSON.stringify(s)),
-      s3Credentials: async (config) => keys.forStore('gate', config, configured), ...extra,
-    });
+    const host = (extra = {}) => {
+      const sync = new m.SyncHost({
+        spawn: spawnWorker, io, userData, codec: codec(), readIgnore: async () => '', onStatus: (s) => statuses.push(JSON.stringify(s)),
+        s3Credentials: async (config) => keys.forStore('gate', config, configured), ...extra,
+      });
+      hosts.add(sync);
+      return sync;
+    };
     const target = m.parseS3Target({ ...fake.bucket('gate-bucket', join(dir, 'bucket')), endpoint: fake.endpoint });
     const errors = [];
     const refused = async (promise, pattern) => { const e = await promise.then(() => null, (x) => x); assert.ok(e, 'refused'); errors.push(e.message); assert.match(e.message, pattern); };
@@ -217,8 +222,8 @@ try {
 
   console.log(`sync-s3-setup: ${passed} checks passed`);
 } finally {
-  // A killed worker can hold files under scratch for a moment on Windows: wait for it.
-  await Promise.all([...children].map((child) => new Promise((resolve) => { child.once('exit', resolve); child.kill(); })));
+  for (const host of hosts) host.stop();
+  await children.close();
   await fake.close();
-  fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
+  await removeSyncScratch(scratch, scratchPrefix);
 }

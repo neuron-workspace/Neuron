@@ -3,14 +3,38 @@
 // load it, and wait for libsodium. CommonJS on purpose: libsodium's Emscripten
 // glue uses require() and __dirname, which an ESM bundle does not have.
 import { build } from 'esbuild';
-import { readFileSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, rmSync, mkdirSync, realpathSync, promises } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import assert from 'node:assert/strict';
 
 export const root = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 export const fixturesDir = join(root, 'tools', 'unit', 'fixtures', 'sync-v1');
+
+export function trackChildProcesses() {
+  const children = new Map();
+  return {
+    add(child) {
+      // Close follows exit and release of IPC and stdio handles.
+      const closed = new Promise((resolve) => child.once('close', resolve));
+      children.set(child, closed);
+      void closed.then(() => children.delete(child));
+    },
+    async close() {
+      const closing = [...children];
+      for (const [child] of closing) if (!child.killed && child.exitCode === null && child.signalCode === null) child.kill();
+      await Promise.all(closing.map(([, closed]) => closed));
+    },
+  };
+}
+
+export async function removeSyncScratch(scratch, prefix) {
+  const resolved = realpathSync(scratch);
+  assert.equal(dirname(resolved), realpathSync(join(root, 'tools')));
+  assert.ok(basename(resolved).startsWith(prefix), resolved);
+  await promises.rm(resolved, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
+}
 
 /**
  * `--store=s3|graph|dropbox|drive`: that store's fake server (serving a directory), or

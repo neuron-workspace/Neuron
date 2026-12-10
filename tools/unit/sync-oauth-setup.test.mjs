@@ -13,11 +13,12 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
-import { root } from './sync-test-helpers.mjs';
+import { root, trackChildProcesses, removeSyncScratch } from './sync-test-helpers.mjs';
 import { startFakeOAuth } from './helpers/fake-oauth.mjs';
 import { startFakeGraph } from './helpers/fake-graph.mjs';
 
-const scratch = fs.mkdtempSync(join(root, 'tools', '.sync-oauth-setup-'));
+const scratchPrefix = '.sync-oauth-setup-';
+const scratch = fs.mkdtempSync(join(root, 'tools', scratchPrefix));
 const bundle = async (contents, file) => {
   const out = join(scratch, file);
   await build({ stdin: { contents, resolveDir: root, loader: 'ts' }, bundle: true, platform: 'node', format: 'cjs', outfile: out, logLevel: 'silent' });
@@ -55,13 +56,13 @@ async function test(name, fn) {
 }
 
 const seen = [];
-const children = new Set();
+const children = trackChildProcesses();
+const hosts = [];
 function spawnWorker() {
   const child = fork(workerFile, [], { env: { ...process.env, NEURON_SYNC_WORKER: '1' }, serialization: 'advanced', stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
   children.add(child);
   child.stdout.on('data', (d) => seen.push(String(d)));
   child.stderr.on('data', (d) => seen.push(String(d)));
-  child.on('exit', () => children.delete(child));
   return {
     port: { postMessage: (msg) => child.send(msg), onMessage: (f) => child.on('message', (msg) => { seen.push(JSON.stringify(msg, (_k, v) => v instanceof Uint8Array || v?.type === 'Buffer' ? '[bytes]' : v)); f(msg); }) },
     kill: () => child.kill(),
@@ -192,10 +193,14 @@ try {
     oauth.accessToken = `${SENTINEL}-2`;
     graph.drive(SENTINEL, drive);
     const statuses = [], errors = [];
-    const host = () => new m.SyncHost({
-      spawn: spawnWorker, io, userData: ud, codec: codec(), readIgnore: async () => '', onStatus: (s) => statuses.push(JSON.stringify(s)),
-      oauthToken: (c, stale) => m.oauthAccess(ud, codec(), 'gate', c, stale, overrides),
-    });
+    const host = () => {
+      const sync = new m.SyncHost({
+        spawn: spawnWorker, io, userData: ud, codec: codec(), readIgnore: async () => '', onStatus: (s) => statuses.push(JSON.stringify(s)),
+        oauthToken: (c, stale) => m.oauthAccess(ud, codec(), 'gate', c, stale, overrides),
+      });
+      hosts.push(sync);
+      return sync;
+    };
     const tester = host();
     await tester.probe(config);
     const unbound = await tester.probe({ ...config, clientId: '99999999-2222-3333-4444-555555555555' }).then(() => null, (e) => e);
@@ -229,8 +234,9 @@ try {
 
   console.log(`sync-oauth-setup: ${passed} checks passed`);
 } finally {
-  await Promise.all([...children].map((child) => new Promise((resolve) => { child.once('exit', resolve); child.kill(); })));
+  for (const host of hosts) host.stop();
+  await children.close();
   await oauth.close();
   await graph.close();
-  fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
+  await removeSyncScratch(scratch, scratchPrefix);
 }
