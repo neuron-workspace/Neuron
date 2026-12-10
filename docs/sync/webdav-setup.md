@@ -1,6 +1,6 @@
 ﻿# WebDAV setup
 
-WebDAV setup in Neuron is still under development. The information below helps you prepare a server; the Settings connection flow is not available yet.
+With experimental sync enabled, open **Settings → Sync** and select **WebDAV** for your workspace. Enter the existing remote folder’s URL, your username, and an app password, then choose **Connect WebDAV**. Neuron tests the connection before syncing. Open the workspace to see sync status and any conflict copies.
 
 WebDAV plain sync stores readable files and their real paths on the server. Choose a dedicated remote folder and protect access to it. Use HTTPS and a separate app password for each device. The server must honor conditional writes and provide strong ETags; a connection test will refuse an incompatible server.
 
