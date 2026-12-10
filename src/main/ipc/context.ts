@@ -6,7 +6,7 @@ import type { BrowserWindow, IpcMainEvent, IpcMainInvokeEvent } from 'electron';
 import type { WindowKind } from '../../shared/workspace-windows';
 import { folderKey, nameOf } from '../recentRepos';
 import { createDiagnosticLogger } from '../diagnostic-logger';
-import { cacheSettingsReader, createSettingsReader } from '../settings-file';
+import { cacheSettingsReader, createSettingsReader, fileStamp } from '../settings-file';
 import { installDirectory, isInsideInstall } from '../workspace-argv';
 import * as path from 'path';
 import * as fs from 'fs';
@@ -77,7 +77,12 @@ const settingsReader = createSettingsReader({
   },
 });
 
-const settingsCache = cacheSettingsReader(() => ({ repositories: { current: null, recent: [] }, ...settingsReader.read() } as Settings));
+// Kept in memory, but re-read when the file changes on disk (by hand, or by
+// anything else that writes it): a stat is far cheaper than a read and parse.
+const settingsCache = cacheSettingsReader(
+  () => ({ repositories: { current: null, recent: [] }, ...settingsReader.read() } as Settings),
+  () => fileStamp(fs.statSync, settingsFile()) ?? `legacy:${fileStamp(fs.statSync, legacySettingsFile()) ?? ''}`,
+);
 export function readSettings(): Settings {
   return settingsCache.read();
 }

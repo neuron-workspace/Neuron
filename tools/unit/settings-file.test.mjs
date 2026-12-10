@@ -8,7 +8,7 @@ import ts from 'typescript';
 
 const source = readFileSync(new URL('../../src/main/settings-file.ts', import.meta.url), 'utf8');
 const { outputText } = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } });
-const { createSettingsReader, cacheSettingsReader, corruptCopyName, CORRUPT_COPY_LIMIT } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
+const { createSettingsReader, cacheSettingsReader, fileStamp, corruptCopyName, CORRUPT_COPY_LIMIT } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
 
 const dir = path.join(path.sep, 'userData');
 const file = path.join(dir, 'neuron-settings.json');
@@ -168,11 +168,30 @@ const tests = [
     assert.equal(cache.read().nested.value, 2);
     assert.equal(reads, 2);
   }],
+  ['cache reloads when the file changes outside it, and only then', () => {
+    let reads = 0;
+    let disk = { recent: ['a'] };
+    let stat = { mtimeMs: 1, ctimeMs: 1, size: 10, ino: 7 };
+    const cache = cacheSettingsReader(() => { reads++; return disk; }, () => fileStamp(() => stat, file) ?? '');
+    assert.deepEqual(cache.read().recent, ['a']);
+    assert.deepEqual(cache.read().recent, ['a']);
+    assert.equal(reads, 1, 'an unchanged file is not read again');
+    disk = { recent: ['a', 'b'] };
+    stat = { ...stat, mtimeMs: 2 };
+    assert.deepEqual(cache.read().recent, ['a', 'b'], 'an outside write is seen');
+    disk = { recent: ['b', 'c'] };
+    stat = { ...stat, ino: 8 };
+    assert.deepEqual(cache.read().recent, ['b', 'c'], 'an atomic replacement is seen');
+    disk = { recent: [] };
+    stat = undefined;
+    assert.deepEqual(cache.read().recent, [], 'a removal is seen');
+    assert.equal(reads, 4);
+  }],
   ['main reads settings through this, and never writes over a stuck file', () => {
     // The settings store main.ts and its IPC modules share.
     const main = readFileSync(new URL('../../src/main/ipc/context.ts', import.meta.url), 'utf8');
     assert.match(main, /createSettingsReader\(\{\s*fs,\s*file: settingsFile,\s*legacyFile: legacySettingsFile,/);
-    assert.match(main, /cacheSettingsReader\(.*settingsReader\.read\(\)/);
+    assert.match(main, /cacheSettingsReader\(\s*\(\) => [^\n]*settingsReader\.read\(\)/);
     assert.match(main, /function writeSettings\(settings: Settings\): boolean \{\s*settingsCache\.invalidate\(\);[\s\S]*?if \(!settingsReader\.canWrite\(\)\) return false;/);
     assert.match(main, /dialog\.showMessageBox\(\{ type: 'warning', title: 'Neuron', message \}\)/, 'the user is shown the notice');
   }],

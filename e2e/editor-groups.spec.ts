@@ -365,11 +365,15 @@ test.describe('a table in two groups', () => {
       await expect(title(1)).toHaveValue('Edited in the first group');
       await expect(group(page, 0).getByRole('alert').filter({ hasText: "Couldn't save Planner.db:" })).toBeVisible();
       expect(readFileSync(file, 'utf8')).toBe(before);
+      // A refused save locks the workspace read-only (the surfaces go inert)
+      // until the file can be written again.
+      await expect(page.getByRole('status').filter({ hasText: 'This workspace is read-only' })).toBeVisible();
     } finally {
       unblock();
     }
-    await group(page, 0).getByRole('alert').filter({ hasText: "Couldn't save Planner.db:" }).getByRole('button', { name: 'Retry' }).click();
-    await expect.poll(() => readFileSync(file, 'utf8').split('Edited in the first group').length - 1).toBe(1);
+    // Write permission back: the next re-check (every 5 s) unlocks it and the kept edit is retried.
+    await expect.poll(() => readFileSync(file, 'utf8').split('Edited in the first group').length - 1, { timeout: 20_000 }).toBe(1);
+    await expect(page.getByRole('status').filter({ hasText: 'This workspace is read-only' })).toHaveCount(0);
     await expect(page.getByRole('alert').filter({ hasText: "Couldn't save Planner.db:" })).toHaveCount(0);
 
     // An edit in the second group builds on the first: neither write loses the other.

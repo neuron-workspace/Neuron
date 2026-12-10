@@ -95,8 +95,10 @@ test('title bar shows Plugins only while a workspace plugin is enabled', async (
   await expect(page.getByRole('button', { name: 'Workspaces', exact: true })).toHaveText('Workspaces');
   await expect(page.getByRole('button', { name: 'Settings', exact: true })).toHaveText('Settings');
   const plugins = page.getByRole('button', { name: 'Plugins & integrations', exact: true });
+  await expect(plugins).toHaveText('Plugins');
   const section = await openWorkspaceSettings(app, page, 'plugins');
   const switches = section.getByRole('switch');
+  await expect(switches.first()).toBeVisible();
   for (let i = 0; i < await switches.count(); i++) {
     if (await switches.nth(i).isChecked()) {
       await page.evaluate((key) => {
@@ -440,7 +442,7 @@ test('the welcome page\'s three actions start their flows', async ({ app, page, 
   await toWelcome(page, workspace);
   for (const [title, line] of [
     ['Create new workspace', 'Start an empty folder for new notes.'],
-    ['Open folder as workspace', 'Use a folder of notes you already have.'],
+    ['Open folder as workspace', 'Share a folder with Google Drive, OneDrive, Dropbox or iCloud, then open it here.'],
     ['New workspace from a template', 'Start from one of Neuron\'s templates.'],
   ]) {
     const row = page.locator('[data-welcome-action]').filter({ has: page.getByRole('heading', { name: title, exact: true }) });

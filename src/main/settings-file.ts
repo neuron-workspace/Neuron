@@ -128,15 +128,34 @@ export function damagedSettingsNotice(load: Extract<SettingsLoad, { status: 'dam
     : `Neuron's settings file is damaged and could not be moved aside, so Neuron is using default settings and will not save settings changes until it is fixed or removed. The file is at ${load.file}`;
 }
 
-/** Cache independent copies so a caller's edits cannot change saved settings before a write. */
-export function cacheSettingsReader<T>(read: () => T) {
+/**
+ * Cache independent copies so a caller's edits cannot change saved settings before a write.
+ * `stamp` (cheap, e.g. the file's stat) reloads after a change made outside this cache,
+ * such as an edit by hand: the file stays the truth.
+ */
+export function cacheSettingsReader<T>(read: () => T, stamp: () => string = () => '') {
   let cached: T | undefined;
   let loaded = false;
+  let loadedStamp = '';
   return {
     read(): T {
-      if (!loaded) { cached = read(); loaded = true; }
+      const now = stamp();
+      if (!loaded || now !== loadedStamp) { cached = read(); loaded = true; loadedStamp = now; }
       return structuredClone(cached as T);
     },
     invalidate(): void { loaded = false; cached = undefined; },
   };
+}
+
+/** Metadata for detecting file edits, replacements and removal. */
+export function fileStamp(
+  statSync: (file: string, options: { throwIfNoEntry: false }) => { mtimeMs: number; ctimeMs: number; size: number; ino: number } | undefined,
+  file: string,
+): string | null {
+  try {
+    const s = statSync(file, { throwIfNoEntry: false });
+    return s ? `${s.mtimeMs}:${s.ctimeMs}:${s.size}:${s.ino}` : null;
+  } catch {
+    return null;
+  }
 }

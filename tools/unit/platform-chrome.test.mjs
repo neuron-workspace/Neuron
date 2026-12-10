@@ -225,6 +225,23 @@ const tests = [
       .filter((name) => /\.ts$/.test(name))
       .flatMap((name) => [...read('src', 'main', name).matchAll(/new BrowserWindow\b/g)].map(() => name));
     assert.deepEqual(constructors, ['main.ts'], 'one BrowserWindow constructor, so these options are every window kind');
+    // A view with web contents (the hidden PDF printer) is held to the same rules, and gets no preload.
+    for (const name of readdirSync(join(root, 'src', 'main'), { recursive: true }).filter((n) => /\.ts$/.test(n))) {
+      const source = read('src', 'main', name);
+      for (const match of source.matchAll(/new (?:WebContentsView|BrowserView)\b/g)) {
+        const paren = source.indexOf('(', match.index);
+        const argument = balanced(source, paren, '(', ')').slice(1, -1).trim();
+        assert.ok(argument.startsWith('{'), `${name}: ${match[0]} options must be an inline object`);
+        const { webPreferences } = runInNewContext('(' + argument + ')', {});
+        assert.equal(webPreferences.sandbox, true, `${name}: view sandbox`);
+        assert.equal(webPreferences.contextIsolation, true, `${name}: view contextIsolation`);
+        assert.equal(webPreferences.nodeIntegration, false, `${name}: view nodeIntegration`);
+        if (name.endsWith('board-export.ts')) assert.equal(webPreferences.javascript, false, `${name}: printing runs no scripts`);
+        for (const key of ['preload', 'nodeIntegrationInSubFrames', 'webviewTag', 'webSecurity', 'allowRunningInsecureContent']) {
+          assert.equal(key in webPreferences, false, `${name}: view sets no ${key}`);
+        }
+      }
+    }
     const create = main.slice(main.indexOf('function createWindow('), main.indexOf('new BrowserWindow'));
     assert.match(create, /kind: WindowKind = 'workspace'/, 'createWindow builds every kind');
     for (const platform of ['win32', 'linux', 'darwin']) {
