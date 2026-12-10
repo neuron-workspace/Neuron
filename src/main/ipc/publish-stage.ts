@@ -3,8 +3,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
 import { Marked, Renderer } from 'marked';
-import { parseDocument } from 'yaml';
 import { fileKind } from '../../shared/file-kinds';
+import { parseFrontmatter } from '../../shared/frontmatter/parse';
 import { readSafeSync } from '../safe-fs';
 import { stripImageMetadata } from './publish/image-metadata';
 
@@ -55,18 +55,13 @@ export function stageNotes(workspace: string, tempRoot = os.tmpdir(), options: {
         if (entry.isDirectory()) { pending.push(relative); continue; }
         if (!entry.isFile() || !/\.md$/i.test(relative)) continue;
         const text = readSafeSync(root, path.join(root, relative), 5 * 1024 * 1024).toString('utf8');
-        const match = /^(?:\uFEFF)?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
-        if (!match) continue;
-        const doc = parseDocument(match[1], { uniqueKeys: true });
-        if (doc.errors.length) { errors.push(`${relative}: invalid frontmatter`); continue; }
-        const metadata: unknown = doc.toJS();
-        if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) continue;
-        const fields = metadata as Record<string, unknown>;
+        const { data: fields, body, valid } = parseFrontmatter(text);
+        if (!valid) { errors.push(`${relative}: invalid frontmatter`); continue; }
         if (fields.private === true) { if (fields.publish === true) blocked.push(relative); continue; }
         if (fields.publish !== true) continue;
         const key = relative.toLowerCase();
         if (notes.has(key)) throw new Error(`Duplicate note path: ${relative}`);
-        notes.set(key, { name: relative, text, body: text.slice(match[0].length) });
+        notes.set(key, { name: relative, text, body });
       }
     }
     const sourceHashes = [...notes.values()].map(({ name, text }) => ({ path: name, sha256: createHash('sha256').update(text).digest('hex') })).sort((a, b) => a.path.localeCompare(b.path));

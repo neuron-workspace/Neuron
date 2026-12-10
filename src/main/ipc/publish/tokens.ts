@@ -2,6 +2,13 @@ import * as path from 'node:path';
 import { decodeSecret, encodeSecret, type SecretCodec } from '../../secret-storage';
 import { readPrivate, writePrivate } from '../../sync/state-store';
 
+export function s3Credentials(secret: string | null) {
+  const value = JSON.parse(secret ?? 'null');
+  const valid = (field: unknown) => typeof field === 'string' && field.length > 0 && field.length <= 1024 && !/\s/.test(field);
+  if (!value || !valid(value.accessKeyId) || !valid(value.secretAccessKey) || (value.sessionToken !== undefined && !valid(value.sessionToken))) throw new Error('Publish credentials are invalid.');
+  return { accessKeyId: value.accessKeyId, secretAccessKey: value.secretAccessKey, ...(value.sessionToken ? { sessionToken: value.sessionToken } : {}) };
+}
+
 /** Publish credentials are independent of sync credentials and never returned to the renderer. */
 export class PublishTokenStore {
   private readonly file: string;
@@ -18,7 +25,9 @@ export class PublishTokenStore {
   }
   save(kind: string, token: string): void {
     const key = this.key(kind);
-    if (!token || token.length > 4096 || /\s/.test(token)) throw new Error('Invalid publish token.');
+    if (!token || token.length > 4096) throw new Error('Invalid publish token.');
+    if (key === 's3') token = JSON.stringify(s3Credentials(token));
+    else if (/\s/.test(token)) throw new Error('Invalid publish token.');
     const saved = this.load();
     saved[key] = encodeSecret(token, this.codec);
     writePrivate(this.file, saved);

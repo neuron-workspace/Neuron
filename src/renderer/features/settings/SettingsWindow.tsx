@@ -113,7 +113,7 @@ export default function SettingsWindow(props: SettingsWindowProps) {
     case 'editor': content = <EditorSettings properties={props.properties} onPropertiesChange={props.onPropertiesChange} />; break;
     case 'connectors': content = <ConnectorsPage />; break;
     case 'workspaces': content = <RepositoriesPage recents={props.recents} onSwitch={props.onSwitchRepo} onReload={reload} />; break;
-    case 'publish': content = <PublishPage />; break;
+    case 'publish': content = <PublishPage recents={props.recents} />; break;
     case 'sync': content = syncAvailable ? <SyncPage /> : null; break;
     case 'about': content = <AboutSettings />; break;
   }

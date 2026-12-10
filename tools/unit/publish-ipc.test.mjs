@@ -47,17 +47,34 @@ try {
   service.saveToken('netlify', 'secret-token');
   await assert.rejects(service.publish(ws, 'netlify', credentialPreview.hash), /changed/);
   const second = service.preview(ws, 'netlify', false);
-  await service.publish(ws, 'netlify', second.hash);
+  const published = await service.publish(ws, 'netlify', second.hash);
+  assert.equal(published.url, 'https://site.example/');
+  assert.match(published.ref, /^[a-f0-9]{32}$/);
   assert.equal(calls[1][0], 'publish');
   assert.deepEqual(calls[1][3].map(f => f[0]), second.files.map(f => f.path));
+  // The log is in userData, written before publish resolved, and holds what was sent but no credential.
+  const logs = () => fs.readdirSync(path.join(userData, 'publish')).filter(name => name.startsWith('log-'));
+  assert.equal(logs().length, 1);
+  const logText = fs.readFileSync(path.join(userData, 'publish', logs()[0]), 'utf8');
+  assert.ok(!logText.includes('secret-token'));
+  const logged = JSON.parse(logText).entries;
+  assert.deepEqual(logged.map(e => [e.ref, e.status, e.deployment.id, e.deployment.keys, e.files.map(f => f.path)]), [[published.ref, 'complete', 'deploy-1', second.files.map(f => f.path), second.files.map(f => f.path)]]);
+  assert.ok(!fs.readdirSync(path.join(userData, 'publish')).some(name => name.endsWith('.tmp')), 'atomic writes leave no temp file');
   await assert.rejects(service.publish(ws, 'netlify', second.hash));
   const next = service.preview(ws, 'netlify', false);
   assert.deepEqual(next.added, []); assert.deepEqual(next.changed, []); assert.deepEqual(next.removed, []);
   service.save({ kind: 'netlify', site: 'other' });
   await assert.rejects(service.publish(ws, 'netlify', next.hash));
-  await service.unpublish(ws, 'netlify');
-  assert.deepEqual(calls[2], ['unpublish', { kind: 'netlify', site: 'site' }, 'secret-token', { id: 'deploy-1', url: 'https://site.example', keys: second.files.map(f => f.path) }]);
-  await assert.rejects(service.unpublish(ws, 'netlify'));
+  assert.deepEqual(service.deployments(ws).deployments.map(d => [d.kind, d.ref, d.url, d.status, d.fileCount]), [['netlify', published.ref, 'https://site.example/', 'complete', second.files.length]]);
+  await assert.rejects(service.unpublish(ws, 'netlify', 'b'.repeat(32)), /No such deployment/);
+  await assert.rejects(service.unpublish(ws, 'netlify', '../x'), /Invalid/);
+  assert.equal(calls.length, 2);
+  // Unpublish is planned from the log alone: the logged target, not the one saved since.
+  await service.unpublish(ws, 'netlify', published.ref);
+  assert.deepEqual(calls[2], ['unpublish', { kind: 'netlify', site: 'site' }, 'secret-token', { id: 'deploy-1', url: 'https://site.example/', keys: second.files.map(f => f.path) }]);
+  assert.deepEqual(logs(), [], 'the last entry removes the log file');
+  assert.deepEqual(service.deployments(ws), { deployments: [], damaged: [] });
+  await assert.rejects(service.unpublish(ws, 'netlify', published.ref), /No such deployment/);
   // A failed upload is durable, and unpublish uses the saved target after restart.
   const partialCalls = [];
   const partialFactory = target => ({
@@ -70,9 +87,73 @@ try {
   await assert.rejects(partialService.publish(ws, 'netlify', partialPreview.hash), /upload failed/);
   partialService.save({ kind: 'netlify', site: 'changed-site' });
   const restarted = new PublishService(userData, codec, partialFactory);
-  await restarted.unpublish(ws, 'netlify');
+  const [partial] = restarted.deployments(ws).deployments;
+  assert.deepEqual([partial.status, partial.url], ['partial', '']);
+  // A failed attempt is not the diff's baseline: everything is still new.
+  assert.deepEqual(restarted.preview(ws, 'netlify', false).added, partialPreview.files.map(f => f.path));
+  await restarted.unpublish(ws, 'netlify', partial.ref);
   assert.deepEqual(partialCalls, [{ target: { kind: 'netlify', site: 'partial-site' }, deployment: { id: 'partial', url: '', keys: [partialPreview.files[0].path] } }]);
-  await assert.rejects(restarted.unpublish(ws, 'netlify'), /No publish log/);
-  service.remove('netlify'); service.clearToken('netlify');
+  assert.deepEqual(logs(), []);
+  // A provider URL that is not https is never stored or returned; the deployment is still logged.
+  const badUrl = new PublishService(userData, codec, () => ({ async publish() { return { id: 'evil', url: 'javascript:alert(1)', keys: ['index.html'] }; }, async unpublish() {}, close() {} }));
+  await assert.rejects(badUrl.publish(ws, 'netlify', badUrl.preview(ws, 'netlify', false).hash), /Invalid publish response/);
+  const [evil] = badUrl.deployments(ws).deployments;
+  assert.deepEqual([evil.url, evil.status], ['', 'partial']);
+  await badUrl.unpublish(ws, 'netlify', evil.ref);
+  // A damaged log is reported and kept, never reset.
+  service.save({ kind: 'vercel', project: 'proj' }); service.saveToken('vercel', 'vercel-token');
+  await service.publish(ws, 'vercel', service.preview(ws, 'vercel', false).hash);
+  const vercelLog = path.join(userData, 'publish', logs()[0]);
+  fs.writeFileSync(vercelLog, '{"entries":[{"ref":"nope"}]}');
+  assert.deepEqual(service.deployments(ws), { deployments: [], damaged: ['vercel'] });
+  assert.throws(() => service.preview(ws, 'vercel', false));
+  assert.equal(fs.readFileSync(vercelLog, 'utf8'), '{"entries":[{"ref":"nope"}]}');
+  fs.writeFileSync(vercelLog, 'null');
+  assert.deepEqual(service.deployments(ws).damaged, ['vercel'], 'a JSON null log cannot erase the record');
+  fs.writeFileSync(vercelLog, JSON.stringify({ entries: [{
+    target: { kind: 'vercel', project: 'proj' },
+    deployment: { id: 'legacy', url: 'https://legacy.example', keys: ['index.html'] },
+    files: logged[0].files,
+  }] }));
+  const [legacy] = service.deployments(ws).deployments;
+  assert.equal(legacy.url, 'https://legacy.example/');
+  assert.equal(legacy.ref, new PublishService(userData, codec, factory).deployments(ws).deployments[0].ref);
+  await service.unpublish(ws, 'vercel', legacy.ref);
+  service.remove('vercel'); service.clearToken('vercel');
+
+  // Each S3 publish uses a separate prefix. Unpublishing only removes the chosen deployment.
+  const s3Calls = [];
+  let failCleanup = false, seq = 0;
+  const s3Factory = target => ({
+    async publish(preview, progress) {
+      const id = (seq++).toString(16).padStart(32, '0');
+      const d = { id, url: `https://bucket.example/site/${id}/index.html`, keys: preview.files.map(f => `site/${id}/${f.path}`) };
+      progress(d); return d;
+    },
+    async unpublish(deployment) { s3Calls.push(deployment.keys); if (failCleanup) throw new Error('offline'); }, close() {},
+  });
+  const s3 = new PublishService(userData, codec, s3Factory);
+  s3.save({ kind: 's3', endpoint: 'https://s3.example.test', region: 'auto', bucket: 'public-bucket', prefix: 'site/' });
+  fs.writeFileSync(path.join(ws, 'extra.md'), '---\npublish: true\n---\nextra');
+  const original = await s3.publish(ws, 's3', s3.preview(ws, 's3', false).hash);
+  fs.rmSync(path.join(ws, 'extra.md'));
+  const shrunk = s3.preview(ws, 's3', false);
+  assert.deepEqual(shrunk.removed, ['extra.html']);
+  const latest = await s3.publish(ws, 's3', shrunk.hash);
+  assert.notEqual(original.url, latest.url);
+  assert.deepEqual(s3Calls, []);
+  assert.equal(s3.deployments(ws).deployments.length, 2);
+  failCleanup = true;
+  await assert.rejects(s3.unpublish(ws, 's3', original.ref), /offline/);
+  assert.equal(s3.deployments(ws).deployments.length, 2, 'keeps the logged deployment on failed removal');
+  failCleanup = false;
+  s3Calls.length = 0;
+  await s3.unpublish(ws, 's3', original.ref);
+  assert.deepEqual(s3Calls[0], ['_headers', 'extra.html', 'index.html', 'vercel.json'].map(file => `site/${'0'.repeat(32)}/${file}`));
+  await s3.unpublish(ws, 's3', latest.ref);
+  assert.deepEqual(s3Calls[1], ['_headers', 'index.html', 'vercel.json'].map(file => `site/${'0'.repeat(31)}1/${file}`));
+  assert.deepEqual(logs(), []);
+  service.remove('netlify'); service.clearToken('netlify'); s3.remove('s3');
   assert.deepEqual(service.list(), []);
+  console.log('publish-ipc: log, partial, per-deployment unpublish and damage checks passed');
 } finally { fs.rmSync(dir, { recursive: true, force: true }); }

@@ -42,7 +42,7 @@ export interface ExplorerState {
   recents: RecentEntry[];
   clearRecents: () => void;
   /** Rename (F2) or Move to… a file or folder. */
-  fileAction?: (action: { kind: 'rename' | 'move'; path: string; folder: boolean }) => void;
+  fileAction?: (action: { kind: 'rename' | 'move' | 'publish'; path: string; folder: boolean }) => void;
   /** A file or folder dropped onto a folder. */
   moveInto?: (path: string, folder: string) => void;
 }

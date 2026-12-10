@@ -35,34 +35,43 @@ let adapter;
 try {
   assert.throws(() => createTarget({ ...config, endpoint: 'http://192.0.2.1' }, () => credential), /https/i);
   assert.throws(() => createTarget({ ...config, prefix: '../' }, () => credential), /target/);
-  adapter = createTarget(config, () => credential);
+  assert.throws(() => createTarget({ ...config, publicBase: 'https://reader.example/?token=secret' }, () => credential), /public bucket URL/);
+  adapter = createTarget({ ...config, publicBase: 'https://reader.example/bucket/' }, () => credential);
   await adapter.testConnection();
   assert.equal(requests.pop().method, 'HEAD');
   const result = await adapter.publish(preview);
   assert.match(result.id, /^[a-f0-9]{32}$/);
-  assert.deepEqual(result.keys, ['site/index.html', 'site/nested/page.html']);
-  assert.deepEqual(requests.map(r => [r.method, r.url]), [['PUT', '/public-bucket/site/index.html?x-id=PutObject'], ['PUT', '/public-bucket/site/nested/page.html?x-id=PutObject']]);
+  assert.deepEqual(result.keys, [`site/${result.id}/index.html`, `site/${result.id}/nested/page.html`]);
+  assert.deepEqual(requests.map(r => [r.method, r.url]), result.keys.map(key => ['PUT', `/public-bucket/${key}?x-id=PutObject`]));
   for (let i = 0; i < files.length; i++) {
     assert.deepEqual(requests[i].body, fs.readFileSync(path.join(dir, files[i].path)));
     assert.match(requests[i].headers.authorization, /^AWS4-HMAC-SHA256 Credential=PUBLISHKEY\//);
     assert.doesNotMatch(requests[i].headers.authorization, /publish-secret|SYNC_KEY/);
     assert.match(requests[i].headers['content-type'], /^text\/html/);
   }
-  assert.equal(result.url, `${endpoint}/public-bucket/site/index.html`);
+  assert.equal(result.url, `https://reader.example/bucket/${result.keys[0]}`);
   const progress = []; failSecond = true;
   await assert.rejects(adapter.publish(preview, entry => progress.push(entry)), /failed/);
   failSecond = false;
-  assert.deepEqual(progress.map(p => p.keys), [['site/index.html']]);
-  await adapter.unpublish(progress[0]);
-  assert.equal(requests.at(-1).url, '/public-bucket/site/index.html?x-id=DeleteObject');
+  // Only the in-flight PUT can be uncertain. A later file never sent will not be in the log.
+  const last = progress.at(-1);
+  assert.notEqual(last.id, result.id);
+  assert.deepEqual(progress.map(p => [p.keys, p.pendingKey]), [
+    [[], `site/${last.id}/index.html`], [[`site/${last.id}/index.html`], undefined],
+    [[`site/${last.id}/index.html`], `site/${last.id}/nested/page.html`],
+  ]);
+  const failedAt = requests.length;
+  await adapter.unpublish(last);
+  assert.deepEqual(requests.slice(failedAt).map(r => r.url), [...last.keys, last.pendingKey].map(key => `/public-bucket/${key}?x-id=DeleteObject`));
   const before = requests.length;
   fs.writeFileSync(path.join(dir, files[1].path), 'changed');
   await assert.rejects(adapter.publish(preview), /changed/);
   assert.equal(requests.length, before);
   await assert.rejects(adapter.unpublish({ ...result, keys: ['site/../private.html'] }), /deployment/);
+  await assert.rejects(adapter.unpublish({ ...result, keys: last.keys }), /deployment/);
   assert.equal(requests.length, before);
   await adapter.unpublish(JSON.parse(JSON.stringify(result)));
-  assert.deepEqual(requests.slice(before).map(r => [r.method, r.url]), [['DELETE', '/public-bucket/site/index.html?x-id=DeleteObject'], ['DELETE', '/public-bucket/site/nested/page.html?x-id=DeleteObject']]);
+  assert.deepEqual(requests.slice(before).map(r => [r.method, r.url]), result.keys.map(key => ['DELETE', `/public-bucket/${key}?x-id=DeleteObject`]));
   const missing = createTarget(config, () => null);
   await assert.rejects(missing.publish({ ...preview, files: [files[0]] }), /failed/);
   missing.close();

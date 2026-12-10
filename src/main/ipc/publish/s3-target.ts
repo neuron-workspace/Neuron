@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { isLoopbackAddress, parseEndpoint, pinnedAgents } from '../../sync/sync-network';
 import type { PublishPreview } from '../publish-stage';
 import type { PublishTarget, TargetAdapter } from './targets';
+import { s3Credentials } from './tokens';
 
 type S3Target = Extract<PublishTarget, { kind: 's3' }>;
 type PreviewFile = { path: string; bytes: Buffer; sha: string };
@@ -13,15 +14,12 @@ export function createS3Target(target: S3Target, token: () => string | null, tes
   if (typeof target.bucket !== 'string' || !/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(target.bucket) || typeof target.region !== 'string' || !/^[a-z0-9-]{1,64}$/.test(target.region) || typeof prefix !== 'string' || prefix.length > 256 || !/^(?:[A-Za-z0-9._-]+\/)*$/.test(prefix) || prefix.split('/').some(p => p === '.' || p === '..')) throw new Error('Invalid S3 publish target.');
   const endpoint = parseEndpoint(testOrigin ?? target.endpoint);
   if (testOrigin && (endpoint.protocol !== 'http:' || !isLoopbackAddress(endpoint.hostname.replace(/^\[|\]$/g, '')))) throw new Error('Invalid test origin.');
+  const publicBase = target.publicBase ? new URL(target.publicBase) : null;
+  if (publicBase && (publicBase.protocol !== 'https:' || publicBase.username || publicBase.password || publicBase.search || publicBase.hash || publicBase.href.length > 1024)) throw new Error('Invalid public bucket URL.');
   const agents = pinnedAgents(endpoint);
   const client = new S3Client({
     credentials: async () => {
-      try {
-        const value = JSON.parse(token() ?? 'null');
-        const valid = (v: unknown) => typeof v === 'string' && v.length > 0 && v.length <= 1024 && !/\s/.test(v);
-        if (!value || !valid(value.accessKeyId) || !valid(value.secretAccessKey) || (value.sessionToken !== undefined && !valid(value.sessionToken))) throw new Error();
-        return { accessKeyId: value.accessKeyId, secretAccessKey: value.secretAccessKey, ...(value.sessionToken ? { sessionToken: value.sessionToken } : {}) };
-      } catch { throw new Error('Publish credentials are unavailable.'); }
+      try { return s3Credentials(token()); } catch { throw new Error('Publish credentials are unavailable.'); }
     },
     region: target.region, endpoint: endpoint.origin, forcePathStyle: true,
     requestChecksumCalculation: 'WHEN_REQUIRED', responseChecksumValidation: 'WHEN_REQUIRED', maxAttempts: 1,
@@ -38,20 +36,33 @@ export function createS3Target(target: S3Target, token: () => string | null, tes
     },
     async publish(preview, progress = () => {}) {
       const files = validate(preview);
+      if (!publicBase && /\.r2\.cloudflarestorage\.com$/i.test(endpoint.hostname)) throw new Error('Set the public bucket URL before publishing to R2.');
+      const page = files.find(f => f.path === 'index.html') ?? files.find(f => f.path.endsWith('.html')) ?? files[0];
+      const id = randomBytes(16).toString('hex');
+      const destination = `${prefix}${id}/`;
+      const base = publicBase ? `${publicBase.href.replace(/\/$/, '')}/` : `${endpoint.origin}/${target.bucket}/`;
+      const url = new URL((destination + page.path).split('/').map(encodeURIComponent).join('/'), base).href;
       const keys: string[] = [];
-      const deployment = { id: randomBytes(16).toString('hex'), url: new URL(`${encodeURIComponent(target.bucket)}/${prefix.split('/').map(encodeURIComponent).join('')}index.html`, `${endpoint.origin}/`).href, keys }; 
-      try {
-        for (const file of files) {
-          const key = prefix + file.path;
+      const previewKey = destination + page.path;
+      for (const file of files) {
+        const key = destination + file.path;
+        // A lost response can leave this one object behind. Its unique deployment prefix makes
+        // retrying cleanup safe even if the PUT never arrived.
+        progress({ id, url: keys.includes(previewKey) ? url : '', keys: [...keys], pendingKey: key });
+        try {
           await client.send(new PutObjectCommand({ Bucket: target.bucket, Key: key, Body: file.bytes, ContentLength: file.bytes.length, ContentType: file.path.endsWith('.html') ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8' }), { abortSignal: AbortSignal.timeout(120_000) });
-          keys.push(key); progress({ ...deployment, keys: [...keys] });
-        }
-      } catch { throw new Error('Publish request failed.'); }
-      return deployment;
+        } catch { throw new Error('Publish request failed.'); }
+        keys.push(key);
+        progress({ id, url: keys.includes(previewKey) ? url : '', keys: [...keys] });
+      }
+      return { id, url, keys };
     },
     async unpublish(deployment) {
-      if (!deployment || !/^[a-f0-9]{32}$/.test(deployment.id) || !Array.isArray(deployment.keys) || !deployment.keys.length || deployment.keys.length > 20000 || new Set(deployment.keys).size !== deployment.keys.length || deployment.keys.some(key => typeof key !== 'string' || !key.startsWith(prefix) || !validPath(key.slice(prefix.length)))) throw new Error('Invalid publish deployment.');
-      try { for (const key of deployment.keys) await client.send(new DeleteObjectCommand({ Bucket: target.bucket, Key: key }), { abortSignal: AbortSignal.timeout(120_000) }); }
+      if (!deployment || !/^[a-f0-9]{32}$/.test(deployment.id) || !Array.isArray(deployment.keys)) throw new Error('Invalid publish deployment.');
+      const keys = deployment.pendingKey === undefined ? deployment.keys : [...deployment.keys, deployment.pendingKey];
+      const directory = deployment.legacyPrefix ? prefix : `${prefix}${deployment.id}/`;
+      if (keys.length > 20000 || new Set(keys).size !== keys.length || keys.some(key => typeof key !== 'string' || !key.startsWith(directory) || !validPath(key.slice(directory.length)))) throw new Error('Invalid publish deployment.');
+      try { for (const key of keys) await client.send(new DeleteObjectCommand({ Bucket: target.bucket, Key: key }), { abortSignal: AbortSignal.timeout(120_000) }); }
       catch { throw new Error('Publish request failed.'); }
     },
     close() { client.destroy(); agents.httpAgent.destroy(); agents.httpsAgent.destroy(); },

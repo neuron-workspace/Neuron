@@ -12,6 +12,7 @@ import OtherFileIcon from '../../shell/OtherFileIcon';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '../../components/ui/context-menu';
 import { dragPath, dropOnFolder } from '../../shell/Sidebar';
 import type { FileAction } from '../../shell/FileActionDialog';
+import { isPublishable } from '../publish/mark';
 
 const NONE: string[] = [];
 const KIND_LABELS: Record<string, string> = { image: 'Image', video: 'Video', audio: 'Audio', text: 'Text file' };
@@ -222,6 +223,7 @@ export default function WorkspaceExplorer({ repositoryName, paths: notePaths, ot
       <ContextMenuContent>
         <ContextMenuItem onSelect={() => onFileAction({ kind: 'rename', path: item.path, folder: item.kind === 'folder' })}>Rename<span className="ml-auto pl-4 text-[10px] text-[var(--ink-muted)]">F2</span></ContextMenuItem>
         <ContextMenuItem onSelect={() => onFileAction({ kind: 'move', path: item.path, folder: item.kind === 'folder' })}>Move to…</ContextMenuItem>
+        {(item.kind === 'folder' || isPublishable(item.path)) && <ContextMenuItem onSelect={() => onFileAction({ kind: 'publish', path: item.path, folder: item.kind === 'folder' })}>Publish…</ContextMenuItem>}
       </ContextMenuContent>
     </ContextMenu>
   );

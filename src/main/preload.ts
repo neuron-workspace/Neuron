@@ -68,6 +68,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     saveToken: (kind: string, token: string) => ipcRenderer.invoke('publish:token-save', kind, token),
     clearToken: (kind: string) => ipcRenderer.invoke('publish:token-clear', kind),
     test: (kind: string) => ipcRenderer.invoke('publish:test-connection', kind),
+    preview: (dir: string, kind: string, noindex: boolean) => ipcRenderer.invoke('publish:preview', dir, kind, noindex),
+    publish: (dir: string, kind: string, hash: string) => ipcRenderer.invoke('publish:publish', dir, kind, hash),
+    unpublish: (dir: string, kind: string, ref: string) => ipcRenderer.invoke('publish:unpublish', dir, kind, ref),
+    deployments: (dir: string) => ipcRenderer.invoke('publish:deployments', dir),
+    takeSelection: () => ipcRenderer.invoke('publish:selection'),
+    // Workspace windows: name the notes "Publish…" marked, for Settings to highlight.
+    select: (paths: string[]) => ipcRenderer.invoke('workspace:publish-select', paths),
   },
 
   // Sync (Settings window only; main refuses every other sender)

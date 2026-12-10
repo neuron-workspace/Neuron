@@ -11,6 +11,7 @@ import { searchNotes, type SearchHit } from '../features/search/search';
 import { useTextSearch } from '../features/search/use-text-search';
 import { fileKind, isListedFile } from '../../shared/file-kinds';
 import type { FileAction } from './FileActionDialog';
+import { isPublishable } from '../features/publish/mark';
 
 type View = 'notes' | 'gallery';
 
@@ -318,6 +319,7 @@ export default function Sidebar(props: SidebarProps) {
         <ContextMenuItem onSelect={() => props.onFileAction?.({ kind: 'rename', path, folder })}>Rename<span className="ml-auto pl-4 text-[10px] text-[var(--ink-muted)]">F2</span></ContextMenuItem>
         <ContextMenuItem onSelect={() => props.onFileAction?.({ kind: 'move', path, folder })}>Move to…</ContextMenuItem>
         <ContextMenuItem onSelect={() => props.onReveal(path)}>Show in folder</ContextMenuItem>
+        {(folder || isPublishable(path)) && <ContextMenuItem onSelect={() => props.onFileAction?.({ kind: 'publish', path, folder })}>Publish…</ContextMenuItem>}
       </ContextMenuContent>
     </ContextMenu>
   );

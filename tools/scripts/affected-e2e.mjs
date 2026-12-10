@@ -29,6 +29,7 @@ export const areas = [
   [/^(shell\/(TitleBar|NeuronMark)\.tsx|lib\/(platform|theme)\.ts)$/, ['window-chrome']],
   [/^lib\/theme\.ts$/, ['workspace']],
   [/^features\/settings\/(SyncPage|SyncNotice|SyncS3|SyncOAuth|SyncNeuron)\.tsx$/, ['sync', 'sync-s3', 'sync-oauth']],
+  [/^features\/(publish\/.*|settings\/Publish(?:Page|Notes|PreviewDialog)\.tsx)$/, ['publish']],
 ];
 
 // Paths are relative to src/main. Main-process modules used by one area only;
@@ -47,6 +48,7 @@ export const mainAreas = [
   // notes, settings, workspace, window, ai) serves many, so it runs all.
   [/^ipc\/terminal\.ts$/, ['terminal']],
   [/^ipc\/sync\.ts$/, ['sync', 'sync-s3', 'sync-oauth']],
+  [/^ipc\/publish(?:\.ts|-stage\.ts|\/.*)$/, ['publish']],
 ];
 
 // A detailed spec (the full suite) belongs to a feature: a change to it on dev
