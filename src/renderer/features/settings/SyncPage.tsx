@@ -5,16 +5,17 @@ import { Button } from '../../components/ui/button';
 import { cn } from '../../lib/utils';
 import { EMPTY_S3, S3Setup, s3Target, type S3Fields } from './SyncS3';
 import { OAuthSetup, oauthTarget, type OAuthKind } from './SyncOAuth';
+import { WebDavSetup } from './SyncWebDav';
 import { EMPTY_NEURON, NeuronSetup, neuronTarget, type NeuronFields } from './SyncNeuron';
 
-type StoreKind = 'folder' | 's3' | 'graph' | 'dropbox' | 'drive' | 'neuron';
+type StoreKind = 'folder' | 's3' | 'graph' | 'dropbox' | 'drive' | 'neuron' | 'webdav';
 /** What the person chose and typed so far, per workspace. Never prefilled. */
 interface StorePick { kind: StoreKind; s3: S3Fields; clientId: string; neuron: NeuronFields }
 const FRESH: StorePick = { kind: 'folder', s3: EMPTY_S3, clientId: '', neuron: EMPTY_NEURON };
-const KINDS: Array<[StoreKind, string]> = [['folder', 'Folder'], ['s3', 'S3-compatible'], ['graph', 'OneDrive'], ['dropbox', 'Dropbox'], ['drive', 'Google Drive'], ['neuron', 'Neuron Server']];
+const KINDS: Array<[StoreKind, string]> = [['folder', 'Folder'], ['s3', 'S3-compatible'], ['graph', 'OneDrive'], ['dropbox', 'Dropbox'], ['drive', 'Google Drive'], ['neuron', 'Neuron Server'], ['webdav', 'WebDAV']];
 const isOAuth = (kind: StoreKind | 'peer' | null): kind is OAuthKind => kind === 'graph' || kind === 'dropbox' || kind === 'drive';
 const targetOf = (p: StorePick | undefined): StoreTarget | undefined =>
-  !p || p.kind === 'folder' ? undefined : p.kind === 's3' ? s3Target(p.s3) : p.kind === 'neuron' ? neuronTarget(p.neuron) : oauthTarget(p.kind, p.clientId);
+  !p || p.kind === 'folder' || p.kind === 'webdav' ? undefined : p.kind === 's3' ? s3Target(p.s3) : p.kind === 'neuron' ? neuronTarget(p.neuron) : oauthTarget(p.kind, p.clientId);
 
 // The Sync section of the Settings window. Only this window may set sync up:
 // it loads no plugins, so the recovery key it shows once is never visible to
@@ -281,7 +282,7 @@ function Details({ row, run }: { row: SyncWorkspace; run: (task: () => Promise<S
           <Button className="mt-2" size="sm" onClick={() => run(() => api().approve(row.path, mass.token))}>Apply these changes</Button>
         </div>
       )}
-      {row.status?.state === 'alarm' && (
+      {row.status?.state === 'alarm' && row.storeKind !== 'webdav' && (
         <p className="mt-2 text-xs text-[var(--ink-secondary)]">
           Neuron stopped syncing in both directions because the sync folder looked tampered with or rolled back.
           Check the folder (and its other devices) first.{' '}
@@ -328,7 +329,7 @@ export default function SyncPage({ syncAvailable }: { syncAvailable: boolean }) 
     <div>
       <p className="mb-4 text-[13px] leading-5 text-[var(--ink-secondary)]">
         Sync a workspace through a folder you choose (a USB or network drive), an S3-compatible bucket (AWS S3, Cloudflare R2, a self-hosted server),
-        an app folder in your OneDrive or Dropbox, a "Neuron Sync" folder in your Google Drive, or your own Neuron Server. Everything there is end-to-end encrypted: it holds no file names and no readable content.
+        an app folder in your OneDrive or Dropbox, a "Neuron Sync" folder in your Google Drive, or your own Neuron Server. Those stores are end-to-end encrypted. WebDAV stores readable files and names.
       </p>
       <ul aria-label="Sync" className="divide-y divide-[var(--divider)] overflow-hidden rounded-md border border-[var(--divider)]">
         {rows.map((row) => {
@@ -352,13 +353,13 @@ export default function SyncPage({ syncAvailable }: { syncAvailable: boolean }) 
                   {row.store ? (
                     <>
                       {row.open && <Button size="sm" variant="outline" onClick={() => run(() => api().now(row.path))}>Sync now</Button>}
-                      {row.open && <Button size="sm" variant="outline" onClick={() => setListing(row.path)}>Devices…</Button>}
+                      {row.open && row.storeKind !== 'webdav' && <Button size="sm" variant="outline" onClick={() => setListing(row.path)}>Devices…</Button>}
                       <Button size="sm" variant="outline" onClick={() => run(() => api().disable(row.path))}>Turn off</Button>
                     </>
                   ) : syncAvailable && !row.pending && !row.missing && (
                     <>
-                      <Button size="sm" variant="outline" onClick={() => run(() => api().setup(row.path, target))}>Set up sync…</Button>
-                      <Button size="sm" variant="outline" onClick={() => setJoining(row.path)}>Join…</Button>
+                      {pick.kind !== 'webdav' && <Button size="sm" variant="outline" onClick={() => run(() => api().setup(row.path, target))}>Set up sync…</Button>}
+                      {pick.kind !== 'webdav' && <Button size="sm" variant="outline" onClick={() => setJoining(row.path)}>Join…</Button>}
                     </>
                   )}
                 </div>
@@ -371,6 +372,7 @@ export default function SyncPage({ syncAvailable }: { syncAvailable: boolean }) 
                   ))}
                 </div>
               )}
+              {choosing && pick.kind === 'webdav' && <WebDavSetup row={row} run={run} />}
               {choosing && pick.kind === 's3' && <S3Setup row={row} fields={pick.s3} onFields={(s3) => setPick(row.path, { s3 })} />}
               {choosing && isOAuth(pick.kind) && (
                 <OAuthSetup key={pick.kind} row={row} kind={pick.kind} clientId={pick.clientId} onClientId={(clientId) => setPick(row.path, { clientId })} />

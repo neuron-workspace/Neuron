@@ -24,7 +24,7 @@ export interface SyncWorkspace extends RepositoryInfo {
   open: boolean;
   /** The sync folder, or a description of the S3 store, once set up. */
   store: string | null;
-  storeKind: 'folder' | 's3' | 'graph' | 'dropbox' | 'drive' | 'neuron' | 'peer' | null;
+  storeKind: 'folder' | 's3' | 'graph' | 'dropbox' | 'drive' | 'neuron' | 'peer' | 'webdav' | null;
   /** An S3 access key is saved for this workspace. The key itself never comes back. */
   s3Key: boolean;
   /** The OneDrive, Dropbox or Google Drive app this workspace is signed in to. No token ever comes back. */
@@ -163,8 +163,12 @@ export interface ElectronAPI {
   /** A note or Neuron document changed on disk, or a text file (JSON, YAML, ...), which is not a note; or anything went away. */
   onNotesChanged: (callback: (event: 'add' | 'change' | 'unlink', path: string) => void) => () => void;
 
-  /** Settings window only: main refuses every other sender. */
+  /** Setup is restricted to Settings; workspace actions use the sender's workspace. */
   sync: {
+    webDavFingerprint: (dir: string, target: { url: string }) => Promise<SyncResult & { fingerprint?: string | null }>;
+    webDavSetup: (dir: string, target: { url: string; spkiPin?: string }, credentials: { username: string; password: string }) => Promise<SyncResult>;
+    webDavNow: () => Promise<SyncResult>;
+    onWebDavStatus: (callback: (status: import('../shared/sync-status').SyncStatus) => void) => () => void;
     /** False in a packaged build until sync's security gates pass (D39). */
     available: () => Promise<boolean>;
     /** A workspace window's own sync state (state and reason only), or null when it does not sync. */

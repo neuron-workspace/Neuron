@@ -26,6 +26,7 @@ const bundle = await build({ stdin: { contents: `
   export { workspaceWritable, isPermissionError } from './src/main/ipc/workspace-permission';
   export { activityEnabled, setActivityEnabled } from './src/main/ipc/activity';
   export { compareProviderConflict, resolveProviderConflict } from './src/main/sync/provider-conflicts';
+  export { parseWebDavTarget, parseWebDavCredentials } from './src/main/sync/webdav-setup';
 `, resolveDir: process.cwd(), loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', write: false });
 const policy = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'));
 
@@ -38,7 +39,7 @@ const asts = mainFiles.map((file) => ts.createSourceFile(path.basename(file.path
 const topLevel = asts.flatMap((ast) => ast.statements.map((node) => ({ node, ast })));
 const statementText = ({ node, ast }) => node.getText(ast).replace(/^export\s+/, '');
 const helpers = new Set(['entryOf', 'windowOf', 'repoOf', 'resolveInRepo', 'ownsPty', 'safeSettingsKey', 'isRecord', 'SECRETS_KEY', 'saveQueue', 'ownSaves', 'diskText',
-  'storedSecret', 'readSecret', 'CONNECTOR_NAMES', 'connectorValues', 'moveEntry', 'syncTarget', 'runningSync', 'syncAction']);
+  'storedSecret', 'readSecret', 'CONNECTOR_NAMES', 'connectorValues', 'moveEntry', 'syncTarget', 'runningSync', 'syncAction', 'webDavConfigOf', 'syncConfigOf']);
 // Walk every nesting level. A new handler cannot silently fall outside this test.
 function registrations(ast) {
   const found = [];
@@ -93,11 +94,16 @@ const revealed = [];
 let captures = 0;
 // The keychain the handlers see, and the AI provider stubs; swapped by the secret checks below.
 const keychain = { codec: { available: true } };
+// What the stubbed TLS handshake of webdav:fingerprint reports.
+let discovered = { pin: 'P'.repeat(43) + '=', trusted: false };
 const ai = { generateText: effect('generateText') };
 const context = vm.createContext({
-  appWindows, ptyOwner: new Map([[7, 1]]), syncHosts: new Map(),
+  parseWebDavTarget: policy.parseWebDavTarget, parseWebDavCredentials: policy.parseWebDavCredentials, storeOf: () => null, pendingSyncSetup: new Map(), pairingHosts: new Map(),
+  appWindows, ptyOwner: new Map([[7, 1]]), syncHosts: new Map(), webDavHosts: new Map(), syncEnabled: () => true,
   ipcMain: { handle: (name, fn) => handlers.set(name, fn), on: (name, fn) => handlers.set(name, fn) },
-  path, process, randomBytes, Object, Date: { now: () => 123 },
+  path, process, randomBytes, Object, Date: { now: () => 123 }, URL,
+  // The only network step of webdav:fingerprint; denied senders must never reach it.
+  discoverSpki: async (url) => { effects.push(['discoverSpki', url.href]); return discovered; },
   Buffer,
   validPdfExport: policy.validPdfExport, boardImageData: policy.boardImageData, workspaceWritable: policy.workspaceWritable, isPermissionError: policy.isPermissionError,
   activityEnabled: policy.activityEnabled, setActivityEnabled: policy.setActivityEnabled, recentActivity: (dir) => { effect('activity')(dir); return []; },
@@ -205,6 +211,9 @@ const contracts = {
   'sync:provider-list': [], 'sync:provider-compare': ['/recent', 'note (1).md'],
   'sync:provider-resolve': ['/recent', 'note (1).md', 'note.md', 'mine', 'a'.repeat(64), 'b'.repeat(64)],
   'sync:available': [], 'sync:status': [], 'sync:list': [], 'sync:setup': ['/recent'], 'sync:confirm': ['/recent', 'ABCD-EFGH-JK'], 'sync:cancel': ['/recent'],
+  'webdav:setup': ['/recent', { url: 'https://example.com/dav/' }, { username: 'user', password: 'secret' }], 'webdav:now': [],
+  // Opens a TLS handshake to a host the sender names: Settings only, and it returns only the server key's pin.
+  'webdav:fingerprint': ['/recent', { url: 'https://example.com/dav/' }],
   'sync:join': ['/recent', 'recovery key'], 'sync:now': ['/recent'], 'sync:approve': ['/recent', 'a'.repeat(64)],
   'sync:clear-alarm': ['/recent'], 'sync:disable': ['/recent'],
   'sync:pair-new': ['/recent', 'start'], 'sync:pair-add': ['/recent', 'accept', 'a'.repeat(32)],
@@ -272,7 +281,17 @@ assert.equal(await handlers.get('terminal:history')(event, 7), 'history');
 await handlers.get('terminal:write')(event, 7, 'owned');
 await handlers.get('terminal:resize')(event, 7, 90, 30);
 assert.deepEqual(effects.splice(0), [['ptyWrite', 'owned'], ['ptyResize', 90, 30]]);
+let davCalls = 0;
+context.webDavHosts.set(policy.folderKey('/workspace'), { host: { pass: async () => { davCalls++; return { state: 'idle' }; } } });
+assert.equal((await handlers.get('webdav:now')(event)).success, true);
+assert.equal((await handlers.get('webdav:now')(event, '/other')).success, false);
+assert.equal((await handlers.get('webdav:now')(otherEvent)).success, false);
+entry.kind = 'settings';
+assert.equal((await handlers.get('webdav:now')(event)).success, false);
+entry.kind = 'workspace';
+assert.equal(davCalls, 1);
 appWindows.delete(2);
+context.webDavHosts.clear();
 const assertFailure = (name, result) => {
   if (name === 'settings:get') assert.equal(result, null, name);
   else if (name === 'settings:has-secret') assert.equal(result, false, name);
@@ -299,7 +318,61 @@ async function rejectArgs(name, args, senderEvent = event) {
   badTypes++;
 }
 // A workspace window -- where renderer plugins run -- cannot drive sync at all, even with valid arguments.
-for (const name of Object.keys(contracts).filter((n) => n.startsWith('sync:'))) await rejectArgs(name, contracts[name]);
+for (const name of Object.keys(contracts).filter((n) => n.startsWith('sync:') || n === 'webdav:setup' || n === 'webdav:fingerprint')) await rejectArgs(name, contracts[name]);
+// Exercise WebDAV input validation as an authorized Settings sender, before any network or keychain work.
+entry.kind = 'settings';
+context.usableRepo = () => true;
+for (const args of [
+  ['/unknown', contracts['webdav:fingerprint'][1]],
+  ['/recent', { url: 'https://example.com/dav/', spkiPin: 'A'.repeat(43) + '=' }],
+  ['/recent', { url: 'http://example.com/dav/' }],
+  ['/recent', { url: 'https://example.com/dav/', extra: true }],
+  ['/recent', 'https://example.com/dav/'],
+  [...contracts['webdav:fingerprint'], 'extra'],
+]) await rejectArgs('webdav:fingerprint', args);
+// An untrusted certificate returns its pin to confirm; a trusted one (or loopback http) returns null. Nothing else.
+const fingerprint = async (...args) => JSON.parse(JSON.stringify(await handlers.get('webdav:fingerprint')(event, ...args)));
+assert.deepEqual(await fingerprint(...contracts['webdav:fingerprint']), { success: true, fingerprint: discovered.pin });
+assert.deepEqual(effects.splice(0), [['discoverSpki', 'https://example.com/dav/']]);
+discovered = { pin: discovered.pin, trusted: true };
+assert.deepEqual(await fingerprint(...contracts['webdav:fingerprint']), { success: true, fingerprint: null });
+assert.equal(effects.splice(0).length, 1);
+assert.deepEqual(await fingerprint('/recent', { url: 'http://127.0.0.1:8080/dav/' }), { success: true, fingerprint: null });
+assert.equal(effects.length, 0, 'loopback http needs no handshake');
+// A pin with plain http is refused: it would never be checked.
+assert.match((await handlers.get('webdav:setup')(event, '/recent', { url: 'http://127.0.0.1:8080/dav/', spkiPin: 'A'.repeat(43) + '=' }, { username: 'u', password: 'p' })).error, /HTTPS/);
+for (const args of [
+  ['/unknown', ...contracts['webdav:setup'].slice(1)],
+  ['/recent', { url: 'http://example.com/' }, { username: 'u', password: 'p' }],
+  ['/recent', { url: 'https://example.com/', extra: true }, { username: 'u', password: 'p' }],
+  ['/recent', { url: 'https://example.com/' }, { username: 'u:bad', password: 'p' }],
+  [...contracts['webdav:setup'], 'extra'],
+]) await rejectArgs('webdav:setup', args);
+assert.match((await handlers.get('webdav:setup')(event, '/recent', { url: 'http://example.com/' }, { username: 'u', password: 'p' })).error, /HTTPS/);
+assert.match((await handlers.get('webdav:setup')(event, '/recent', { url: 'https://example.com/' }, { username: 'u:bad', password: 'p' })).error, /username/);
+for (const bad of [null, undefined, 42, true, {}, [], 'bad']) {
+  const invalidTarget = await handlers.get('webdav:setup')(event, '/recent', bad, contracts['webdav:setup'][2]);
+  assert.match(invalidTarget.error, /WebDAV|URL/);
+  const invalidCredentials = await handlers.get('webdav:setup')(event, '/recent', contracts['webdav:setup'][1], bad);
+  assert.match(invalidCredentials.error, /username|password/);
+}
+// Settings receives the running mirror's status and conflict paths in the existing list.
+context.listedWorkspaces = dirs => dirs.map(dir => ({ dir }));
+context.isInstallWorkspace = () => false;
+context.isFolder = () => true;
+context.s3Keys = () => ({ has: () => false });
+context.OAuthTokens = { signedIn: () => null };
+context.app = { getPath: () => '/data' };
+const davKey = policy.folderKey('/recent');
+settings.sync = { workspaces: { [davKey]: { kind: 'webdav', target: { url: 'https://example.com/dav/' }, label: 'Device' } } };
+context.webDavHosts.set(davKey, { host: { current: () => ({ state: 'idle', conflictFiles: ['note (conflict, Device, date).md'] }), pass: async () => ({ state: 'idle' }) } });
+const davRow = (await handlers.get('sync:list')(event))[0];
+assert.equal(davRow.storeKind, 'webdav');
+assert.equal(davRow.status.conflictFiles[0], 'note (conflict, Device, date).md');
+assert.equal((await handlers.get('sync:now')(event, '/recent')).success, true);
+assert.equal((await handlers.get('sync:now')(event, '/recent', 'extra')).success, false);
+context.webDavHosts.clear(); delete settings.sync;
+entry.kind = 'workspace';
 const wrongTypes = [null, undefined, 42, true, {}, [], ['text'], new Date(), new Uint8Array([1])];
 for (const [name, args] of Object.entries(contracts)) {
   for (let index = 0; index < args.length; index++) {

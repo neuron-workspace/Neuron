@@ -18,6 +18,11 @@ import {
   sameOAuthStore, signIn, signOut, storeOf, STORE_NAMES, tokenStoreFor, type OAuthOverrides,
 } from '../sync/store-setup';
 import { createWorkspaceIO } from '../sync/workspace-io';
+import { WebDavRunner, forgetWebDavState } from '../sync/webdav-runner';
+import { WebDavScheduler } from '../sync/webdav-scheduler';
+import { parseWebDavTarget, parseWebDavCredentials, WebDavCredentialStore, type WebDavTarget } from '../sync/webdav-setup';
+import { WebDavClient, probeWebDav } from '../sync/webdav-client';
+import { discoverSpki } from '../sync/sync-network';
 import { openSafe } from '../safe-fs';
 import { listProviderConflicts, compareProviderConflict, resolveProviderConflict } from '../sync/provider-conflicts';
 import {
@@ -29,6 +34,20 @@ import { secretCodec } from './settings';
 
 let writeJournal: WriteJournal | null = null;
 export const syncHosts = new Map<string, { dir: string; host: SyncHost }>();
+export const webDavHosts = new Map<string, { dir: string; host: WebDavScheduler; config: string }>();
+
+/** Saved by WebDAV setup; malformed targets never reach the network. */
+function webDavConfigOf(dir: string): { target: WebDavTarget; label: string } | null {
+  const all = readSettings().sync as { workspaces?: Record<string, unknown> } | undefined;
+  const entry = all?.workspaces?.[folderKey(dir)] as Record<string, unknown> | undefined;
+  if (!entry || entry.kind !== 'webdav' || typeof entry.label !== 'string' || !entry.label || entry.label.length > 48) return null;
+  try { return { target: parseWebDavTarget(entry.target), label: entry.label }; } catch { return null; }
+}
+
+export function stopWebDav(): void {
+  for (const { host } of webDavHosts.values()) host.stop();
+  webDavHosts.clear();
+}
 
 /** The journal sync writes through; set once the app is ready. */
 export function setWriteJournal(journal: WriteJournal): void {
@@ -245,8 +264,26 @@ export function reconcileSync(): void {
     host.stop();
     syncHosts.delete(key);
   }
+  for (const [key, { dir, host, config }] of webDavHosts) {
+    if (shown.has(key) && JSON.stringify(webDavConfigOf(dir)) === config) continue;
+    host.stop();
+    webDavHosts.delete(key);
+  }
   for (const [key, dir] of shown) {
-    if (syncHosts.has(key)) continue;
+    const dav = webDavConfigOf(dir);
+    if (dav && !webDavHosts.has(key) && !syncHosts.has(key)) {
+      const deps = { root: dir, journal, queue: saveQueue, trash: (file: string) => shell.trashItem(file) };
+      const runner = new WebDavRunner({ ...deps, userData: app.getPath('userData'), codec: secretCodec(), ...dav });
+      const host = new WebDavScheduler({ run: () => runner.run(), list: () => createWorkspaceIO(deps).list(), onStatus: (status) => {
+        for (const entry of appWindows.values()) {
+          if (entry.kind === 'workspace' && entry.repo && folderKey(entry.repo) === key && !entry.window.isDestroyed()) entry.window.webContents.send('webdav:status', status);
+        }
+        notifySyncChanged();
+      } });
+      webDavHosts.set(key, { dir, host, config: JSON.stringify(dav) });
+      host.start();
+    }
+    if (syncHosts.has(key) || dav) continue;
     const config = syncConfigOf(dir);
     if (!config) continue;
     const host = newSyncHost(dir, journal);
@@ -259,7 +296,10 @@ export function registerSyncIpc(): void {
   // D45: focus starts a short burst of passes for an S3 store (a folder store ignores it).
   app.on('browser-window-focus', (_event, window) => {
     for (const entry of appWindows.values()) {
-      if (entry.window === window && entry.kind === 'workspace' && entry.repo) syncHosts.get(folderKey(entry.repo))?.host.focus();
+      if (entry.window === window && entry.kind === 'workspace' && entry.repo) {
+        syncHosts.get(folderKey(entry.repo))?.host.focus();
+        webDavHosts.get(folderKey(entry.repo))?.host.focus();
+      }
     }
   });
 
@@ -267,10 +307,19 @@ export function registerSyncIpc(): void {
   ipcMain.handle('sync:status', async (event) => {
     const entry = entryOf(event);
     if (!entry || entry.kind !== 'workspace' || !entry.repo) return null;
-    const status = syncHosts.get(folderKey(entry.repo))?.host.current();
+    const status = syncHosts.get(folderKey(entry.repo))?.host.current() ?? webDavHosts.get(folderKey(entry.repo))?.host.current();
     const providers = await listProviderConflicts(entry.repo);
     const conflicts = new Set([...(status?.conflictFiles ?? []), ...providers]).size;
     return status || conflicts ? { state: status?.state ?? 'idle', reason: status?.reason ?? null, conflicts } : null;
+  });
+
+  ipcMain.handle('webdav:now', async (event, ...args: unknown[]) => {
+    const entry = entryOf(event);
+    if (args.length || !entry || entry.kind !== 'workspace' || !entry.repo || !syncEnabled()) return { success: false, error: 'Not available here.' };
+    const host = webDavHosts.get(folderKey(entry.repo))?.host;
+    if (!host) return { success: false, error: 'WebDAV is not running for this workspace.' };
+    const status = await host.pass();
+    return status.state === 'paused' || status.state === 'alarm' ? { success: false, error: status.reason } : { success: true };
   });
 
   // Whether this build offers sync at all: Settings hides the section when not.
@@ -282,16 +331,17 @@ export function registerSyncIpc(): void {
     return Promise.all(listedWorkspaces(recent, null, null).map(async ({ dir }) => {
       const key = folderKey(dir);
       const config = includeSync ? syncConfigOf(dir) : null;
+      const dav = includeSync ? webDavConfigOf(dir) : null;
       const store = config?.store;
       return {
         ...repoInfo(dir), missing: !isFolder(dir), open: shown.has(key),
-        store: store === undefined ? null : typeof store === 'string' ? store : describeStore(store),
-        storeKind: store === undefined ? null : typeof store === 'string' ? 'folder' : store.kind,
+        store: dav ? dav.target.url : store === undefined ? null : typeof store === 'string' ? store : describeStore(store),
+        storeKind: dav ? 'webdav' : store === undefined ? null : typeof store === 'string' ? 'folder' : store.kind,
         // Whether an S3 key is saved, and which OneDrive/Dropbox app is signed in; no key or token leaves main.
         s3Key: includeSync && s3Keys().has(key),
         oauth: includeSync ? ((s) => s && { kind: s.kind, clientId: s.clientId ?? '' })(OAuthTokens.signedIn(app.getPath('userData'), key)) : null,
         pending: includeSync ? pendingSyncSetup.get(key)?.recoveryKey ?? null : null,
-        status: includeSync ? syncHosts.get(key)?.host.current() ?? null : null,
+        status: includeSync ? syncHosts.get(key)?.host.current() ?? webDavHosts.get(key)?.host.current() ?? null : null,
         providerConflicts: isFolder(dir) ? await listProviderConflicts(dir) : [],
       };
     }));
@@ -325,14 +375,53 @@ export function registerSyncIpc(): void {
     } catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) }; }
   });
 
+  // Settings only: the key a server presents, to confirm before setup. null when the certificate
+  // is publicly trusted (or for loopback http), so setup needs no pin.
+  ipcMain.handle('webdav:fingerprint', async (event, dir: unknown, rawTarget: unknown, ...extra: unknown[]) => {
+    const workspace = syncTarget(event, dir);
+    if (!workspace || extra.length) return { success: false, error: 'Not available here.' };
+    try {
+      const target = parseWebDavTarget(rawTarget);
+      if (target.spkiPin) throw new Error('Invalid WebDAV settings.');
+      const url = new URL(target.url);
+      if (url.protocol !== 'https:') return { success: true, fingerprint: null };
+      const { pin, trusted } = await discoverSpki(url);
+      return { success: true, fingerprint: trusted ? null : pin };
+    } catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) }; }
+  });
+
+  ipcMain.handle('webdav:setup', async (event, dir: unknown, rawTarget: unknown, rawCredentials: unknown, ...extra: unknown[]) => {
+    const workspace = syncTarget(event, dir);
+    if (!workspace || extra.length) return { success: false, error: 'Not available here.' };
+    if (syncConfigOf(workspace.dir) || webDavConfigOf(workspace.dir) || (pendingSyncSetup.has(folderKey(workspace.dir)) || pairingHosts.has(folderKey(workspace.dir)))) return { success: false, error: 'This workspace already syncs.' };
+    try {
+      // With a confirmed pin, only that key is trusted; without one, only a publicly trusted certificate.
+      const target = parseWebDavTarget(rawTarget), credentials = parseWebDavCredentials(rawCredentials);
+      const keys = new WebDavCredentialStore(app.getPath('userData'), secretCodec());
+      await probeWebDav(new WebDavClient(target.url, credentials.username, credentials.password, { spkiPin: target.spkiPin }));
+      // Recheck after the network probe, which may overlap another setup.
+      if (syncConfigOf(workspace.dir) || webDavConfigOf(workspace.dir) || (pendingSyncSetup.has(folderKey(workspace.dir)) || pairingHosts.has(folderKey(workspace.dir)))) throw new Error('This workspace already syncs.');
+      const key = folderKey(workspace.dir);
+      forgetWebDavState(app.getPath('userData'), workspace.dir);
+      keys.save(key, target, credentials);
+      const settings = readSettings();
+      const all = settings.sync && typeof settings.sync === 'object' ? settings.sync as { workspaces?: Record<string, unknown> } : {};
+      settings.sync = { ...all, workspaces: { ...all.workspaces, [key]: { kind: 'webdav', target, label: deviceLabel() } } };
+      if (!writeSettings(settings)) { keys.clear(key); throw new Error('Could not save sync settings.'); }
+      reconcileSync(); notifySyncChanged();
+      return { success: true };
+    } catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) }; }
+  });
+
   ipcMain.handle('sync:setup', async (event, dir: unknown, s3?: unknown) => {
     const target = syncTarget(event, dir);
     if (!target) return { success: false, error: 'Sync can only be set up from Settings, for a workspace Neuron knows.' };
-    if (syncConfigOf(target.dir)) return { success: false, error: 'This workspace already syncs.' };
+    if (syncConfigOf(target.dir) || webDavConfigOf(target.dir)) return { success: false, error: 'This workspace already syncs.' };
     const chosen = await chooseStore(target.entry, target.dir, 'create', s3);
     if (!chosen.store) return { success: false, error: chosen.error };
     try {
       const made = await withSyncHost(target.dir, (host) => host.create(chosen.store!, deviceLabel()));
+      if (webDavConfigOf(target.dir)) throw new Error('This workspace already syncs.');
       pendingSyncSetup.set(folderKey(target.dir), made);
       notifySyncChanged();
       // Shown once, here only. Main checks the typed-back part before anything is saved.
@@ -366,11 +455,12 @@ export function registerSyncIpc(): void {
     const target = syncTarget(event, dir);
     if (!target) return { success: false, error: 'Sync can only be set up from Settings, for a workspace Neuron knows.' };
     if (typeof recoveryKey !== 'string' || recoveryKey.length > 200) return { success: false, error: 'Enter the recovery key.' };
-    if (syncConfigOf(target.dir)) return { success: false, error: 'This workspace already syncs.' };
+    if (syncConfigOf(target.dir) || webDavConfigOf(target.dir)) return { success: false, error: 'This workspace already syncs.' };
     const chosen = await chooseStore(target.entry, target.dir, 'join', s3);
     if (!chosen.store) return { success: false, error: chosen.error };
     try {
       const config = await withSyncHost(target.dir, (host) => host.join(chosen.store!, recoveryKey, deviceLabel()));
+      if (webDavConfigOf(target.dir)) throw new Error('This workspace already syncs.');
       const conflict = syncIdConflict(target.dir, config.workspaceId);
       if (conflict) return { success: false, error: conflict };
       if (!saveSyncConfig(target.dir, config)) return { success: false, error: 'Settings could not be saved.' };
@@ -388,13 +478,15 @@ export function registerSyncIpc(): void {
     const key = folderKey(target.dir);
     try {
       if (action === 'start') {
-        if (syncConfigOf(target.dir)) return { success: false, error: 'This workspace already syncs.' };
+        if (syncConfigOf(target.dir) || webDavConfigOf(target.dir)) return { success: false, error: 'This workspace already syncs.' };
         if (!writeJournal) return { success: false, error: 'Sync is not ready yet.' };
         const chosen = await chooseStore(target.entry, target.dir, 'join', s3);
         if (!chosen.store) return { success: false, error: chosen.error };
+        if (webDavConfigOf(target.dir)) return { success: false, error: 'This workspace already syncs.' };
         // A new start replaces an old one: its request leaves the mailbox first.
         const previous = pairingHosts.get(key);
         if (previous) { pairingHosts.delete(key); await previous.pairNewCancel().catch(() => undefined); previous.stop(); }
+        if (webDavConfigOf(target.dir)) return { success: false, error: 'This workspace already syncs.' };
         const host = newSyncHost(target.dir, writeJournal);
         pairingHosts.set(key, host);
         await host.pairNewStart(chosen.store, deviceLabel());
@@ -409,6 +501,7 @@ export function registerSyncIpc(): void {
       if (step.state === 'added' && step.config) {
         pairingHosts.delete(key);
         host.stop();
+        if (webDavConfigOf(target.dir)) throw new Error('This workspace already syncs.');
         const conflict = syncIdConflict(target.dir, step.config.workspaceId);
         if (conflict) return { success: false, error: conflict };
         if (!saveSyncConfig(target.dir, step.config)) return { success: false, error: 'Settings could not be saved.' };
@@ -545,7 +638,13 @@ export function registerSyncIpc(): void {
     }
   });
 
-  ipcMain.handle('sync:now', syncAction((host) => host.pass()));
+  ipcMain.handle('sync:now', async (event, dir: unknown, ...extra: unknown[]) => {
+    const target = syncTarget(event, dir);
+    if (!target || extra.length) return { success: false, error: 'Not available here.' };
+    const dav = webDavHosts.get(folderKey(target.dir))?.host;
+    if (dav) { const status = await dav.pass(); return status.state === 'paused' || status.state === 'alarm' ? { success: false, error: status.reason } : { success: true }; }
+    return syncAction((host) => host.pass())(event, dir);
+  });
   ipcMain.handle('sync:approve', syncAction((host, token) => {
     if (typeof token !== 'string' || !/^[0-9a-f]{64}$/.test(token)) throw new Error('Invalid approval.');
     return host.approve(token);

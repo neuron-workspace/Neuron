@@ -30,7 +30,7 @@ import { registerAiIpc } from './ipc/ai';
 import { registerBoardExportIpc } from './ipc/board-export';
 import { registerNotesIpc } from './ipc/notes';
 import { registerWorkspaceIpc, ensureDefaultRepo, rememberRepo } from './ipc/workspace';
-import { registerSyncIpc, reconcileSync, setWriteJournal, syncHosts } from './ipc/sync';
+import { registerSyncIpc, reconcileSync, setWriteJournal, syncHosts, webDavHosts, stopWebDav } from './ipc/sync';
 
 
 const RENDERER_ROOT = pathToFileURL(path.join(__dirname, '../renderer') + path.sep).href;
@@ -146,6 +146,7 @@ function setupWatcher(entry: AppWindow) {
 
   entry.watcher = watchWorkspace(dir, (event, relativePath) => {
     syncHosts.get(folderKey(dir))?.host.touch();
+    webDavHosts.get(folderKey(dir))?.host.touch();
     if (entry.window.isDestroyed()) return;
     // Text files too (JSON, YAML, a README): an open one follows its file on
     // disk the way a note does. The renderer keeps them out of its notes.
@@ -429,7 +430,7 @@ app.on('ready', () => {
     message: `Native crash dumps (local only, never uploaded): ${crashDumps}`,
   });
   setWriteJournal(configureWriteJournal(app.getPath('userData')));
-  app.once('before-quit', () => { for (const { host } of syncHosts.values()) host.stop(); syncHosts.clear(); });
+  app.once('before-quit', () => { for (const { host } of syncHosts.values()) host.stop(); syncHosts.clear(); stopWebDav(); });
   migrateConnectorSecrets();
   ensureDefaultRepo();
   const workspace = workspacePathFromArgv(process.argv, app.isPackaged, isInstallWorkspace);

@@ -1,0 +1,77 @@
+import './helpers/fixed-node.mjs';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { build } from 'esbuild';
+import { createRequire } from 'node:module';
+import { loadSync } from './sync-test-helpers.mjs';
+import { startFakeWebDav } from './helpers/fake-webdav.mjs';
+
+const { WebDavRunner, WebDavClient, WebDavCredentialStore } = await loadSync('webdav-runner', ['webdav-runner', 'webdav-setup', 'webdav-client']);
+const { outputFiles } = await build({ stdin: { contents: "export * from './src/main/journal'; export * from './src/main/save-file';", resolveDir: process.cwd(), loader: 'ts' }, bundle: true, platform: 'node', format: 'cjs', write: false });
+const modulePath = path.join(process.cwd(), 'tools', '.dav-runner-journal.cjs');
+fs.writeFileSync(modulePath, outputFiles[0].text);
+const { WriteJournal, createSaveQueue } = createRequire(import.meta.url)(modulePath);
+fs.rmSync(modulePath);
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'neuron-dav-runner-'));
+const fake = await startFakeWebDav();
+const codec = { available: true, encrypt: s => Buffer.from(s), decrypt: b => b.toString() };
+const target = { url: 'https://example.com/dav/' };
+const userData = path.join(temp, 'user');
+const root = path.join(temp, 'workspace'); fs.mkdirSync(root);
+const key = process.platform === 'win32' ? fs.realpathSync(root).toLowerCase() : fs.realpathSync(root);
+const store = new WebDavCredentialStore(userData, codec);
+store.save(key, target, { username: 'user', password: 'password' });
+const deps = { root, userData, codec, target, label: 'device', journal: new WriteJournal(userData), queue: createSaveQueue(), trash: async () => {}, createClient: (_target, user, password) => new WebDavClient(fake.url, user, password) };
+const stateFile = path.join(userData, 'sync', 'webdav', createHash('sha256').update(key).digest('hex'), 'state.json');
+try {
+  const runner = new WebDavRunner(deps);
+  fs.writeFileSync(path.join(root, 'note.md'), 'first');
+  await runner.run();
+  const first = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  assert.equal(first.files['note.md'].hash, createHash('sha256').update('first').digest('hex'));
+  assert.match(first.files['note.md'].etag, /^"/);
+  fs.writeFileSync(path.join(root, 'note.md'), 'second');
+  await new WebDavRunner(deps).run();
+  assert.equal((await new WebDavClient(fake.url, 'user', 'password').get('note.md', 100)).bytes.toString(), 'second');
+  assert.deepEqual(fs.readdirSync(root), ['note.md']);
+  const otherRoot = path.join(temp, 'other'); fs.mkdirSync(otherRoot);
+  const otherKey = process.platform === 'win32' ? fs.realpathSync(otherRoot).toLowerCase() : fs.realpathSync(otherRoot);
+  store.save(otherKey, target, { username: 'user', password: 'password' });
+  await new WebDavRunner({ ...deps, root: otherRoot }).run();
+  assert.equal(fs.readFileSync(path.join(otherRoot, 'note.md'), 'utf8'), 'second');
+  const otherState = path.join(userData, 'sync', 'webdav', createHash('sha256').update(otherKey).digest('hex'), 'state.json');
+  assert.ok(fs.existsSync(otherState));
+  const before = fs.readFileSync(stateFile, 'utf8');
+  const nodeFs = createRequire(import.meta.url)('node:fs');
+  const rename = nodeFs.renameSync;
+  nodeFs.renameSync = () => { throw new Error('simulated rename failure'); };
+  try { await assert.rejects(() => runner.run(), /simulated rename failure/); }
+  finally { nodeFs.renameSync = rename; }
+  assert.equal(fs.readFileSync(stateFile, 'utf8'), before);
+  assert.deepEqual(fs.readdirSync(path.dirname(stateFile)), ['state.json']);
+  fake.ignoreIfMatch = true;
+  await assert.rejects(() => runner.run(), /conditional replacement/);
+  assert.equal(fs.readFileSync(stateFile, 'utf8'), before);
+  fake.ignoreIfMatch = false;
+  let release, entered;
+  const gate = new Promise(resolve => { release = resolve; });
+  const started = new Promise(resolve => { entered = resolve; });
+  const slow = new WebDavRunner({ ...deps, createClient: (...args) => {
+    const client = deps.createClient(...args), propfind = client.propfind.bind(client);
+    client.propfind = async p => { entered(); await gate; return propfind(p); };
+    return client;
+  } });
+  const pass = slow.run(); await started;
+  await assert.rejects(() => runner.run(), /already running/);
+  release(); await pass;
+  store.save(key, target, { username: 'other', password: 'password' });
+  await assert.rejects(() => runner.run(), /different server or account/);
+  store.save(key, target, { username: 'user', password: 'password' });
+  fs.writeFileSync(stateFile, '{broken');
+  await assert.rejects(() => runner.run(), /corrupt/);
+  assert.equal(fs.readFileSync(stateFile, 'utf8'), '{broken');
+} finally { await fake.close(); fs.rmSync(temp, { recursive: true, force: true }); }
+console.log('WebDAV runner tests passed');
