@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Blocks, SlidersHorizontal, FolderGit2, FolderSync, Info, Keyboard, Palette, PencilLine, Plug, Settings } from 'lucide-react';
+import { Blocks, SlidersHorizontal, FolderGit2, FolderSync, Upload, Info, Keyboard, Palette, PencilLine, Plug, Settings } from 'lucide-react';
 import type { RecentWorkspace } from '../../electron.d';
 import { settingsSectionOf, type SettingsSection } from '../../../shared/workspace-windows';
 import type { Appearance } from '../../lib/theme';
@@ -9,6 +9,7 @@ import { AboutSettings, AppearanceSettings, EditorSettings, KeyboardSettings, ty
 import ConnectorsPage from './ConnectorsPage';
 import RepositoriesPage from '../workspace/RepositoriesPage';
 import SyncPage from './SyncPage';
+import PublishPage from './PublishPage';
 import PluginsPage from './PluginsPage';
 import { WorkspacePluginSettings } from '../../plugins/host';
 import { WorkspaceGeneral } from '../workspace/WorkspaceSettingsDialog';
@@ -20,6 +21,7 @@ const APP_SECTIONS: { id: SettingsSection; label: string; icon: React.ComponentT
   { id: 'plugins', label: 'Plugins & integrations', icon: Blocks },
   { id: 'workspaces', label: 'Workspaces', icon: FolderGit2 },
   { id: 'sync', label: 'Sync', icon: FolderSync },
+  { id: 'publish', label: 'Publish', icon: Upload },
   { id: 'appearance', label: 'Appearance', icon: Palette },
   { id: 'keyboard', label: 'Keyboard', icon: Keyboard },
   { id: 'editor', label: 'Editor', icon: PencilLine },
@@ -36,6 +38,7 @@ const HEADINGS: Record<SettingsSection, { title: string; description?: string }>
   connectors: { title: 'Connectors', description: 'Services you set up once and use in every workspace.' },
   workspaces: { title: 'Workspaces', description: 'A workspace is just a folder of notes — local or in a synced folder like OneDrive or Google Drive.' },
   sync: { title: 'Sync' },
+  publish: { title: 'Publish', description: 'Manage public publishing targets.' },
   about: { title: 'About' },
 };
 
@@ -110,6 +113,7 @@ export default function SettingsWindow(props: SettingsWindowProps) {
     case 'editor': content = <EditorSettings properties={props.properties} onPropertiesChange={props.onPropertiesChange} />; break;
     case 'connectors': content = <ConnectorsPage />; break;
     case 'workspaces': content = <RepositoriesPage recents={props.recents} onSwitch={props.onSwitchRepo} onReload={reload} />; break;
+    case 'publish': content = <PublishPage recents={props.recents} />; break;
     case 'sync': content = <SyncPage syncAvailable={syncAvailable} />; break;
     case 'about': content = <AboutSettings />; break;
   }
@@ -124,7 +128,7 @@ export default function SettingsWindow(props: SettingsWindowProps) {
           {['Workspace settings', 'Global settings'].map((group, index) => (
             <div key={group} className={index ? 'mt-4' : ''}>
               <p className="px-2 pb-1 text-xs text-[var(--ink-muted)]">{group}</p>
-              {sections.filter((row) => index === 0 ? ['general', 'plugins', 'connectors'].includes(row.id) : !['general', 'plugins', 'connectors'].includes(row.id)).map((row) => (
+              {sections.filter((row) => index === 0 ? ['general', 'plugins', 'connectors', 'publish'].includes(row.id) : !['general', 'plugins', 'connectors', 'publish'].includes(row.id)).map((row) => (
                 <SectionRow key={row.id} label={row.label} icon={row.icon} selected={section === row.id} onSelect={() => setSection(row.id)} />
               ))}
             </div>

@@ -7,7 +7,7 @@
 export type WindowKind = 'workspace' | 'settings';
 
 /** The sections of the Settings window. */
-export const SETTINGS_SECTIONS = ['general', 'plugins', 'workspaces', 'sync', 'appearance', 'keyboard', 'editor', 'connectors', 'about'] as const;
+export const SETTINGS_SECTIONS = ['general', 'plugins', 'workspaces', 'sync', 'publish', 'appearance', 'keyboard', 'editor', 'connectors', 'about'] as const;
 export type SettingsSection = typeof SETTINGS_SECTIONS[number];
 
 /**

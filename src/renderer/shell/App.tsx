@@ -47,6 +47,7 @@ import { useFileOperations } from './useFileOperations';
 import { useEditorContexts } from './useEditorContexts';
 import { useKeybindings } from './useKeybindings';
 import { useWorkspacePermission } from './useWorkspacePermission';
+import { usePublishAction } from '../features/publish/usePublishAction';
 
 export default function App() {
   const [view, setView] = useState<View>('notes');
@@ -136,6 +137,7 @@ export default function App() {
   });
 
   const handleContentChange = useCallback((value: string) => { if (selectedNote) void writeDoc(selectedNote, value); }, [selectedNote, writeDoc]);
+  const onFileAction = usePublishAction({ notes, docsRef, writeDoc, setFileAction, setNotice });
 
   const colorScheme = PRESETS[appearance.preset]?.colorScheme ?? 'dark';
   const { surfaceFor, explorerState, groupContext } = useEditorContexts({
@@ -143,7 +145,7 @@ export default function App() {
     explorerFolder, navigateExplorer, explorerRecents, clearExplorerRecents, revealFile, colorScheme, wide, propsSettings,
     editorModes, setEditorModes, surfaceSourceMode, setSurfaceSourceMode, docs, saveStates, writeDoc, conflicts, keepMyVersion, takeDiskVersion,
     atHome, setEditor, handleSelectNote, openToSide, closeTab, goHome, focusEditorGroup, splitEditor, moveEditorTab,
-    createNote, createSectionFolder, openWebsite, setFileAction, moveInto, readOnly,
+    createNote, createSectionFolder, openWebsite, setFileAction: onFileAction, moveInto, readOnly,
   });
 
   // --- Derived --------------------------------------------------------------
@@ -304,7 +306,7 @@ export default function App() {
                   onOpenAt={openAt}
                   onReveal={revealFile}
                   revealedFolder={revealedFolder}
-                  onFileAction={readOnly ? undefined : setFileAction}
+                  onFileAction={readOnly ? undefined : onFileAction}
                   onMoveInto={readOnly ? undefined : moveInto}
                 />
               }>

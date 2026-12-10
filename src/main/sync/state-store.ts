@@ -10,17 +10,19 @@ export function writePrivate(file: string, value: unknown): void {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const temp = `${file}.${randomUUID()}.tmp`;
   const fd = fs.openSync(temp, 'wx', 0o600);
-  try { fs.writeFileSync(fd, JSON.stringify(value)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-  try { fs.renameSync(temp, file); } catch (error) { fs.rmSync(temp, { force: true }); throw error; }
+  try {
+    try { fs.writeFileSync(fd, JSON.stringify(value)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    fs.renameSync(temp, file);
+  } catch (error) { fs.rmSync(temp, { force: true }); throw error; }
 }
 
 /** The JSON writePrivate wrote, or null when there is none. Damage stops sync; it is never reset. */
-export function readPrivate(file: string): unknown {
+export function readPrivate(file: string, maxBytes = 64 * 1024): unknown {
   try {
     // One handle for the size check and the read, so both see the same file.
     const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
     try {
-      if (fs.fstatSync(fd).size > 64 * 1024) throw new SyncError('state', 'Sync key file is too large');
+      if (fs.fstatSync(fd).size > maxBytes) throw new SyncError('state', 'Sync key file is too large');
       return JSON.parse(fs.readFileSync(fd, 'utf8'));
     } finally { fs.closeSync(fd); }
   } catch (error) {

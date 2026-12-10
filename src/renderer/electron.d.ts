@@ -1,3 +1,20 @@
+export type PublishTarget =
+  | { kind: 'cloudflare'; account: string; project: string }
+  | { kind: 'netlify'; site: string }
+  | { kind: 'vercel'; project: string; team?: string }
+  | { kind: 's3'; endpoint: string; region: string; bucket: string; prefix?: string; publicBase?: string };
+export interface PublishFile { path: string; size: number; sha256: string }
+export interface PublishPreview {
+  hash: string; files: PublishFile[]; strippedLinks: string[]; blocked: string[];
+  /** Secret-scan hits and other problems; any one blocks publishing. */
+  errors: string[];
+  added: string[]; changed: string[]; removed: string[];
+}
+export interface PublishDeployment {
+  kind: PublishTarget['kind']; ref: string; target: PublishTarget; url: string;
+  status: 'partial' | 'complete'; publishedAt: number; fileCount: number; removable: boolean;
+}
+
 import type { SettingsSection } from '../shared/workspace-windows';
 import type { WorkspaceEntries } from '../shared/workspace-walk';
 
@@ -162,6 +179,25 @@ export interface ElectronAPI {
   }) => Promise<{ success: boolean; error?: string }>;
   /** A note or Neuron document changed on disk, or a text file (JSON, YAML, ...), which is not a note; or anything went away. */
   onNotesChanged: (callback: (event: 'add' | 'change' | 'unlink', path: string) => void) => () => void;
+
+  publish: {
+    targets(): Promise<{ success: boolean; targets?: PublishTarget[]; error?: string }>;
+    saveTarget(target: PublishTarget): Promise<{ success: boolean; error?: string }>;
+    deleteTarget(kind: PublishTarget['kind']): Promise<{ success: boolean; error?: string }>;
+    saveToken(kind: PublishTarget['kind'], token: string): Promise<{ success: boolean; error?: string }>;
+    clearToken(kind: PublishTarget['kind']): Promise<{ success: boolean; error?: string }>;
+    test(kind: PublishTarget['kind']): Promise<{ success: boolean; error?: string }>;
+    /** Stages every note marked `publish: true` outside the workspace; nothing is sent. */
+    preview(dir: string, kind: PublishTarget['kind'], noindex: boolean): Promise<{ success: boolean; preview?: PublishPreview; error?: string }>;
+    /** Uploads exactly the confirmed preview; resolves once the publish log holds the deployment. */
+    publish(dir: string, kind: PublishTarget['kind'], hash: string): Promise<{ success: boolean; url?: string; ref?: string; error?: string }>;
+    unpublish(dir: string, kind: PublishTarget['kind'], ref: string): Promise<{ success: boolean; error?: string }>;
+    deployments(dir: string): Promise<{ success: boolean; deployments?: PublishDeployment[]; damaged?: PublishTarget['kind'][]; error?: string }>;
+    /** Settings: the notes a workspace window's "Publish…" named, handed over once. */
+    takeSelection(): Promise<{ success: boolean; workspace?: string | null; paths?: string[] }>;
+    /** Workspace windows: the notes to highlight in Settings' preview. */
+    select(paths: string[]): Promise<{ success: boolean }>;
+  };
 
   /** Setup is restricted to Settings; workspace actions use the sender's workspace. */
   sync: {

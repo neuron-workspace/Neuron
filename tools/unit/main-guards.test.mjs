@@ -27,6 +27,7 @@ const bundle = await build({ stdin: { contents: `
   export { activityEnabled, setActivityEnabled } from './src/main/ipc/activity';
   export { compareProviderConflict, resolveProviderConflict } from './src/main/sync/provider-conflicts';
   export { parseWebDavTarget, parseWebDavCredentials } from './src/main/sync/webdav-setup';
+  export { notePathsOf } from './src/main/ipc/publish/selection';
 `, resolveDir: process.cwd(), loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', write: false });
 const policy = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'));
 
@@ -39,7 +40,7 @@ const asts = mainFiles.map((file) => ts.createSourceFile(path.basename(file.path
 const topLevel = asts.flatMap((ast) => ast.statements.map((node) => ({ node, ast })));
 const statementText = ({ node, ast }) => node.getText(ast).replace(/^export\s+/, '');
 const helpers = new Set(['entryOf', 'windowOf', 'repoOf', 'resolveInRepo', 'ownsPty', 'safeSettingsKey', 'isRecord', 'SECRETS_KEY', 'saveQueue', 'ownSaves', 'diskText',
-  'storedSecret', 'readSecret', 'CONNECTOR_NAMES', 'connectorValues', 'moveEntry', 'syncTarget', 'runningSync', 'syncAction', 'webDavConfigOf', 'syncConfigOf']);
+  'failure', 'publishWorkspace', 'publishKind', 'storedSecret', 'readSecret', 'CONNECTOR_NAMES', 'connectorValues', 'moveEntry', 'syncTarget', 'runningSync', 'syncAction', 'webDavConfigOf', 'syncConfigOf']);
 // Walk every nesting level. A new handler cannot silently fall outside this test.
 function registrations(ast) {
   const found = [];
@@ -97,6 +98,14 @@ const keychain = { codec: { available: true } };
 // What the stubbed TLS handshake of webdav:fingerprint reports.
 let discovered = { pin: 'P'.repeat(43) + '=', trusted: false };
 const ai = { generateText: effect('generateText') };
+const publishHandover = [];
+const publishCall = (name, value) => (...args) => { effects.push([name, ...args]); return value; };
+const publishService = {
+  list: publishCall('publishList', []), save: publishCall('publishSave'), remove: publishCall('publishRemove'),
+  saveToken: publishCall('publishSaveToken'), clearToken: publishCall('publishClearToken'), test: publishCall('publishTest', Promise.resolve()),
+  preview: publishCall('publishPreview', { hash: 'a'.repeat(64) }), publish: publishCall('publishPublish', Promise.resolve({ url: 'https://site.example/', ref: 'c'.repeat(32) })),
+  unpublish: publishCall('publishUnpublish', Promise.resolve()), deployments: publishCall('publishDeployments', { deployments: [], damaged: [] }),
+};
 const context = vm.createContext({
   parseWebDavTarget: policy.parseWebDavTarget, parseWebDavCredentials: policy.parseWebDavCredentials, storeOf: () => null, pendingSyncSetup: new Map(), pairingHosts: new Map(),
   appWindows, ptyOwner: new Map([[7, 1]]), syncHosts: new Map(), webDavHosts: new Map(), syncEnabled: () => true,
@@ -151,6 +160,10 @@ const context = vm.createContext({
   ptyHistory: new Map([[7, 'history']]),
   shell: { showItemInFolder: (dir) => revealed.push(dir) },
   repoInfo: (dir) => ({ path: dir }),
+  // Publish: the service and the selection hand-over record every call that reaches them.
+  usableRepo: (dir) => dir, notePathsOf: policy.notePathsOf,
+  publishSelection: { set: (workspace, paths) => { effects.push(['publishSelect', workspace, paths]); publishHandover.push({ workspace, paths }); }, take: () => publishHandover.shift() ?? null },
+  service: () => publishService,
   sessions: { get: effect('sessionGet'), revoke: effect('revoke') },
   moveRefusal: policy.moveRefusal, normalizeRelative: policy.normalizeRelative, samePath: policy.samePath, tableMetaMove: policy.tableMetaMove,
   fileKind: policy.fileKind, walkWorkspace: () => ({ files: ['inside.md'] }), setTimeout,
@@ -207,6 +220,12 @@ const contracts = {
   'diagnostics:open-logs': [],
   'htmx-views:open': ['view.html', 'dark'], 'htmx-views:approve': ['view.html', 'a'.repeat(64)],
   'htmx-views:close': ['session-id'], 'htmx-views:reset-approval': ['view.html'], 'htmx-views:list-trusted': [],
+  'publish:targets': [], 'publish:target-save': [{ kind: 'netlify', site: 'site' }], 'publish:target-delete': ['netlify'],
+  'publish:token-save': ['netlify', 'token'], 'publish:token-clear': ['netlify'], 'publish:test-connection': ['netlify'],
+  'publish:preview': ['/recent', 'netlify', true], 'publish:publish': ['/recent', 'netlify', 'a'.repeat(64)], 'publish:unpublish': ['/recent', 'netlify', 'c'.repeat(32)],
+  'publish:deployments': ['/recent'], 'publish:selection': [],
+  // A workspace window may only name its own notes for Settings to highlight.
+  'workspace:publish-select': [['note.md']],
   // Sync: the Settings window only (it loads no plugins).
   'sync:provider-list': [], 'sync:provider-compare': ['/recent', 'note (1).md'],
   'sync:provider-resolve': ['/recent', 'note (1).md', 'note.md', 'mine', 'a'.repeat(64), 'b'.repeat(64)],
@@ -318,7 +337,7 @@ async function rejectArgs(name, args, senderEvent = event) {
   badTypes++;
 }
 // A workspace window -- where renderer plugins run -- cannot drive sync at all, even with valid arguments.
-for (const name of Object.keys(contracts).filter((n) => n.startsWith('sync:') || n === 'webdav:setup' || n === 'webdav:fingerprint')) await rejectArgs(name, contracts[name]);
+for (const name of Object.keys(contracts).filter((n) => n.startsWith('sync:') || n.startsWith('publish:') || n === 'webdav:setup' || n === 'webdav:fingerprint')) await rejectArgs(name, contracts[name]);
 // Exercise WebDAV input validation as an authorized Settings sender, before any network or keychain work.
 entry.kind = 'settings';
 context.usableRepo = () => true;
@@ -392,6 +411,54 @@ for (const [name, args] of Object.entries(contracts)) {
       await rejectArgs(name, invalid);
     }
   }
+}
+// Publish, from the Settings window: every argument is checked before the service sees it, and
+// only a workspace on the recent list is named. (Above, a workspace sender is refused outright.)
+{
+  entry.kind = 'settings';
+  const publishNames = Object.keys(contracts).filter((n) => n.startsWith('publish:'));
+  for (const name of publishNames) {
+    const args = contracts[name];
+    for (let index = 0; index < args.length; index++) {
+      for (const bad of wrongTypes) {
+        if (bad === args[index] || (typeof args[index] === 'object' && bad && !Array.isArray(bad) && Object.getPrototypeOf(bad) === Object.prototype)) continue;
+        const invalid = [...args]; invalid[index] = bad;
+        await rejectArgs(name, invalid);
+      }
+    }
+  }
+  for (const [name, args] of [
+    ['publish:preview', ['/elsewhere', 'netlify', true]], ['publish:preview', ['/recent', 'github', true]], ['publish:preview', ['/recent', '__proto__', false]],
+    ['publish:publish', ['/recent', 'netlify', 'A'.repeat(64)]], ['publish:publish', ['/recent', 'netlify', 'a'.repeat(63)]], ['publish:publish', ['/elsewhere', 'netlify', 'a'.repeat(64)]],
+    ['publish:unpublish', ['/recent', 'netlify', '../'.repeat(10) + 'ab']], ['publish:unpublish', ['/recent', 'netlify', 'C'.repeat(32)]], ['publish:unpublish', ['/elsewhere', 'netlify', 'c'.repeat(32)]],
+    ['publish:deployments', ['/elsewhere']], ['publish:token-save', ['netlify', '']], ['publish:token-save', ['netlify', 'x'.repeat(16385)]],
+    ['publish:target-delete', ['constructor']], ['publish:test-connection', ['github']], ['publish:target-save', [[{ kind: 'netlify', site: 'site' }]]],
+  ]) await rejectArgs(name, args);
+  // Valid calls reach the service once each, with the workspace main found in the recent list.
+  for (const name of publishNames.filter((n) => n !== 'publish:selection')) {
+    const before = effects.length;
+    const result = await handlers.get(name)(event, ...contracts[name]);
+    assert.equal(result.success, true, name);
+    const reached = effects.splice(before);
+    assert.equal(reached.length, 1, `${name} reaches the service once`);
+    if (contracts[name][0] === '/recent') assert.equal(reached[0][1], '/recent', `${name} names the known workspace`);
+  }
+  assert.equal(JSON.stringify(await handlers.get('publish:publish')(event, ...contracts['publish:publish'])), JSON.stringify({ success: true, url: 'https://site.example/', ref: 'c'.repeat(32) }));
+  effects.splice(-1);
+  // The hand-over: Settings cannot name notes; a workspace window names its own workspace's, once.
+  assert.equal((await handlers.get('workspace:publish-select')(event, ['note.md'])).success, false, 'Settings cannot set a selection');
+  // The handlers run in another realm: compare as JSON.
+  const takeSelection = async () => JSON.stringify(await handlers.get('publish:selection')(event));
+  assert.equal(await takeSelection(), JSON.stringify({ success: true, workspace: null, paths: [] }));
+  entry.kind = 'workspace';
+  assert.equal((await handlers.get('publish:selection')(event)).success, false, 'a workspace window cannot read the selection');
+  for (const bad of [['../outside.md'], ['/abs.md'], ['C:/abs.md'], ['a\\b.md'], ['note.txt'], ['.'], [''], Array(10001).fill('a.md')]) await rejectArgs('workspace:publish-select', [bad]);
+  assert.equal((await handlers.get('workspace:publish-select')(event, ['docs/note.md', 'docs/note.md'], '/elsewhere')).success, true);
+  assert.deepEqual(effects.splice(-1), [['publishSelect', '/workspace', ['docs/note.md']]], 'the selection is for the sender\'s own workspace');
+  entry.kind = 'settings';
+  assert.equal(await takeSelection(), JSON.stringify({ success: true, workspace: '/workspace', paths: ['docs/note.md'] }));
+  assert.equal(await takeSelection(), JSON.stringify({ success: true, workspace: null, paths: [] }), 'handed over once');
+  entry.kind = 'workspace';
 }
 for (const name of ['window:set-overlay-colors', 'ai:complete', 'plugin:net-request', 'notes:log-error']) await rejectArgs(name, [{}]);
 for (const base of ['', 'not-a-hash', 'A'.repeat(64), 'a'.repeat(63)]) await rejectArgs('notes:write', ['note.md', 'content', base]);

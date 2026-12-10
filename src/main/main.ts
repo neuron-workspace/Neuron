@@ -28,6 +28,7 @@ import { registerSettingsIpc, migrateConnectorSecrets } from './ipc/settings';
 import { registerTerminalIpc, disposeWindowPtys, killAllPtys } from './ipc/terminal';
 import { registerAiIpc } from './ipc/ai';
 import { registerBoardExportIpc } from './ipc/board-export';
+import { registerPublishIpc } from './ipc/publish';
 import { registerNotesIpc } from './ipc/notes';
 import { registerWorkspaceIpc, ensureDefaultRepo, rememberRepo } from './ipc/workspace';
 import { registerSyncIpc, reconcileSync, setWriteJournal, syncHosts, webDavHosts, stopWebDav } from './ipc/sync';
@@ -279,6 +280,7 @@ function createWindow(kind: WindowKind = 'workspace', repo: string | null = save
 // ==========================================================================
 
 registerSyncIpc();
+registerPublishIpc();
 registerWindowIpc({ createWindow });
 registerSettingsIpc();
 registerWorkspaceIpc({ openWorkspace, bindRepo });

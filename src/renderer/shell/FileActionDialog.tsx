@@ -5,7 +5,7 @@ import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 
 /** Rename or "Move to…", for a file or a folder, asked for from the sidebar or the explorer. */
-export interface FileAction { kind: 'rename' | 'move'; path: string; folder: boolean }
+export interface FileAction { kind: 'rename' | 'move' | 'publish'; path: string; folder: boolean }
 
 const parentOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
 const leafOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
@@ -21,7 +21,7 @@ export function nameProblem(name: string): string {
   return '';
 }
 
-export default function FileActionDialog({ action, folders, onClose, onMove }: {
+export default function FileActionDialog({ action: asked, folders, onClose, onMove }: {
   action: FileAction | null;
   /** Every folder in the workspace, for Move to…. */
   folders: string[];
@@ -29,6 +29,8 @@ export default function FileActionDialog({ action, folders, onClose, onMove }: {
   /** Rename or move; resolves to an error to show, or null when it is done. */
   onMove: (from: string, to: string) => Promise<string | null>;
 }) {
+  // "Publish…" has no dialog here (usePublishAction handles it).
+  const action = asked?.kind === 'publish' ? null : asked;
   const [name, setName] = useState('');
   const [filter, setFilter] = useState('');
   const [error, setError] = useState('');
