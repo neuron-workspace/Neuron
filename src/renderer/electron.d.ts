@@ -41,7 +41,7 @@ export interface SyncWorkspace extends RepositoryInfo {
   open: boolean;
   /** The sync folder, or a description of the S3 store, once set up. */
   store: string | null;
-  storeKind: 'folder' | 's3' | 'graph' | 'dropbox' | 'drive' | 'neuron' | 'peer' | 'webdav' | null;
+  storeKind: 'folder' | 's3' | 'graph' | 'dropbox' | 'drive' | 'neuron' | 'peer' | 'webdav' | `plain-${import('../shared/plain-cloud').PlainCloudKind}` | null;
   /** An S3 access key is saved for this workspace. The key itself never comes back. */
   s3Key: boolean;
   /** The OneDrive, Dropbox or Google Drive app this workspace is signed in to. No token ever comes back. */
@@ -201,6 +201,7 @@ export interface ElectronAPI {
 
   /** Setup is restricted to Settings; workspace actions use the sender's workspace. */
   sync: {
+    connectPlainCloud: (dir: string, target: import('../shared/plain-cloud').PlainCloudForm) => Promise<SyncResult>;
     webDavFingerprint: (dir: string, target: { url: string }) => Promise<SyncResult & { fingerprint?: string | null }>;
     webDavSetup: (dir: string, target: { url: string; spkiPin?: string }, credentials: { username: string; password: string }) => Promise<SyncResult>;
     webDavNow: () => Promise<SyncResult>;

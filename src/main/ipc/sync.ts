@@ -17,9 +17,12 @@ import {
   describeStore, OAuthTokens, oauthAccess, parseNeuronTarget, parseOAuthOverrides, parseStoreTarget, providerFor,
   sameOAuthStore, signIn, signOut, storeOf, STORE_NAMES, tokenStoreFor, type OAuthOverrides,
 } from '../sync/store-setup';
-import { createWorkspaceIO } from '../sync/workspace-io';
+import { createWorkspaceIO, createWebDavWorkspace as createMirrorWorkspace } from '../sync/workspace-io';
 import { WebDavRunner, forgetWebDavState } from '../sync/webdav-runner';
 import { WebDavScheduler } from '../sync/webdav-scheduler';
+import { parsePlainCloudConfig, type PlainCloudConfig } from '../sync/plain-cloud-target';
+import { PlainCloudRunner } from '../sync/plain-cloud-runner';
+import { disconnectPlainCloud } from '../sync/plain-cloud-auth';
 import { parseWebDavTarget, parseWebDavCredentials, WebDavCredentialStore, type WebDavTarget } from '../sync/webdav-setup';
 import { WebDavClient, probeWebDav } from '../sync/webdav-client';
 import { discoverSpki } from '../sync/sync-network';
@@ -31,10 +34,11 @@ import {
 } from './context';
 import { saveQueue } from './notes';
 import { secretCodec } from './settings';
+import { plainCloudConnecting, registerPlainCloudIpc } from './plain-cloud';
 
 let writeJournal: WriteJournal | null = null;
 export const syncHosts = new Map<string, { dir: string; host: SyncHost }>();
-export const webDavHosts = new Map<string, { dir: string; host: WebDavScheduler; config: string }>();
+export const mirrorHosts = new Map<string, { dir: string; host: WebDavScheduler; config: string; cloud?: PlainCloudRunner }>();
 
 /** Saved by WebDAV setup; malformed targets never reach the network. */
 function webDavConfigOf(dir: string): { target: WebDavTarget; label: string } | null {
@@ -44,9 +48,25 @@ function webDavConfigOf(dir: string): { target: WebDavTarget; label: string } | 
   try { return { target: parseWebDavTarget(entry.target), label: entry.label }; } catch { return null; }
 }
 
-export function stopWebDav(): void {
-  for (const { host } of webDavHosts.values()) host.stop();
-  webDavHosts.clear();
+function plainCloudConfigOf(dir: string): PlainCloudConfig | null {
+  const all = readSettings().sync as { workspaces?: Record<string, unknown> } | undefined;
+  return parsePlainCloudConfig(all?.workspaces?.[folderKey(dir)]);
+}
+
+const mirrorConfigOf = (dir: string) => webDavConfigOf(dir) ?? plainCloudConfigOf(dir);
+const mirrorInUse = (dir: string) => mirrorConfigOf(dir) || plainCloudConnecting(dir);
+
+export function stopSync(): void {
+  for (const { host } of syncHosts.values()) host.stop();
+  syncHosts.clear();
+  for (const { host, cloud } of mirrorHosts.values()) { host.stop(); void cloud?.stop(); }
+  mirrorHosts.clear();
+}
+
+export function syncFileChanged(dir: string): void {
+  const key = folderKey(dir);
+  syncHosts.get(key)?.host.touch();
+  mirrorHosts.get(key)?.host.touch();
 }
 
 /** The journal sync writes through; set once the app is ready. */
@@ -130,16 +150,16 @@ function newSyncHost(dir: string, journal: WriteJournal): SyncHost {
 }
 
 /** Save or clear one workspace's sync settings in the main-only `sync` key. */
-function saveSyncConfig(dir: string, config: SyncConfig | null): boolean {
+function saveSyncConfig(dir: string, config: SyncConfig | PlainCloudConfig | null): boolean {
   const settings = readSettings();
   const all = settings.sync && typeof settings.sync === 'object' ? settings.sync as { workspaces?: Record<string, SyncConfig> } : {};
   const workspaces: Record<string, unknown> = { ...(all.workspaces && typeof all.workspaces === 'object' ? all.workspaces : {}) };
-  if (config) workspaces[folderKey(dir)] = { ...config, store: typeof config.store === 'string' ? { kind: 'folder', path: config.store } : config.store };
+  if (config) workspaces[folderKey(dir)] = 'store' in config && typeof config.store === 'string' ? { ...config, store: { kind: 'folder', path: config.store } } : config;
   else delete workspaces[folderKey(dir)];
   settings.sync = { ...all, workspaces };
   if (!writeSettings(settings)) return false;
   // From now on the saved S3 key goes to this store only.
-  if (config && typeof config.store !== 'string' && config.store.kind === 's3') {
+  if (config && 'store' in config && typeof config.store !== 'string' && config.store.kind === 's3') {
     try { s3Keys().bind(folderKey(dir), config.store); } catch { /* a damaged credentials file: start refuses, with its message */ }
   }
   return true;
@@ -264,26 +284,31 @@ export function reconcileSync(): void {
     host.stop();
     syncHosts.delete(key);
   }
-  for (const [key, { dir, host, config }] of webDavHosts) {
-    if (shown.has(key) && JSON.stringify(webDavConfigOf(dir)) === config) continue;
+  for (const [key, { dir, host, config, cloud }] of mirrorHosts) {
+    if (shown.has(key) && JSON.stringify(mirrorConfigOf(dir)) === config) continue;
     host.stop();
-    webDavHosts.delete(key);
+    void cloud?.stop();
+    mirrorHosts.delete(key);
   }
   for (const [key, dir] of shown) {
-    const dav = webDavConfigOf(dir);
-    if (dav && !webDavHosts.has(key) && !syncHosts.has(key)) {
+    const mirror = mirrorConfigOf(dir);
+    if (mirror && !mirrorHosts.has(key) && !syncHosts.has(key)) {
       const deps = { root: dir, journal, queue: saveQueue, trash: (file: string) => shell.trashItem(file) };
-      const runner = new WebDavRunner({ ...deps, userData: app.getPath('userData'), codec: secretCodec(), ...dav });
+      const auth = { userData: app.getPath('userData'), codec: secretCodec() };
+      const runner = 'kind' in mirror
+        ? new PlainCloudRunner({ ...auth, overrides: testOAuth() }, mirror, dir, key, createMirrorWorkspace(deps, mirror.label))
+        : new WebDavRunner({ ...deps, ...auth, ...mirror });
+      const cloud = runner instanceof PlainCloudRunner ? runner : undefined;
       const host = new WebDavScheduler({ run: () => runner.run(), list: () => createWorkspaceIO(deps).list(), onStatus: (status) => {
         for (const entry of appWindows.values()) {
-          if (entry.kind === 'workspace' && entry.repo && folderKey(entry.repo) === key && !entry.window.isDestroyed()) entry.window.webContents.send('webdav:status', status);
+          if (!cloud && entry.kind === 'workspace' && entry.repo && folderKey(entry.repo) === key && !entry.window.isDestroyed()) entry.window.webContents.send('webdav:status', status);
         }
         notifySyncChanged();
       } });
-      webDavHosts.set(key, { dir, host, config: JSON.stringify(dav) });
+      mirrorHosts.set(key, { dir, host, config: JSON.stringify(mirror), cloud });
       host.start();
     }
-    if (syncHosts.has(key) || dav) continue;
+    if (syncHosts.has(key) || mirror) continue;
     const config = syncConfigOf(dir);
     if (!config) continue;
     const host = newSyncHost(dir, journal);
@@ -293,12 +318,17 @@ export function reconcileSync(): void {
 }
 
 export function registerSyncIpc(): void {
+  registerPlainCloudIpc({
+    target: syncTarget, save: saveSyncConfig, label: deviceLabel, overrides: testOAuth,
+    occupied: (dir) => !!(syncConfigOf(dir) || mirrorConfigOf(dir) || pendingSyncSetup.has(folderKey(dir)) || pairingHosts.has(folderKey(dir))),
+    changed: () => { reconcileSync(); notifySyncChanged(); },
+  });
   // D45: focus starts a short burst of passes for an S3 store (a folder store ignores it).
   app.on('browser-window-focus', (_event, window) => {
     for (const entry of appWindows.values()) {
       if (entry.window === window && entry.kind === 'workspace' && entry.repo) {
         syncHosts.get(folderKey(entry.repo))?.host.focus();
-        webDavHosts.get(folderKey(entry.repo))?.host.focus();
+        mirrorHosts.get(folderKey(entry.repo))?.host.focus();
       }
     }
   });
@@ -307,7 +337,7 @@ export function registerSyncIpc(): void {
   ipcMain.handle('sync:status', async (event) => {
     const entry = entryOf(event);
     if (!entry || entry.kind !== 'workspace' || !entry.repo) return null;
-    const status = syncHosts.get(folderKey(entry.repo))?.host.current() ?? webDavHosts.get(folderKey(entry.repo))?.host.current();
+    const status = syncHosts.get(folderKey(entry.repo))?.host.current() ?? mirrorHosts.get(folderKey(entry.repo))?.host.current();
     const providers = await listProviderConflicts(entry.repo);
     const conflicts = new Set([...(status?.conflictFiles ?? []), ...providers]).size;
     return status || conflicts ? { state: status?.state ?? 'idle', reason: status?.reason ?? null, conflicts } : null;
@@ -316,7 +346,8 @@ export function registerSyncIpc(): void {
   ipcMain.handle('webdav:now', async (event, ...args: unknown[]) => {
     const entry = entryOf(event);
     if (args.length || !entry || entry.kind !== 'workspace' || !entry.repo || !syncEnabled()) return { success: false, error: 'Not available here.' };
-    const host = webDavHosts.get(folderKey(entry.repo))?.host;
+    const running = mirrorHosts.get(folderKey(entry.repo));
+    const host = running && !running.cloud ? running.host : undefined;
     if (!host) return { success: false, error: 'WebDAV is not running for this workspace.' };
     const status = await host.pass();
     return status.state === 'paused' || status.state === 'alarm' ? { success: false, error: status.reason } : { success: true };
@@ -332,16 +363,17 @@ export function registerSyncIpc(): void {
       const key = folderKey(dir);
       const config = includeSync ? syncConfigOf(dir) : null;
       const dav = includeSync ? webDavConfigOf(dir) : null;
+      const cloud = includeSync ? plainCloudConfigOf(dir) : null;
       const store = config?.store;
       return {
         ...repoInfo(dir), missing: !isFolder(dir), open: shown.has(key),
-        store: dav ? dav.target.url : store === undefined ? null : typeof store === 'string' ? store : describeStore(store),
-        storeKind: dav ? 'webdav' : store === undefined ? null : typeof store === 'string' ? 'folder' : store.kind,
+        store: cloud ? `${STORE_NAMES[cloud.target.provider.kind]} · ${cloud.target.folder}` : dav ? dav.target.url : store === undefined ? null : typeof store === 'string' ? store : describeStore(store),
+        storeKind: cloud ? `plain-${cloud.target.provider.kind}` : dav ? 'webdav' : store === undefined ? null : typeof store === 'string' ? 'folder' : store.kind,
         // Whether an S3 key is saved, and which OneDrive/Dropbox app is signed in; no key or token leaves main.
         s3Key: includeSync && s3Keys().has(key),
         oauth: includeSync ? ((s) => s && { kind: s.kind, clientId: s.clientId ?? '' })(OAuthTokens.signedIn(app.getPath('userData'), key)) : null,
         pending: includeSync ? pendingSyncSetup.get(key)?.recoveryKey ?? null : null,
-        status: includeSync ? syncHosts.get(key)?.host.current() ?? webDavHosts.get(key)?.host.current() ?? null : null,
+        status: includeSync ? syncHosts.get(key)?.host.current() ?? mirrorHosts.get(key)?.host.current() ?? null : null,
         providerConflicts: isFolder(dir) ? await listProviderConflicts(dir) : [],
       };
     }));
@@ -393,14 +425,14 @@ export function registerSyncIpc(): void {
   ipcMain.handle('webdav:setup', async (event, dir: unknown, rawTarget: unknown, rawCredentials: unknown, ...extra: unknown[]) => {
     const workspace = syncTarget(event, dir);
     if (!workspace || extra.length) return { success: false, error: 'Not available here.' };
-    if (syncConfigOf(workspace.dir) || webDavConfigOf(workspace.dir) || (pendingSyncSetup.has(folderKey(workspace.dir)) || pairingHosts.has(folderKey(workspace.dir)))) return { success: false, error: 'This workspace already syncs.' };
+    if (syncConfigOf(workspace.dir) || mirrorInUse(workspace.dir) || (pendingSyncSetup.has(folderKey(workspace.dir)) || pairingHosts.has(folderKey(workspace.dir)))) return { success: false, error: 'This workspace already syncs.' };
     try {
       // With a confirmed pin, only that key is trusted; without one, only a publicly trusted certificate.
       const target = parseWebDavTarget(rawTarget), credentials = parseWebDavCredentials(rawCredentials);
       const keys = new WebDavCredentialStore(app.getPath('userData'), secretCodec());
       await probeWebDav(new WebDavClient(target.url, credentials.username, credentials.password, { spkiPin: target.spkiPin }));
       // Recheck after the network probe, which may overlap another setup.
-      if (syncConfigOf(workspace.dir) || webDavConfigOf(workspace.dir) || (pendingSyncSetup.has(folderKey(workspace.dir)) || pairingHosts.has(folderKey(workspace.dir)))) throw new Error('This workspace already syncs.');
+      if (syncConfigOf(workspace.dir) || mirrorInUse(workspace.dir) || (pendingSyncSetup.has(folderKey(workspace.dir)) || pairingHosts.has(folderKey(workspace.dir)))) throw new Error('This workspace already syncs.');
       const key = folderKey(workspace.dir);
       forgetWebDavState(app.getPath('userData'), workspace.dir);
       keys.save(key, target, credentials);
@@ -416,12 +448,12 @@ export function registerSyncIpc(): void {
   ipcMain.handle('sync:setup', async (event, dir: unknown, s3?: unknown) => {
     const target = syncTarget(event, dir);
     if (!target) return { success: false, error: 'Sync can only be set up from Settings, for a workspace Neuron knows.' };
-    if (syncConfigOf(target.dir) || webDavConfigOf(target.dir)) return { success: false, error: 'This workspace already syncs.' };
+    if (syncConfigOf(target.dir) || mirrorInUse(target.dir)) return { success: false, error: 'This workspace already syncs.' };
     const chosen = await chooseStore(target.entry, target.dir, 'create', s3);
     if (!chosen.store) return { success: false, error: chosen.error };
     try {
       const made = await withSyncHost(target.dir, (host) => host.create(chosen.store!, deviceLabel()));
-      if (webDavConfigOf(target.dir)) throw new Error('This workspace already syncs.');
+      if (mirrorInUse(target.dir)) throw new Error('This workspace already syncs.');
       pendingSyncSetup.set(folderKey(target.dir), made);
       notifySyncChanged();
       // Shown once, here only. Main checks the typed-back part before anything is saved.
@@ -455,12 +487,12 @@ export function registerSyncIpc(): void {
     const target = syncTarget(event, dir);
     if (!target) return { success: false, error: 'Sync can only be set up from Settings, for a workspace Neuron knows.' };
     if (typeof recoveryKey !== 'string' || recoveryKey.length > 200) return { success: false, error: 'Enter the recovery key.' };
-    if (syncConfigOf(target.dir) || webDavConfigOf(target.dir)) return { success: false, error: 'This workspace already syncs.' };
+    if (syncConfigOf(target.dir) || mirrorInUse(target.dir)) return { success: false, error: 'This workspace already syncs.' };
     const chosen = await chooseStore(target.entry, target.dir, 'join', s3);
     if (!chosen.store) return { success: false, error: chosen.error };
     try {
       const config = await withSyncHost(target.dir, (host) => host.join(chosen.store!, recoveryKey, deviceLabel()));
-      if (webDavConfigOf(target.dir)) throw new Error('This workspace already syncs.');
+      if (mirrorInUse(target.dir)) throw new Error('This workspace already syncs.');
       const conflict = syncIdConflict(target.dir, config.workspaceId);
       if (conflict) return { success: false, error: conflict };
       if (!saveSyncConfig(target.dir, config)) return { success: false, error: 'Settings could not be saved.' };
@@ -478,15 +510,15 @@ export function registerSyncIpc(): void {
     const key = folderKey(target.dir);
     try {
       if (action === 'start') {
-        if (syncConfigOf(target.dir) || webDavConfigOf(target.dir)) return { success: false, error: 'This workspace already syncs.' };
+        if (syncConfigOf(target.dir) || mirrorInUse(target.dir)) return { success: false, error: 'This workspace already syncs.' };
         if (!writeJournal) return { success: false, error: 'Sync is not ready yet.' };
         const chosen = await chooseStore(target.entry, target.dir, 'join', s3);
         if (!chosen.store) return { success: false, error: chosen.error };
-        if (webDavConfigOf(target.dir)) return { success: false, error: 'This workspace already syncs.' };
+        if (mirrorInUse(target.dir)) return { success: false, error: 'This workspace already syncs.' };
         // A new start replaces an old one: its request leaves the mailbox first.
         const previous = pairingHosts.get(key);
         if (previous) { pairingHosts.delete(key); await previous.pairNewCancel().catch(() => undefined); previous.stop(); }
-        if (webDavConfigOf(target.dir)) return { success: false, error: 'This workspace already syncs.' };
+        if (mirrorInUse(target.dir)) return { success: false, error: 'This workspace already syncs.' };
         const host = newSyncHost(target.dir, writeJournal);
         pairingHosts.set(key, host);
         await host.pairNewStart(chosen.store, deviceLabel());
@@ -501,7 +533,7 @@ export function registerSyncIpc(): void {
       if (step.state === 'added' && step.config) {
         pairingHosts.delete(key);
         host.stop();
-        if (webDavConfigOf(target.dir)) throw new Error('This workspace already syncs.');
+        if (mirrorInUse(target.dir)) throw new Error('This workspace already syncs.');
         const conflict = syncIdConflict(target.dir, step.config.workspaceId);
         if (conflict) return { success: false, error: conflict };
         if (!saveSyncConfig(target.dir, step.config)) return { success: false, error: 'Settings could not be saved.' };
@@ -641,8 +673,8 @@ export function registerSyncIpc(): void {
   ipcMain.handle('sync:now', async (event, dir: unknown, ...extra: unknown[]) => {
     const target = syncTarget(event, dir);
     if (!target || extra.length) return { success: false, error: 'Not available here.' };
-    const dav = webDavHosts.get(folderKey(target.dir))?.host;
-    if (dav) { const status = await dav.pass(); return status.state === 'paused' || status.state === 'alarm' ? { success: false, error: status.reason } : { success: true }; }
+    const mirror = mirrorHosts.get(folderKey(target.dir))?.host;
+    if (mirror) { const status = await mirror.pass(); return status.state === 'paused' || status.state === 'alarm' ? { success: false, error: status.reason } : { success: true }; }
     return syncAction((host) => host.pass())(event, dir);
   });
   ipcMain.handle('sync:approve', syncAction((host, token) => {
@@ -651,13 +683,21 @@ export function registerSyncIpc(): void {
   }));
   ipcMain.handle('sync:clear-alarm', syncAction((host) => host.clearAlarm()));
 
-  ipcMain.handle('sync:disable', (event, dir: unknown) => {
+  ipcMain.handle('sync:disable', async (event, dir: unknown) => {
     const target = syncTarget(event, dir);
     if (!target) return { success: false, error: 'Not available here.' };
-    pendingSyncSetup.delete(folderKey(target.dir));
+    const key = folderKey(target.dir);
+    const cloud = plainCloudConfigOf(target.dir);
+    const runner = mirrorHosts.get(key)?.cloud;
+    pendingSyncSetup.delete(key);
     const ok = saveSyncConfig(target.dir, null);
     reconcileSync();
     notifySyncChanged();
-    return { success: ok };
+    if (!ok || !cloud) return { success: ok };
+    try {
+      await runner?.stop();
+      const revoked = await disconnectPlainCloud({ userData: app.getPath('userData'), codec: secretCodec(), overrides: testOAuth() }, cloud);
+      return { success: true, ...(revoked ? {} : { error: 'Disconnected here. Remove Neuron’s access in your provider account settings.' }) };
+    } catch { return { success: true, error: 'Disconnected. The local sign-in could not be removed.' }; }
   });
 }

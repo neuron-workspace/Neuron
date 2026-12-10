@@ -59,7 +59,7 @@ export function createOAuthStore(config: OAuthStoreConfig, token: AccessToken, o
   throw new SyncError('workspace', 'Unknown sync store kind.');
 }
 
-export abstract class RestStore implements ObjectStore {
+export class RestTransport {
   private agents = new Map<string, PinnedAgents>();
   constructor(private token: AccessToken, protected options: RestStoreOptions) {}
 
@@ -137,6 +137,13 @@ export abstract class RestStore implements ObjectStore {
     try { const data = JSON.parse(reply.body.toString()); const code = data?.error?.code ?? data?.error_summary; return typeof code === 'string' ? code : ''; } catch { return ''; }
   }
   protected ok(reply: Reply): void { if (reply.status < 200 || reply.status >= 300) throw new Error(`Remote store request failed (HTTP ${reply.status})`); }
+  close(): void {
+    for (const agent of this.agents.values()) { agent.httpAgent.destroy(); agent.httpsAgent.destroy(); }
+    this.agents.clear();
+  }
+}
+
+export abstract class RestStore extends RestTransport implements ObjectStore {
   protected checkRead(name: string, max: number): void { checkObjectName(name); if (!Number.isSafeInteger(max) || max < 0) throw new SyncError('size', 'Invalid read limit'); }
   protected checkRemove(name: string): void { checkObjectName(name); if (!name.startsWith('mailbox/')) throw new SyncError('name', 'Only mailbox objects may be removed'); }
   /** After an ambiguous write, the stored bytes decide: ours is 'created' (as S3Store), others 'exists', none null. */

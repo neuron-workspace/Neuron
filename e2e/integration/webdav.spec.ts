@@ -1,8 +1,8 @@
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test, expect, keychain, openSettings } from './fixtures';
+import { test, expect, keychain, openSettings } from '../fixtures';
 // @ts-expect-error The shared fake is JavaScript.
-import { startFakeWebDav } from '../tools/unit/helpers/fake-webdav.mjs';
+import { startFakeWebDav } from '../../tools/unit/helpers/fake-webdav.mjs';
 
 test('sets up WebDAV and shows mirror conflicts', async ({ app, page, workspace }) => {
   const fake = await startFakeWebDav();

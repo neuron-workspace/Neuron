@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { usePlugins } from '../plugins/host';
 import {
   Sparkles, PanelRight, PanelBottom, PanelsTopLeft, Search,
-  FolderGit2, ChevronDown, FolderOpen, FolderPlus, Cloud, Focus, RotateCcw, Settings2, Settings, Blocks, Network, SlidersHorizontal, X } from 'lucide-react';
+  FolderGit2, ChevronDown, FolderOpen, FolderPlus, Cloud, Focus, RotateCcw, Settings2, Settings, Blocks, Network, Share2, SlidersHorizontal, X } from 'lucide-react';
 import type { RecentWorkspace, RepositoryInfo } from '../electron.d';
 import type { WorkbenchLayout } from '../lib/layout';
 import {
@@ -17,6 +17,7 @@ import { isMac, platform } from '../lib/platform';
 import { formatChord } from '../features/editor/keybindings';
 import { parentFolder, sharedName } from '../features/workspace/workspace-names';
 import { useWorkspaceActions } from '../features/workspace/workspace-actions';
+import ShareWorkspaceDialog from '../features/workspace/ShareWorkspaceDialog';
 
 interface TitleBarProps {
   /** Saved-layouts control, rendered at the right of the bar. */
@@ -105,6 +106,7 @@ export function WorkspaceDropdown(props: Pick<TitleBarProps, 'repository' | 'rec
   const workspaceTemplates = useWorkspaceTemplates();
   const { templates } = workspaceTemplates;
   const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   return (
     <>
         <DropdownMenu>
@@ -131,11 +133,12 @@ export function WorkspaceDropdown(props: Pick<TitleBarProps, 'repository' | 'rec
               </>
             )}
             <DropdownMenuSeparator />
-            {repository && <DropdownMenuItem onSelect={() => window.alert('Share this folder using Google Drive, OneDrive, Dropbox, iCloud or your folder provider. Invite people in the provider\'s sharing controls, then have them open the shared folder in Neuron. Set view-only access in the provider.')}>Share...</DropdownMenuItem>}
+            {repository && <DropdownMenuItem onSelect={() => setShareOpen(true)}><Share2 className="h-4 w-4" /> Share…</DropdownMenuItem>}
             {repository && <DropdownMenuItem onClick={props.onOpenWorkspaceSettings}><SlidersHorizontal className="h-4 w-4" /> Workspace settings…</DropdownMenuItem>}
             <DropdownMenuItem onClick={props.onManageWorkspaces}><Settings2 className="h-4 w-4" /> Manage workspaces…</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        {shareOpen && repository && <ShareWorkspaceDialog key={repository.path} repository={repository} onClose={() => setShareOpen(false)} />}
         <WorkspaceTemplatesDialog open={templatesOpen} onOpenChange={setTemplatesOpen} {...workspaceTemplates} />
     </>
   );

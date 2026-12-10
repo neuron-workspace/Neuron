@@ -81,6 +81,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // Sync (setup is restricted to Settings; workspace actions use the sender's workspace)
   sync: {
+    connectPlainCloud: (dir: string, target: import('../shared/plain-cloud').PlainCloudForm) => ipcRenderer.invoke('plain-cloud:connect', dir, target),
     webDavFingerprint: (dir: string, target: { url: string }) => ipcRenderer.invoke('webdav:fingerprint', dir, target),
     webDavSetup: (dir: string, target: { url: string; spkiPin?: string }, credentials: { username: string; password: string }) => ipcRenderer.invoke('webdav:setup', dir, target, credentials),
     webDavNow: () => ipcRenderer.invoke('webdav:now'),

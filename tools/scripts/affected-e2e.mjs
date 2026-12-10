@@ -29,6 +29,7 @@ export const areas = [
   [/^(shell\/(TitleBar|NeuronMark)\.tsx|lib\/(platform|theme)\.ts)$/, ['window-chrome']],
   [/^lib\/theme\.ts$/, ['workspace']],
   [/^features\/settings\/(SyncPage|SyncNotice|SyncS3|SyncOAuth|SyncNeuron)\.tsx$/, ['sync', 'sync-s3', 'sync-oauth']],
+  [/^features\/(settings\/(SyncPage|SyncCloudFolder|SyncWebDav)|workspace\/ShareWorkspaceDialog)\.tsx$/, ['plain-cloud', 'webdav']],
   [/^features\/(publish\/.*|settings\/Publish(?:Page|Notes|PreviewDialog)\.tsx)$/, ['publish']],
 ];
 
@@ -48,13 +49,14 @@ export const mainAreas = [
   // notes, settings, workspace, window, ai) serves many, so it runs all.
   [/^ipc\/terminal\.ts$/, ['terminal']],
   [/^ipc\/sync\.ts$/, ['sync', 'sync-s3', 'sync-oauth']],
+  [/^(ipc\/(sync|plain-cloud)\.ts|sync\/(plain-[^/]+|webdav-[^/]+|path-policy|workspace-io|rest-stores)\.ts)$/, ['plain-cloud', 'webdav']],
   [/^ipc\/publish(?:\.ts|-stage\.ts|\/.*)$/, ['publish']],
 ];
 
 // A detailed spec (the full suite) belongs to a feature: a change to it on dev
 // runs that feature's integration spec. Benchmarks are never selected.
 export const detailedSpecs = {
-  board: ['surfaces'], 'all-files': ['surfaces'], app: ['workspace'], 'crash-reporter': ['workspace'],
+  board: ['surfaces'], 'board-export': ['surfaces'], 'all-files': ['surfaces'], app: ['workspace'], 'crash-reporter': ['workspace'],
   'csv-tables': ['tables'], 'database-views': ['tables'], database: ['tables'], 'db-virtualization': ['tables'],
   'dock-groups': ['layout'], layout: ['layout'], panels: ['layout'], 'saved-layouts': ['layout'], sidebar: ['layout'], 'workspace-layout-config': ['layout'],
   'editor-groups': ['editor'], 'editor-split': ['editor'], 'live-editing': ['editor'], 'preview-tabs': ['editor'],

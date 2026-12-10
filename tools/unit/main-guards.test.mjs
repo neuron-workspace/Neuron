@@ -28,6 +28,7 @@ const bundle = await build({ stdin: { contents: `
   export { compareProviderConflict, resolveProviderConflict } from './src/main/sync/provider-conflicts';
   export { parseWebDavTarget, parseWebDavCredentials } from './src/main/sync/webdav-setup';
   export { notePathsOf } from './src/main/ipc/publish/selection';
+  export { parsePlainCloudConfig, parsePlainCloudTarget } from './src/main/sync/plain-cloud-target';
 `, resolveDir: process.cwd(), loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', write: false });
 const policy = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'));
 
@@ -40,7 +41,8 @@ const asts = mainFiles.map((file) => ts.createSourceFile(path.basename(file.path
 const topLevel = asts.flatMap((ast) => ast.statements.map((node) => ({ node, ast })));
 const statementText = ({ node, ast }) => node.getText(ast).replace(/^export\s+/, '');
 const helpers = new Set(['entryOf', 'windowOf', 'repoOf', 'resolveInRepo', 'ownsPty', 'safeSettingsKey', 'isRecord', 'SECRETS_KEY', 'saveQueue', 'ownSaves', 'diskText',
-  'failure', 'publishWorkspace', 'publishKind', 'storedSecret', 'readSecret', 'CONNECTOR_NAMES', 'connectorValues', 'moveEntry', 'syncTarget', 'runningSync', 'syncAction', 'webDavConfigOf', 'syncConfigOf']);
+  'failure', 'publishWorkspace', 'publishKind', 'storedSecret', 'readSecret', 'CONNECTOR_NAMES', 'connectorValues', 'moveEntry', 'syncTarget', 'runningSync', 'syncAction', 'webDavConfigOf', 'syncConfigOf',
+  'plainCloudConfigOf', 'mirrorConfigOf', 'mirrorInUse', 'plainCloudConnecting', 'connecting']);
 // Walk every nesting level. A new handler cannot silently fall outside this test.
 function registrations(ast) {
   const found = [];
@@ -108,7 +110,8 @@ const publishService = {
 };
 const context = vm.createContext({
   parseWebDavTarget: policy.parseWebDavTarget, parseWebDavCredentials: policy.parseWebDavCredentials, storeOf: () => null, pendingSyncSetup: new Map(), pairingHosts: new Map(),
-  appWindows, ptyOwner: new Map([[7, 1]]), syncHosts: new Map(), webDavHosts: new Map(), syncEnabled: () => true,
+  parsePlainCloudConfig: policy.parsePlainCloudConfig, parsePlainCloudTarget: policy.parsePlainCloudTarget,
+  appWindows, ptyOwner: new Map([[7, 1]]), syncHosts: new Map(), mirrorHosts: new Map(), syncEnabled: () => true,
   ipcMain: { handle: (name, fn) => handlers.set(name, fn), on: (name, fn) => handlers.set(name, fn) },
   path, process, randomBytes, Object, Date: { now: () => 123 }, URL,
   // The only network step of webdav:fingerprint; denied senders must never reach it.
@@ -116,7 +119,7 @@ const context = vm.createContext({
   Buffer,
   validPdfExport: policy.validPdfExport, boardImageData: policy.boardImageData, workspaceWritable: policy.workspaceWritable, isPermissionError: policy.isPermissionError,
   activityEnabled: policy.activityEnabled, setActivityEnabled: policy.setActivityEnabled, recentActivity: (dir) => { effect('activity')(dir); return []; },
-  openSettingsOpener: () => '/workspace', usableRepo: () => true, isInstallWorkspace: () => false, isFolder: () => true,
+  openSettingsOpener: () => '/workspace', isInstallWorkspace: () => false, isFolder: () => true,
   listedWorkspaces: (recent) => recent.map((dir) => ({ dir })), listProviderConflicts: async () => [],
   compareProviderConflict: policy.compareProviderConflict, resolveProviderConflict: policy.resolveProviderConflict, writeJournal: {}, notifySyncChanged: effect('syncChanged'),
   dialog: { showSaveDialog: async () => { effect('saveDialog')(); return { canceled: true }; } },
@@ -187,12 +190,12 @@ const context = vm.createContext({
     unlinkSync: (file) => removed.push(file),
   },
 });
-context.deps = { getRepoRoot: (event) => context.checkEntry(event)?.repo ?? null };
+context.deps = { getRepoRoot: (event) => context.checkEntry(event)?.repo ?? null, target: (...args) => context.plainTarget(...args), occupied: () => false };
 context.openSafe = (_root, file) => context.fs.promises.open(file);
 context.mkdirSafeSync = (_root, dir) => context.fs.mkdirSync(dir, { recursive: true });
 context.unlinkSafeSync = (_root, file) => context.fs.unlinkSync(file);
 context.renameSafe = (_root, from, to) => context.fs.promises.rename(from, to);
-vm.runInContext(outputText + '\nglobalThis.checkEntry = entryOf;', context);
+vm.runInContext(outputText + '\nglobalThis.checkEntry = entryOf; globalThis.plainTarget = syncTarget;', context);
 assert.equal(handlers.size, calls.length, 'every registration has a unique tested channel');
 // Valid argument specimens, including explicit no-argument contracts. Adding a
 // channel requires choosing its contract here, even if it happens to fail closed.
@@ -233,6 +236,7 @@ const contracts = {
   'webdav:setup': ['/recent', { url: 'https://example.com/dav/' }, { username: 'user', password: 'secret' }], 'webdav:now': [],
   // Opens a TLS handshake to a host the sender names: Settings only, and it returns only the server key's pin.
   'webdav:fingerprint': ['/recent', { url: 'https://example.com/dav/' }],
+  'plain-cloud:connect': ['/recent', { provider: { kind: 'dropbox', clientId: 'dropbox123456' }, folder: 'Project' }],
   'sync:join': ['/recent', 'recovery key'], 'sync:now': ['/recent'], 'sync:approve': ['/recent', 'a'.repeat(64)],
   'sync:clear-alarm': ['/recent'], 'sync:disable': ['/recent'],
   'sync:pair-new': ['/recent', 'start'], 'sync:pair-add': ['/recent', 'accept', 'a'.repeat(32)],
@@ -301,7 +305,7 @@ await handlers.get('terminal:write')(event, 7, 'owned');
 await handlers.get('terminal:resize')(event, 7, 90, 30);
 assert.deepEqual(effects.splice(0), [['ptyWrite', 'owned'], ['ptyResize', 90, 30]]);
 let davCalls = 0;
-context.webDavHosts.set(policy.folderKey('/workspace'), { host: { pass: async () => { davCalls++; return { state: 'idle' }; } } });
+context.mirrorHosts.set(policy.folderKey('/workspace'), { host: { pass: async () => { davCalls++; return { state: 'idle' }; } } });
 assert.equal((await handlers.get('webdav:now')(event)).success, true);
 assert.equal((await handlers.get('webdav:now')(event, '/other')).success, false);
 assert.equal((await handlers.get('webdav:now')(otherEvent)).success, false);
@@ -310,7 +314,7 @@ assert.equal((await handlers.get('webdav:now')(event)).success, false);
 entry.kind = 'workspace';
 assert.equal(davCalls, 1);
 appWindows.delete(2);
-context.webDavHosts.clear();
+context.mirrorHosts.clear();
 const assertFailure = (name, result) => {
   if (name === 'settings:get') assert.equal(result, null, name);
   else if (name === 'settings:has-secret') assert.equal(result, false, name);
@@ -337,10 +341,15 @@ async function rejectArgs(name, args, senderEvent = event) {
   badTypes++;
 }
 // A workspace window -- where renderer plugins run -- cannot drive sync at all, even with valid arguments.
-for (const name of Object.keys(contracts).filter((n) => n.startsWith('sync:') || n.startsWith('publish:') || n === 'webdav:setup' || n === 'webdav:fingerprint')) await rejectArgs(name, contracts[name]);
+for (const name of Object.keys(contracts).filter((n) => n.startsWith('sync:') || n.startsWith('publish:') || n === 'webdav:setup' || n === 'webdav:fingerprint' || n === 'plain-cloud:connect')) await rejectArgs(name, contracts[name]);
 // Exercise WebDAV input validation as an authorized Settings sender, before any network or keychain work.
 entry.kind = 'settings';
-context.usableRepo = () => true;
+for (const args of [
+  ['/unknown', contracts['plain-cloud:connect'][1]],
+  ['/recent', { ...contracts['plain-cloud:connect'][1], folder: '../private' }],
+  ['/recent', { ...contracts['plain-cloud:connect'][1], provider: { kind: 'dropbox', clientId: 'dropbox123456', apiOrigin: 'http://127.0.0.1:3000' } }],
+  [...contracts['plain-cloud:connect'], 'extra'],
+]) await rejectArgs('plain-cloud:connect', args);
 for (const args of [
   ['/unknown', contracts['webdav:fingerprint'][1]],
   ['/recent', { url: 'https://example.com/dav/', spkiPin: 'A'.repeat(43) + '=' }],
@@ -384,13 +393,13 @@ context.OAuthTokens = { signedIn: () => null };
 context.app = { getPath: () => '/data' };
 const davKey = policy.folderKey('/recent');
 settings.sync = { workspaces: { [davKey]: { kind: 'webdav', target: { url: 'https://example.com/dav/' }, label: 'Device' } } };
-context.webDavHosts.set(davKey, { host: { current: () => ({ state: 'idle', conflictFiles: ['note (conflict, Device, date).md'] }), pass: async () => ({ state: 'idle' }) } });
+context.mirrorHosts.set(davKey, { host: { current: () => ({ state: 'idle', conflictFiles: ['note (conflict, Device, date).md'] }), pass: async () => ({ state: 'idle' }) } });
 const davRow = (await handlers.get('sync:list')(event))[0];
 assert.equal(davRow.storeKind, 'webdav');
 assert.equal(davRow.status.conflictFiles[0], 'note (conflict, Device, date).md');
 assert.equal((await handlers.get('sync:now')(event, '/recent')).success, true);
 assert.equal((await handlers.get('sync:now')(event, '/recent', 'extra')).success, false);
-context.webDavHosts.clear(); delete settings.sync;
+context.mirrorHosts.clear(); delete settings.sync;
 entry.kind = 'workspace';
 const wrongTypes = [null, undefined, 42, true, {}, [], ['text'], new Date(), new Uint8Array([1])];
 for (const [name, args] of Object.entries(contracts)) {

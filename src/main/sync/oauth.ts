@@ -5,6 +5,7 @@ import { postForm } from './oauth-network';
 export interface ProviderConfig {
   authUrl: string; tokenUrl: string; revokeUrl?: string; scopes: string[]; clientId: string;
   extraAuthParams?: Record<string, string>;
+  loopbackPort?: number;
 }
 export interface Tokens { accessToken: string; refreshToken?: string; expiresIn?: number; tokenType: string }
 export interface TokenStore { get(): Promise<Tokens | null>; set(tokens: Tokens): Promise<void>; delete(): Promise<void> }
@@ -36,7 +37,7 @@ export async function authorize(provider: ProviderConfig, options: { openBrowser
     for (const [key, value] of Object.entries(provider.extraAuthParams ?? {})) url.searchParams.set(key, value);
     for (const [key, value] of Object.entries({ response_type: 'code', client_id: provider.clientId, redirect_uri: redirect, scope: provider.scopes.join(' '), state, code_challenge: challenge, code_challenge_method: 'S256' })) url.searchParams.set(key, value);
     await options.openBrowser(url.toString());
-  });
+  }, provider.loopbackPort);
   return tokensFrom(await postForm(provider.tokenUrl, new URLSearchParams({ grant_type: 'authorization_code', code: result.code, redirect_uri: result.redirect, client_id: provider.clientId, code_verifier: verifier })));
 }
 
