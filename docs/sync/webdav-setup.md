@@ -4,6 +4,8 @@ With experimental sync enabled, open **Settings → Sync** and select **WebDAV**
 
 WebDAV plain sync stores readable files and their real paths on the server. Choose a dedicated remote folder and protect access to it. Use HTTPS and a separate app password for each device. The server must honor conditional writes and provide strong ETags; a connection test will refuse an incompatible server.
 
+For incoming changes to an existing local file, Neuron keeps the live local file and saves the incoming content beside it as a conflict copy. Mirror downloads require a filesystem that supports hard links for atomic file creation.
+
 ## Self-signed certificates (NAS, home servers)
 
 A server with a publicly trusted certificate connects without extra steps. If the certificate is not publicly trusted (for example, a self-signed certificate on a Synology or QNAP NAS), Settings shows the server's key fingerprint (SPKI-SHA256, base64) before connecting. Compare it with the fingerprint from the server itself, then confirm. On the server, or any computer that reaches it directly, this prints the fingerprint:

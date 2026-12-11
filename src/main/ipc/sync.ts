@@ -17,7 +17,7 @@ import {
   describeStore, OAuthTokens, oauthAccess, parseNeuronTarget, parseOAuthOverrides, parseStoreTarget, providerFor,
   sameOAuthStore, signIn, signOut, storeOf, STORE_NAMES, tokenStoreFor, type OAuthOverrides,
 } from '../sync/store-setup';
-import { createWorkspaceIO, createWebDavWorkspace as createMirrorWorkspace } from '../sync/workspace-io';
+import { createWorkspaceIO } from '../sync/workspace-io';
 import { WebDavRunner, forgetWebDavState } from '../sync/webdav-runner';
 import { WebDavScheduler } from '../sync/webdav-scheduler';
 import { parsePlainCloudConfig, type PlainCloudConfig } from '../sync/plain-cloud-target';
@@ -38,7 +38,9 @@ import { plainCloudConnecting, registerPlainCloudIpc } from './plain-cloud';
 
 let writeJournal: WriteJournal | null = null;
 export const syncHosts = new Map<string, { dir: string; host: SyncHost }>();
-export const mirrorHosts = new Map<string, { dir: string; host: WebDavScheduler; config: string; cloud?: PlainCloudRunner }>();
+export const mirrorHosts = new Map<string, { dir: string; host: WebDavScheduler; config: string; cloud: boolean }>();
+const mirrorDrains = new Map<string, Promise<void>>();
+let stoppingSync = false;
 
 /** Saved by WebDAV setup; malformed targets never reach the network. */
 function webDavConfigOf(dir: string): { target: WebDavTarget; label: string } | null {
@@ -57,9 +59,10 @@ const mirrorConfigOf = (dir: string) => webDavConfigOf(dir) ?? plainCloudConfigO
 const mirrorInUse = (dir: string) => mirrorConfigOf(dir) || plainCloudConnecting(dir);
 
 export function stopSync(): void {
+  stoppingSync = true;
   for (const { host } of syncHosts.values()) host.stop();
   syncHosts.clear();
-  for (const { host, cloud } of mirrorHosts.values()) { host.stop(); void cloud?.stop(); }
+  for (const { host } of mirrorHosts.values()) void host.stop();
   mirrorHosts.clear();
 }
 
@@ -277,6 +280,7 @@ const syncAction = (run: (host: SyncHost, arg: unknown) => Promise<unknown>) => 
 export function reconcileSync(): void {
   const journal = writeJournal;
   if (!journal || !syncEnabled()) return;
+  if (stoppingSync) return;
   const shown = new Map<string, string>();
   for (const entry of appWindows.values()) if (entry.kind === 'workspace' && entry.repo) shown.set(folderKey(entry.repo), entry.repo);
   for (const [key, { dir, host }] of syncHosts) {
@@ -284,22 +288,28 @@ export function reconcileSync(): void {
     host.stop();
     syncHosts.delete(key);
   }
-  for (const [key, { dir, host, config, cloud }] of mirrorHosts) {
+  for (const [key, { dir, host, config }] of mirrorHosts) {
     if (shown.has(key) && JSON.stringify(mirrorConfigOf(dir)) === config) continue;
-    host.stop();
-    void cloud?.stop();
     mirrorHosts.delete(key);
+    const drained = host.stop();
+    mirrorDrains.set(key, drained);
+    void drained.then(() => {
+      mirrorDrains.delete(key);
+      reconcileSync();
+      if (!stoppingSync) notifySyncChanged();
+    });
   }
   for (const [key, dir] of shown) {
+    if (mirrorDrains.has(key)) continue;
     const mirror = mirrorConfigOf(dir);
     if (mirror && !mirrorHosts.has(key) && !syncHosts.has(key)) {
       const deps = { root: dir, journal, queue: saveQueue, trash: (file: string) => shell.trashItem(file) };
       const auth = { userData: app.getPath('userData'), codec: secretCodec() };
       const runner = 'kind' in mirror
-        ? new PlainCloudRunner({ ...auth, overrides: testOAuth() }, mirror, dir, key, createMirrorWorkspace(deps, mirror.label))
-        : new WebDavRunner({ ...deps, ...auth, ...mirror });
-      const cloud = runner instanceof PlainCloudRunner ? runner : undefined;
-      const host = new WebDavScheduler({ run: () => runner.run(), list: () => createWorkspaceIO(deps).list(), onStatus: (status) => {
+        ? new PlainCloudRunner({ ...auth, overrides: testOAuth() }, mirror, key, deps)
+        : new WebDavRunner({ ...deps, ...auth, ...mirror }, key);
+      const cloud = runner instanceof PlainCloudRunner;
+      const host = new WebDavScheduler({ run: signal => runner.run(signal), list: () => runner.list(), onStatus: (status) => {
         for (const entry of appWindows.values()) {
           if (!cloud && entry.kind === 'workspace' && entry.repo && folderKey(entry.repo) === key && !entry.window.isDestroyed()) entry.window.webContents.send('webdav:status', status);
         }
@@ -430,10 +440,13 @@ export function registerSyncIpc(): void {
       // With a confirmed pin, only that key is trusted; without one, only a publicly trusted certificate.
       const target = parseWebDavTarget(rawTarget), credentials = parseWebDavCredentials(rawCredentials);
       const keys = new WebDavCredentialStore(app.getPath('userData'), secretCodec());
+      const key = folderKey(workspace.dir);
+      await mirrorDrains.get(key);
+      if (folderKey(workspace.dir) !== key) throw new Error('The workspace folder changed while setting up WebDAV.');
       await probeWebDav(new WebDavClient(target.url, credentials.username, credentials.password, { spkiPin: target.spkiPin }));
       // Recheck after the network probe, which may overlap another setup.
       if (syncConfigOf(workspace.dir) || mirrorInUse(workspace.dir) || (pendingSyncSetup.has(folderKey(workspace.dir)) || pairingHosts.has(folderKey(workspace.dir)))) throw new Error('This workspace already syncs.');
-      const key = folderKey(workspace.dir);
+      if (folderKey(workspace.dir) !== key) throw new Error('The workspace folder changed while setting up WebDAV.');
       forgetWebDavState(app.getPath('userData'), workspace.dir);
       keys.save(key, target, credentials);
       const settings = readSettings();
@@ -688,14 +701,13 @@ export function registerSyncIpc(): void {
     if (!target) return { success: false, error: 'Not available here.' };
     const key = folderKey(target.dir);
     const cloud = plainCloudConfigOf(target.dir);
-    const runner = mirrorHosts.get(key)?.cloud;
     pendingSyncSetup.delete(key);
     const ok = saveSyncConfig(target.dir, null);
     reconcileSync();
+    if (ok) await mirrorDrains.get(key);
     notifySyncChanged();
     if (!ok || !cloud) return { success: ok };
     try {
-      await runner?.stop();
       const revoked = await disconnectPlainCloud({ userData: app.getPath('userData'), codec: secretCodec(), overrides: testOAuth() }, cloud);
       return { success: true, ...(revoked ? {} : { error: 'Disconnected here. Remove Neuron’s access in your provider account settings.' }) };
     } catch { return { success: true, error: 'Disconnected. The local sign-in could not be removed.' }; }

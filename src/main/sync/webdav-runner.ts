@@ -9,7 +9,7 @@ import { StateStore } from './state-store';
 import { WebDavClient, probeWebDav } from './webdav-client';
 import { mirrorWebDav } from './webdav-mirror';
 import { parseWebDavTarget, WebDavCredentialStore, type WebDavTarget } from './webdav-setup';
-import { createWebDavWorkspace, type WorkspaceIODeps } from './workspace-io';
+import { createWebDavWorkspace, pinMirrorRoot, type WorkspaceIODeps } from './workspace-io';
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 const stateSchema = z.object({
@@ -45,11 +45,20 @@ export function forgetWebDavState(userData: string, root: string): void {
 
 /** One configured workspace. Credentials are stored under its canonical root path. */
 export class WebDavRunner {
-  constructor(private readonly deps: WebDavRunnerDeps) {}
+  private readonly pin: ReturnType<typeof pinMirrorRoot>;
+  private readonly workspace: ReturnType<typeof createWebDavWorkspace>;
 
-  async run(): Promise<void> {
-    const root = fs.realpathSync(this.deps.root);
-    const key = folderKey(root);
+  constructor(private readonly deps: WebDavRunnerDeps, private readonly key = folderKey(deps.root)) {
+    this.pin = pinMirrorRoot(deps.root, key);
+    this.workspace = createWebDavWorkspace(deps, deps.label, this.pin);
+  }
+
+  list() { return this.workspace.list(); }
+
+  async run(signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
+    this.pin.check();
+    const { key } = this;
     if (running.has(key)) throw new Error('A WebDAV pass is already running for this workspace.');
     running.add(key);
     try {
@@ -63,8 +72,9 @@ export class WebDavRunner {
       const client = this.deps.createClient
         ? this.deps.createClient(target, credentials.username, credentials.password)
         : new WebDavClient(target.url, credentials.username, credentials.password, { spkiPin: target.spkiPin });
-      await probeWebDav(client);
-      const files = await mirrorWebDav(client, createWebDavWorkspace({ ...this.deps, root }, this.deps.label), previous?.files ?? {}, this.deps.label);
+      const files = await mirrorWebDav(client, this.workspace, previous?.files ?? {}, this.deps.label, { signal, beforeTransfer: () => probeWebDav(client, signal) });
+      signal?.throwIfAborted();
+      this.pin.check();
       await store.write({ version: 1, binding, files }, stateSchema);
     } finally {
       running.delete(key);

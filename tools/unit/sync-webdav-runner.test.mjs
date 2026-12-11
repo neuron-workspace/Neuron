@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import { loadSync } from './sync-test-helpers.mjs';
 import { startFakeWebDav } from './helpers/fake-webdav.mjs';
 
-const { WebDavRunner, WebDavClient, WebDavCredentialStore } = await loadSync('webdav-runner', ['webdav-runner', 'webdav-setup', 'webdav-client']);
+const { WebDavRunner, WebDavClient, WebDavCredentialStore, WebDavScheduler } = await loadSync('webdav-runner', ['webdav-runner', 'webdav-setup', 'webdav-client', 'webdav-scheduler']);
 const { outputFiles } = await build({ stdin: { contents: "export * from './src/main/journal'; export * from './src/main/save-file';", resolveDir: process.cwd(), loader: 'ts' }, bundle: true, platform: 'node', format: 'cjs', write: false });
 const modulePath = path.join(process.cwd(), 'tools', '.dav-runner-journal.cjs');
 fs.writeFileSync(modulePath, outputFiles[0].text);
@@ -70,6 +70,29 @@ try {
   const pass = slow.run(); await started;
   await assert.rejects(() => runner.run(), /already running/);
   release(); await pass;
+  let resumeList, inList;
+  const listing = new Promise(resolve => { inList = resolve; });
+  const held = new Promise(resolve => { resumeList = resolve; });
+  const disconnecting = new WebDavRunner({ ...deps, createClient: (...args) => {
+    const client = deps.createClient(...args), propfind = client.propfind.bind(client);
+    client.propfind = async p => { inList(); await held; return propfind(p); };
+    return client;
+  } });
+  fs.writeFileSync(path.join(root, 'after-stop.md'), 'local only');
+  await new WebDavClient(fake.url, 'user', 'password').put('after-stop-remote.md', Buffer.from('remote only'), { ifNoneMatch: '*' });
+  const scheduler = new WebDavScheduler({ run: signal => disconnecting.run(signal), list: async () => [], onStatus: () => {} });
+  const active = scheduler.pass();
+  await listing;
+  const queued = scheduler.pass();
+  let acknowledged = false;
+  const stopped = Promise.resolve(scheduler.stop()).then(() => { acknowledged = true; });
+  await Promise.resolve();
+  const stoppedWhileHeld = acknowledged;
+  resumeList();
+  await Promise.all([active, queued, stopped]);
+  assert.equal(stoppedWhileHeld, false);
+  assert.equal(await new WebDavClient(fake.url, 'user', 'password').get('after-stop.md', 100), null);
+  assert.equal(fs.existsSync(path.join(root, 'after-stop-remote.md')), false);
   store.save(key, target, { username: 'other', password: 'password' });
   await assert.rejects(() => runner.run(), /different server or account/);
   store.save(key, target, { username: 'user', password: 'password' });

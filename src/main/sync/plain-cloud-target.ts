@@ -3,7 +3,7 @@ import { DROPBOX_CALLBACK, ONEDRIVE_CALLBACK } from '../../shared/plain-cloud';
 import { parseOAuthTarget, providerFor, type OAuthOverrides } from './store-setup';
 import type { OAuthStoreConfig } from './types';
 
-export type PlainCloudTarget = { provider: OAuthStoreConfig; folder: string; driveWrite?: true };
+export type PlainCloudTarget = { provider: OAuthStoreConfig; folder: string };
 export type PlainCloudConfig = { kind: 'plain-cloud'; target: PlainCloudTarget; connection: string; folderId: string; label: string };
 
 export function parsePlainCloudTarget(raw: unknown, saved = false): PlainCloudTarget {
@@ -21,7 +21,7 @@ export function parsePlainCloudTarget(raw: unknown, saved = false): PlainCloudTa
     folder = folder.replace(/^\//, '').replace(/\/$/, '');
     if (!folder || unsafePath(folder)) throw new Error('Enter a folder path such as Shared/Project.');
   }
-  return config.kind === 'drive' && (!saved || extra.driveWrite) ? { provider: config, folder, driveWrite: true } : { provider: config, folder };
+  return { provider: config, folder };
 }
 
 export function parsePlainCloudConfig(raw: unknown): PlainCloudConfig | null {
@@ -46,9 +46,9 @@ export function parsePlainCloudConnect(raw: unknown) {
 
 export const plainCloudTokenKey = (connection: string) => `plain-cloud:${connection}`;
 
-export function plainCloudProvider(config: OAuthStoreConfig, overrides?: OAuthOverrides, driveWrite = false) {
+export function plainCloudProvider(config: OAuthStoreConfig, overrides?: OAuthOverrides) {
   const provider = providerFor(config, overrides);
   if (config.kind === 'graph') return { ...provider, scopes: ['Files.ReadWrite.All', 'offline_access'], loopbackPort: Number(new URL(ONEDRIVE_CALLBACK).port) };
-  if (config.kind === 'drive') return { ...provider, scopes: [driveWrite ? 'https://www.googleapis.com/auth/drive' : 'https://www.googleapis.com/auth/drive.readonly'] };
+  if (config.kind === 'drive') return { ...provider, scopes: ['https://www.googleapis.com/auth/drive.readonly'] };
   return { ...provider, loopbackPort: Number(new URL(DROPBOX_CALLBACK).port) };
 }

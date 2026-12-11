@@ -8,3 +8,10 @@ useDefault = true
 [[allowlists]]
 description = "sync format v1 test vectors"
 paths = ['''^tools[/\\]fixtures[/\\]sync-v1[/\\][^/\\]+\.json$''']
+
+# A throwaway self-signed certificate and key for the loopback WebDAV TLS test
+# (tools/unit/sync-webdav-tls.test.mjs), so that test runs without OpenSSL. It
+# is only ever served on 127.0.0.1 inside the test; it protects nothing.
+[[allowlists]]
+description = "loopback TLS test certificate"
+paths = ['''^tools[/\\]unit[/\\]fixtures[/\\]webdav-tls\.json$''']

@@ -11,8 +11,8 @@ const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('h
 export interface MirrorWorkspace {
   list(): Promise<WorkspaceFile[]>;
   read(path: string, maxBytes: number): Promise<Uint8Array | null>;
-  /** Verify the old hash inside the save queue and capture the pre-image before writing. */
-  compareAndWrite(path: string, expected: string | null, bytes: Uint8Array): Promise<boolean>;
+  /** False means the incoming content could not safely become the live file. */
+  compareAndWrite(path: string, expected: string | null, bytes: Uint8Array, signal?: AbortSignal): Promise<boolean>;
 }
 export type MirrorState = Record<string, { hash: string; etag: string }>;
 export interface MirrorClient {
@@ -26,25 +26,28 @@ const folders = (path: string) => path.split('/').slice(0, -1);
 const standardPath = (path: string) => !!path && !unsafePath(path) && !path.split('/').some((part) => part.startsWith('.') || /^~\$|\.tmp$|~$/i.test(part) || /^(desktop\.ini|thumbs\.db)$/i.test(part));
 const standardFile = (path: string) => !excluded({ path, size: 0, mtimeMs: 0 });
 
-function conflictPath(path: string, label: string, digest: string): string {
+export function mirrorConflictPath(path: string, label: string, digest: string, incoming = false): string {
   const slash = path.lastIndexOf('/');
   const name = path.slice(slash + 1);
   const dot = name.lastIndexOf('.');
   const extension = dot > 0 ? name.slice(dot).slice(0, 16) : '';
   const stem = dot > 0 ? name.slice(0, dot) : name;
   const who = label.normalize('NFC').replace(/[^\p{L}\p{N}_ -]/gu, '_').slice(0, 24) || 'device';
-  const tail = ` (conflict, ${who}, ${new Date().toISOString().slice(0, 10)} ${digest.slice(0, 12)})${extension}`;
+  // A retry on another day must still find the same copy.
+  const key = hash(Buffer.from(path + ':' + digest)).slice(0, 16);
+  const tail = ` (conflict, ${who}, ${incoming ? 'incoming ' : ''}${key})${extension}`;
   const copy = `${path.slice(0, slash + 1)}${Array.from(stem).slice(0, 24).join('')}${tail}`;
   return standardPath(copy) ? copy : `Recovered ${hash(Buffer.from(path)).slice(0, 12)}${tail}`;
 }
 
 /** Mirror ordinary files with the provider's compare-and-write operation. Omit put for a read-only import. */
 export async function mirrorPlainFiles(client: MirrorClient, workspace: MirrorWorkspace, previous: MirrorState, label: string,
-  options: { cancelled?: () => boolean; ignore?: (path: string) => unknown } = {}): Promise<MirrorState> {
+  options: { signal?: AbortSignal; check?: () => void; ignore?: (path: string) => unknown } = {}): Promise<MirrorState> {
+  const check = () => { options.signal?.throwIfAborted(); options.check?.(); };
   const remote = new Map<string, boolean>();
   const dirs = [''];
   for (const dir of dirs) {
-    if (options.cancelled?.()) return previous;
+    check();
     for (const entry of await client.propfind(dir)) {
       if (entry.path === dir) continue;
       if (!entry.path.startsWith(dir ? `${dir}/` : '') || entry.path.slice(dir ? dir.length + 1 : 0).includes('/')) throw new Error('Invalid cloud directory listing.');
@@ -75,6 +78,7 @@ export async function mirrorPlainFiles(client: MirrorClient, workspace: MirrorWo
     for (const name of folders(path)) {
       dir = dir ? `${dir}/${name}` : name;
       if (!remote.has(dir) && client.mkcol) {
+        check();
         try { await client.mkcol(dir); }
         catch (error) { try { await client.propfind(dir); } catch { throw error; } }
         remote.set(dir, true);
@@ -82,15 +86,16 @@ export async function mirrorPlainFiles(client: MirrorClient, workspace: MirrorWo
     }
   };
   const save = async (path: string, bytes: Uint8Array, digest: string, base?: { etag: string }) => {
-    if (!client.put || options.cancelled?.()) return null;
+    if (!client.put) return null;
     await ensureDirs(path);
+    check();
     if (!await client.put(path, bytes, base ? { ifMatch: base.etag } : { ifNoneMatch: '*' })) return null;
     const fresh = await client.get(path, MIRROR_MAX_FILE);
     return fresh && strongMirrorTag(fresh.etag) && hash(fresh.bytes) === digest ? { hash: digest, etag: fresh.etag } : null;
   };
   const state: MirrorState = Object.create(null);
   for (const path of new Set([...local, ...[...remote].filter(([, directory]) => !directory).map(([name]) => name)])) {
-    if (options.cancelled?.()) return previous;
+    check();
     if (!standardFile(path) || options.ignore?.(path)) continue;
     const base = Object.hasOwn(previous, path) ? previous[path] : undefined;
     const bytes = local.has(path) ? await workspace.read(path, MIRROR_MAX_FILE) : null;
@@ -99,7 +104,7 @@ export async function mirrorPlainFiles(client: MirrorClient, workspace: MirrorWo
     const localHash = bytes && hash(bytes);
     const fetched = download && { hash: hash(download.bytes), etag: download.etag! };
     if (base) state[path] = base;
-    if (options.cancelled?.()) return previous;
+    check();
     if (!download || !fetched) {
       if (bytes && localHash) {
         const saved = await save(path, bytes, localHash);
@@ -112,18 +117,21 @@ export async function mirrorPlainFiles(client: MirrorClient, workspace: MirrorWo
       if (saved) state[path] = saved;
     } else {
       if (bytes && localHash && localHash !== base?.hash) {
-        const copy = conflictPath(path, label, localHash);
+        const copy = mirrorConflictPath(path, label, localHash);
         if (client.put) {
           await ensureDirs(copy);
+          check();
           if (!await client.put(copy, bytes, { ifNoneMatch: '*' })) {
             const existing = await client.get(copy, MIRROR_MAX_FILE);
             if (!existing || hash(existing.bytes) !== localHash) throw new Error(`Cloud conflict copy already exists: ${copy}`);
           }
         }
         const existing = await workspace.read(copy, MIRROR_MAX_FILE);
-        if (existing ? hash(existing) !== localHash : !await workspace.compareAndWrite(copy, null, bytes)) throw new Error(`Local conflict copy already exists or changed: ${copy}`);
+        check();
+        if (existing ? hash(existing) !== localHash : !await workspace.compareAndWrite(copy, null, bytes, options.signal)) throw new Error(`Local conflict copy already exists or changed: ${copy}`);
       }
-      if (!options.cancelled?.() && await workspace.compareAndWrite(path, localHash, download.bytes)) state[path] = fetched;
+      check();
+      if (await workspace.compareAndWrite(path, localHash, download.bytes, options.signal)) state[path] = fetched;
     }
   }
   return state;

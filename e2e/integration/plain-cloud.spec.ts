@@ -125,7 +125,7 @@ test('mirrors readable files through a Dropbox folder connected from Settings', 
   }
 });
 
-test('syncs a Google Drive folder through Settings and keeps both versions of a concurrent edit', async ({ app, page, workspace }) => {
+test('imports a Google Drive folder through Settings and keeps both versions of a concurrent edit', async ({ app, page, workspace }) => {
   const helper = (name: string) => pathToFileURL(join(__dirname, '..', '..', 'tools', 'unit', 'helpers', name)).href;
   const { startFakeOAuth } = await import(helper('fake-oauth.mjs'));
   const { startFakePlainDrive } = await import(helper('fake-plain-drive.mjs'));
@@ -158,7 +158,7 @@ test('syncs a Google Drive folder through Settings and keeps both versions of a 
       return authUrl;
     }, { timeout: 30_000 }).not.toBe('');
     const params: URLSearchParams = oauth.capture(authUrl);
-    expect(params.get('scope')).toBe('https://www.googleapis.com/auth/drive');
+    expect(params.get('scope')).toBe('https://www.googleapis.com/auth/drive.readonly');
     expect(params.get('client_secret')).toBeNull();
     expect(params.get('code_challenge_method')).toBe('S256');
     const callback = new URL(params.get('redirect_uri')!);
@@ -167,28 +167,23 @@ test('syncs a Google Drive folder through Settings and keeps both versions of a 
     expect(await app.evaluate(async (_electron, url) => (await fetch(url)).status, callback.href)).toBe(200);
 
     await expect.poll(() => existsSync(remotePath) && readFileSync(remotePath, 'utf8'), { timeout: 30_000 }).toBe(REMOTE);
-    await expect.poll(() => [...drive.files.values()].some(file => file.name === 'Local.md' && file.data.toString() === LOCAL)).toBe(true);
     await expect(row.locator('[data-sync-status]')).toContainText('Up to date');
-    drive.beforeCreate = (meta: { name: string }) => {
-      if (meta.name === 'Remote.md') { drive.edit(original, external); drive.beforeCreate = null; }
-    };
+    drive.edit(original, external);
     writeFileSync(remotePath, UPDATED);
     await row.getByRole('button', { name: 'Sync now', exact: true }).click();
-    await expect.poll(() => [...drive.files.values()].some(file => file.name === 'Remote.md' && file.data.toString() === UPDATED), { timeout: 30_000 }).toBe(true);
-    await expect(row.locator('[data-sync-status]')).toContainText('Up to date');
-    await row.getByRole('button', { name: 'Sync now', exact: true }).click();
-    await expect.poll(() => readdirSync(workspace).filter(name => name === 'Remote.md' || name.startsWith('Remote (conflict, Drive,')).map(name => readFileSync(join(workspace, name), 'utf8')).sort(), { timeout: 30_000 })
-      .toEqual([external, UPDATED].sort());
+    await expect.poll(() => readdirSync(workspace).filter(name => name.startsWith('Remote (conflict,') && name.includes('incoming')).map(name => readFileSync(join(workspace, name), 'utf8')), { timeout: 30_000 })
+      .toEqual([external]);
+    expect(readFileSync(remotePath, 'utf8')).toBe(UPDATED);
     expect(drive.files.get(original).data.toString()).toBe(external);
     expect(readFileSync(localPath, 'utf8')).toBe(LOCAL);
-    expect(drive.requests.every(({ method }: { method: string }) => method === 'GET' || method === 'POST')).toBe(true);
+    expect(drive.requests.every(({ method }: { method: string }) => method === 'GET')).toBe(true);
     const listed = await settings.evaluate(() => (window as unknown as { electronAPI: { sync: { list(): Promise<unknown> } } }).electronAPI.sync.list());
     const visible = [JSON.stringify(listed), await settings.content(), await page.content(), authUrl].join('\n');
     for (const credential of [oauth.accessToken, oauth.refreshToken, oauth.clientSecret]) expect(visible).not.toContain(credential);
     await row.getByRole('button', { name: 'Turn off', exact: true }).click();
     await expect(row).toHaveAttribute('data-sync-state', 'off');
     await expect.poll(() => oauth.revoked).toBe(true);
-    expect(drive.files.size).toBe(3);
+    expect(drive.files.size).toBe(1);
   } finally {
     await drive.close();
     await oauth.close();

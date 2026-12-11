@@ -42,7 +42,7 @@ export default function SyncCloudFolder({ row, kind, connect, onChange }: {
   return (
     <form className="mt-3 grid gap-2 text-xs text-[var(--ink-secondary)]" onSubmit={(event) => void submit(event)}>
       <p>{kind === 'drive'
-        ? 'Sync readable files both ways. Google requests full Drive access. Neuron syncs the folder you choose and keeps concurrent edits as conflict copies.'
+        ? 'Import readable files from the selected folder using read-only Drive access. Local edits stay on this computer.'
         : `${name} and anyone with folder access can read the synced filenames and contents.`}</p>
       <label className="grid gap-1">{id}
         <Input autoComplete="off" spellCheck={false} required disabled={busy} value={clientId} onChange={(event) => setClientId(event.target.value)} />

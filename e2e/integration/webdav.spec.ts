@@ -29,9 +29,9 @@ test('sets up WebDAV and shows mirror conflicts', async ({ app, page, workspace 
     await row.getByRole('button', { name: 'Sync now' }).click();
     const conflicts = row.locator('[data-sync-conflict-list]');
     await expect(conflicts).toContainText('webdav-note (conflict,', { timeout: 30_000 });
-    expect(readFileSync(file, 'utf8')).toBe('remote change');
-    const copy = readdirSync(workspace).find(name => name.startsWith('webdav-note (conflict,'));
+    expect(readFileSync(file, 'utf8')).toBe('local change');
+    const copy = readdirSync(workspace).find(name => name.startsWith('webdav-note (conflict,') && name.includes('incoming'));
     expect(copy).toBeTruthy();
-    expect(readFileSync(join(workspace, copy!), 'utf8')).toBe('local change');
+    expect(readFileSync(join(workspace, copy!), 'utf8')).toBe('remote change');
   } finally { await fake.close(); }
 });
