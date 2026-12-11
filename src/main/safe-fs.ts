@@ -1,6 +1,6 @@
 // ponytail: residual race, accepted (P0-1). Bytes move only through handles
 // whose dev/ino is matched to the checked path after opening; what is left is
-// path-based, between the last re-check and the call (rename, unlink,
+// path-based, between the last re-check and the call (rename, link, unlink,
 // shell.trashItem take names): a link swapped in then is followed (renames are
 // verified after; unlink/trash cannot be), create/mkdir may leave an empty entry
 // outside the workspace (handle refused, no byte written). Windows has no
@@ -146,6 +146,9 @@ function compare(before: Snapshot, after: Snapshot): Snapshot {
 }
 const recheckSync = (root: string, file: string, before: Snapshot, missing = false) => compare(before, snapshotSync(root, file, missing));
 const recheck = async (root: string, file: string, before: Snapshot, missing = false) => compare(before, await snapshot(root, file, missing));
+function checkRootIdentity(snapshot: Snapshot, expected?: fs.BigIntStats): void {
+  if (expected && !same(expected, snapshot.chain.values().next().value!)) refusal();
+}
 
 /** Throws unless `file` (which may be missing) is inside `root` with no link on the way. */
 export function checkSafePath(root: string, file: string, missing = false): void { snapshotSync(root, file, missing); }
@@ -166,8 +169,9 @@ function verifyHandle(before: Snapshot, after: Snapshot, handleStat: fs.BigIntSt
  * (the identity check refuses whatever was opened); create re-checks before
  * opening too, to keep an O_EXCL create from landing outside the workspace.
  */
-export async function openSafe(root: string, file: string, mode: OpenMode = 'read'): Promise<fs.promises.FileHandle> {
+export async function openSafe(root: string, file: string, mode: OpenMode = 'read', rootIdentity?: fs.BigIntStats): Promise<fs.promises.FileHandle> {
   const before = await snapshot(root, file, mode === 'create');
+  checkRootIdentity(before, rootIdentity);
   testHook?.('before-open', file);
   if (mode === 'create') await recheck(root, file, before, true);
   const handle = await fs.promises.open(file, flags(mode), 0o666);
@@ -199,14 +203,16 @@ export function readSafeSync(root: string, file: string, limit = Infinity): Buff
   } finally { fs.closeSync(fd); }
 }
 
-export function mkdirSafeSync(root: string, directory: string): void {
+export function mkdirSafeSync(root: string, directory: string, rootIdentity?: fs.BigIntStats): void {
   const before = snapshotSync(root, directory, true);
+  checkRootIdentity(before, rootIdentity);
   fs.mkdirSync(directory, { recursive: true });
   recheckSync(root, directory, before);
 }
 
-export function unlinkSafeSync(root: string, file: string): void {
+export function unlinkSafeSync(root: string, file: string, rootIdentity?: fs.BigIntStats): void {
   const before = snapshotSync(root, file, false);
+  checkRootIdentity(before, rootIdentity);
   testHook?.('before-path-check', file);
   recheckSync(root, file, before);
   testHook?.('after-path-check', file);
@@ -222,15 +228,15 @@ export async function trashSafe(root: string, file: string, trash: (file: string
   await trash(file);
 }
 
-function verifyRename(root: string, to: string, source: Snapshot): void {
-  testHook?.('after-rename', to);
+function verifyDestination(root: string, to: string, source: Snapshot, operation: 'Rename' | 'Link'): void {
+  if (operation === 'Rename') testHook?.('after-rename', to);
   try {
     const destination = snapshotSync(root, to, false);
     if (path.relative(source.realRoot, destination.realRoot) !== '' || !destination.final || !same(source.final!, destination.final)) refusal();
   } catch (error) {
-    const failure = new Error(`Rename completed but destination verification FAILED for ${to}; inspect the workspace before continuing.`, { cause: error });
+    const failure = new Error(`${operation} completed but destination verification FAILED for ${to}; inspect the workspace before continuing.`, { cause: error });
     console.error(failure.message, error instanceof Error ? error.message : error);
-    throw Object.assign(failure, { code: 'EUNSAFERENAME' });
+    throw Object.assign(failure, { code: operation === 'Rename' ? 'EUNSAFERENAME' : 'EUNSAFELINK' });
   }
 }
 
@@ -243,7 +249,20 @@ export async function renameSafe(root: string, from: string, to: string): Promis
   compare(target, await snapshot(root, to, true));
   testHook?.('after-path-check', to);
   await fs.promises.rename(from, to);
-  verifyRename(root, to, source);
+  verifyDestination(root, to, source, 'Rename');
+}
+
+/** Publish an already fsynced sibling without replacing anything at its destination. */
+export function linkNewSafe(root: string, from: string, to: string, check?: () => void): void {
+  const source = snapshotSync(root, from, false);
+  const target = snapshotSync(root, to, true);
+  testHook?.('before-path-check', to);
+  recheckSync(root, from, source);
+  recheckSync(root, to, target, true);
+  testHook?.('after-path-check', to);
+  check?.();
+  fs.linkSync(from, to);
+  verifyDestination(root, to, source, 'Link');
 }
 
 export function renameSafeSync(root: string, from: string, to: string): void {
@@ -254,7 +273,7 @@ export function renameSafeSync(root: string, from: string, to: string): void {
   recheckSync(root, to, target, true);
   testHook?.('after-path-check', to);
   fs.renameSync(from, to);
-  verifyRename(root, to, source);
+  verifyDestination(root, to, source, 'Rename');
 }
 
 /** Synchronous atomic write: temp file beside the target, written and fsynced by handle, then renamed. */

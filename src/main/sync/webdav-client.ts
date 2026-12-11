@@ -147,11 +147,12 @@ export class WebDavClient {
     const headers: Record<string, string> = 'ifMatch' in condition ? { 'If-Match': condition.ifMatch } : { 'If-None-Match': condition.ifNoneMatch };
     const r = await this.request(path, 'PUT', bytes, headers); if (r.status === 412) return false; this.ok(r.status); return true;
   }
-  async putViaMove(path: string, bytes: Uint8Array) {
+  async putViaMove(path: string, bytes: Uint8Array, signal?: AbortSignal) {
+    signal?.throwIfAborted();
     this.url(path);
     const parts = path.split('/'); parts.pop(); const temp = [...parts, `.neuron-${randomUUID()}.tmp`].join('/');
     const created = await this.put(temp, bytes, { ifNoneMatch: '*' }); if (!created) throw new Error('WebDAV temporary name already exists');
-    try { const r = await this.request(temp, 'MOVE', undefined, { Destination: this.url(path).href, Overwrite: 'F' }); if (r.status === 412) return false; this.ok(r.status); return true; }
+    try { signal?.throwIfAborted(); const r = await this.request(temp, 'MOVE', undefined, { Destination: this.url(path).href, Overwrite: 'F' }); if (r.status === 412) return false; this.ok(r.status); return true; }
     finally { await this.delete(temp).catch(() => {}); }
   }
   async mkcol(path: string) { const r = await this.request(path, 'MKCOL'); this.ok(r.status); }
@@ -166,23 +167,27 @@ export class WebDavClient {
 
 
 /** The plain mirror needs both create-if-absent and conditional replacement. */
-export async function probeWebDav(client: WebDavClient): Promise<void> {
+export async function probeWebDav(client: WebDavClient, signal?: AbortSignal): Promise<void> {
   const name = `.neuron-probe-${randomUUID()}.tmp`;
   const moveName = `.neuron-probe-${randomUUID()}.tmp`;
   let created = false, moved = false;
   const first = Buffer.from('neuron probe one'), second = Buffer.from('neuron probe two');
+  const put = (bytes: Uint8Array, condition: Parameters<WebDavClient['put']>[2]) => {
+    signal?.throwIfAborted();
+    return client.put(name, bytes, condition);
+  };
   try {
-    if (!await client.put(name, first, { ifNoneMatch: '*' })) throw new Error('WebDAV probe could not create its test file.');
+    if (!await put(first, { ifNoneMatch: '*' })) throw new Error('WebDAV probe could not create its test file.');
     created = true;
-    if (await client.put(name, second, { ifNoneMatch: '*' })) throw new Error('WebDAV server ignored conditional create; sync is refused.');
+    if (await put(second, { ifNoneMatch: '*' })) throw new Error('WebDAV server ignored conditional create; sync is refused.');
     const original = await client.get(name, 128);
     if (!original || !original.bytes.equals(first) || !original.etag || !/^"[\x21\x23-\x7e\x80-\xff]*"$/.test(original.etag)) throw new Error('WebDAV server must provide strong ETags.');
-    if (await client.put(name, second, { ifMatch: '"neuron-probe-stale"' })) throw new Error('WebDAV server ignored conditional replacement; sync is refused.');
-    if (!await client.put(name, second, { ifMatch: original.etag })) throw new Error('WebDAV conditional replacement failed.');
-    if (!await client.putViaMove(moveName, first)) throw new Error('WebDAV MOVE create failed.');
+    if (await put(second, { ifMatch: '"neuron-probe-stale"' })) throw new Error('WebDAV server ignored conditional replacement; sync is refused.');
+    if (!await put(second, { ifMatch: original.etag })) throw new Error('WebDAV conditional replacement failed.');
+    if (!await client.putViaMove(moveName, first, signal)) throw new Error('WebDAV MOVE create failed.');
     moved = true;
-    if (await client.putViaMove(moveName, second)) throw new Error('WebDAV server ignored MOVE Overwrite: F; sync is refused.');
-    if (await client.putViaMove(name, first)) throw new Error('WebDAV server ignored MOVE Overwrite: F; sync is refused.');
+    if (await client.putViaMove(moveName, second, signal)) throw new Error('WebDAV server ignored MOVE Overwrite: F; sync is refused.');
+    if (await client.putViaMove(name, first, signal)) throw new Error('WebDAV server ignored MOVE Overwrite: F; sync is refused.');
     const final = await client.get(name, 128);
     if (!final || !final.bytes.equals(second)) throw new Error('WebDAV server changed the probe file unexpectedly.');
   } finally {

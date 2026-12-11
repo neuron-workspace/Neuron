@@ -2,7 +2,6 @@
 // the confirmed SPKI pin as the only trust, and a changed key as a hard stop (nothing sent).
 import './helpers/fixed-node.mjs';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
 import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -13,30 +12,21 @@ import { build } from 'esbuild';
 import { loadSync } from './sync-test-helpers.mjs';
 import { startFakeWebDav } from './helpers/fake-webdav.mjs';
 
-if (spawnSync('openssl', ['version'], { encoding: 'utf8' }).status !== 0) {
-  console.log('skip WebDAV TLS tests (no openssl on PATH)');
-  process.exit(0);
-}
-const s = await loadSync('webdav-tls', ['webdav-client', 'webdav-runner', 'webdav-setup', 'webdav-scheduler']);
+const s = await loadSync('webdav-tls-' + process.pid, ['webdav-client', 'webdav-runner', 'webdav-setup', 'webdav-scheduler']);
 const { outputFiles } = await build({ stdin: { contents: "export * from './src/main/journal'; export * from './src/main/save-file';", resolveDir: process.cwd(), loader: 'ts' }, bundle: true, platform: 'node', format: 'cjs', write: false });
-const journalModule = path.join(process.cwd(), 'tools', '.dav-tls-journal.cjs');
+const journalModule = path.join(process.cwd(), 'tools', '.dav-tls-journal-' + process.pid + '.cjs');
 fs.writeFileSync(journalModule, outputFiles[0].text);
 const { WriteJournal, createSaveQueue } = createRequire(import.meta.url)(journalModule);
 fs.rmSync(journalModule);
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'neuron-dav-tls-'));
-// Windows builds of openssl look for a config at a build-time path; give it a minimal one.
-const conf = path.join(temp, 'openssl.cnf');
-fs.writeFileSync(conf, '[req]\ndistinguished_name = dn\n[dn]\n');
+// Public test fixtures for loopback TLS, with two different keys and both localhost SANs.
+const certificates = JSON.parse(fs.readFileSync(new URL('./fixtures/webdav-tls.json', import.meta.url), 'utf8'));
 function selfSigned(name) {
-  const cert = path.join(temp, `${name}.crt`), key = path.join(temp, `${name}.key`);
-  const made = spawnSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-keyout', key, '-out', cert,
-    '-days', '1', '-subj', '/CN=localhost', '-addext', 'subjectAltName=IP:127.0.0.1,DNS:localhost'], { encoding: 'utf8', env: { ...process.env, OPENSSL_CONF: conf } });
-  assert.equal(made.status, 0, made.stderr);
-  const pem = fs.readFileSync(cert, 'utf8');
-  return { tls: { cert: pem, key: fs.readFileSync(key, 'utf8') }, pem, pin: s.spkiPin(new X509Certificate(pem).raw) };
+  const tls = certificates[name];
+  return { tls, pem: tls.cert, pin: s.spkiPin(new X509Certificate(tls.cert).raw) };
 }
-const first = selfSigned('first'), second = selfSigned('second');
+const first = selfSigned('localhost'), second = selfSigned('rotated');
 assert.notEqual(first.pin, second.pin);
 const fake = await startFakeWebDav(first.tls), rotated = await startFakeWebDav(second.tls);
 const fast = { connectMs: 5_000 };

@@ -13,13 +13,13 @@ export interface PlainCloudAuth {
 }
 
 const authFor = (auth: PlainCloudAuth, connection: string, target: PlainCloudTarget) => ({
-  provider: plainCloudProvider(target.provider, auth.overrides, target.driveWrite),
+  provider: plainCloudProvider(target.provider, auth.overrides),
   store: tokenStoreFor(auth.userData, auth.codec, plainCloudTokenKey(connection), target.provider),
 });
 
 export function openPlainCloudClient(auth: PlainCloudAuth, { target, connection }: Pick<PlainCloudConfig, 'target' | 'connection'>) {
   const { provider, store } = authFor(auth, connection, target);
-  return cloudFiles(target.provider, target.folder, accessToken(provider, store), { driveWrite: target.driveWrite });
+  return cloudFiles(target.provider, target.folder, accessToken(provider, store));
 }
 
 export async function connectPlainCloud(auth: PlainCloudAuth, config: Pick<PlainCloudConfig, 'connection' | 'target'>, openExternal: (url: string) => Promise<void>, clientSecret?: string): Promise<string> {

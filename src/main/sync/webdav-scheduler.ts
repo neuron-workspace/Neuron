@@ -3,7 +3,7 @@ import { isConflictCopy } from './status';
 
 /** Owns one runner for the lifetime of an open workspace. */
 export class WebDavScheduler {
-  private stopped = false;
+  private readonly cancellation = new AbortController();
   private halted = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private quiet: ReturnType<typeof setTimeout> | undefined;
@@ -14,12 +14,13 @@ export class WebDavScheduler {
   private status: SyncStatus = { state: 'starting' };
 
   constructor(private readonly deps: {
-    run: () => Promise<void>;
+    run: (signal: AbortSignal) => Promise<void>;
     list: () => Promise<Array<{ path: string }>>;
     onStatus: (status: SyncStatus) => void;
     now?: () => number;
     timers?: Pick<typeof globalThis, 'setTimeout' | 'clearTimeout'>;
   }) {}
+  private get stopped() { return this.cancellation.signal.aborted; }
   private get clock() { return this.deps.timers ?? globalThis; }
   private now() { return this.deps.now?.() ?? Date.now(); }
   start(): void { void this.pass(); }
@@ -45,7 +46,7 @@ export class WebDavScheduler {
   private async run(): Promise<SyncStatus> {
     this.setStatus({ ...this.status, state: 'syncing', reason: undefined });
     try {
-      await this.deps.run();
+      await this.deps.run(this.cancellation.signal);
       if (this.stopped) return this.status;
       const conflictFiles = (await this.deps.list()).map(f => f.path).filter(isConflictCopy).slice(0, 500);
       if (!this.stopped) this.setStatus({ state: 'idle', lastPass: this.now(), conflictFiles });
@@ -58,6 +59,11 @@ export class WebDavScheduler {
     if (!this.stopped && !this.halted) this.timer = this.clock.setTimeout(() => { this.timer = undefined; void this.pass(); }, Math.min(300_000, 15_000 * 2 ** Math.min(this.step++, 5)));
     return this.status;
   }
-  stop(): void { this.stopped = true; this.clock.clearTimeout(this.timer); this.clock.clearTimeout(this.quiet); }
+  async stop(): Promise<void> {
+    this.cancellation.abort();
+    this.clock.clearTimeout(this.timer);
+    this.clock.clearTimeout(this.quiet);
+    await this.inFlight?.catch(() => {});
+  }
   private setStatus(status: SyncStatus): void { this.status = status; this.deps.onStatus(status); }
 }

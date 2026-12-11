@@ -23,6 +23,15 @@ function workspace(initial = {}) {
   };
 }
 try {
+  await client.put('Note.md', Buffer.from('server spelling'), { ifNoneMatch: '*' });
+  const alias = workspace({ 'note.md': 'local edit', 'unrelated.md': 'untouched' });
+  await assert.rejects(mirrorWebDav(client, alias, {}, 'Alice'), /Note\.md, note\.md/);
+  assert.equal(await client.get('note.md', 100), null);
+  assert.equal(await client.get('unrelated.md', 100), null);
+  await client.delete('Note.md');
+  await client.put('caf\u00e9.md', Buffer.from('server spelling'), { ifNoneMatch: '*' });
+  await assert.rejects(mirrorWebDav(client, workspace({ 'cafe\u0301.md': 'local edit' }), {}, 'Alice'), /Unicode spelling/);
+  await client.delete('caf\u00e9.md');
   const a = workspace({ 'dir/note.md': 'initial', '.neuron/secret': 'secret', 'scratch.tmp': 'temp' });
   let sa = await mirrorWebDav(client, a, {}, 'Alice');
   assert.equal((await client.get('dir/note.md', 100)).bytes.toString(), 'initial');
@@ -44,7 +53,7 @@ try {
   const contents = await Promise.all(entries.filter(e => !e.collection).map(async e => (await client.get(e.path, 100)).bytes.toString()));
   assert.ok(contents.includes('Alice again'));
   assert.ok(contents.includes('Bob edit'));
-  assert.ok(entries.some(e => /\(conflict, (Alice|Bob), \d{4}-\d\d-\d\d [a-f0-9]+\)\.md$/.test(e.path)));
+  assert.ok(entries.some(e => /\(conflict, (Alice|Bob), [a-f0-9]{16}\)\.md$/.test(e.path)));
   const c = workspace(); let sc = await mirrorWebDav(client, c, {}, 'Carol');
   const original = c.compareAndWrite;
   let raced = false;

@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { root } from './sync-test-helpers.mjs';
+import { root, removeSyncScratch } from './sync-test-helpers.mjs';
 import { signed, startTestServer, testKey } from './helpers/neuron-server.mjs';
 
 const SEED = Number(process.argv.find((a) => a.startsWith('--seed='))?.slice(7) ?? 0x5eed5);
@@ -136,6 +136,6 @@ try {
   });
 } finally {
   await server.close();
-  fs.rmSync(tmp, { recursive: true, force: true });
+  await removeSyncScratch(tmp, '.sync-server-fuzz-');
 }
 console.log(`sync-server-fuzz: ${passed} checks passed (seed ${SEED})`);

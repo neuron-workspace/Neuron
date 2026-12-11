@@ -1,4 +1,9 @@
+import './helpers/fixed-node.mjs';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { createServer } from 'node:http';
 import { after, test } from 'node:test';
 import { build } from 'esbuild';
@@ -8,8 +13,11 @@ const bundle = await build({ stdin: { contents: `
   export * from './src/main/sync/plain-cloud-client';
   export * from './src/main/sync/plain-cloud-target';
   export * from './src/main/sync/plain-mirror';
+  export * from './src/main/sync/plain-cloud-runner';
+  export * from './src/main/recentRepos';
+  export { tokenStoreFor } from './src/main/sync/store-setup';
 `, resolveDir: process.cwd(), loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', write: false });
-const { cloudFiles, parsePlainCloudTarget, parsePlainCloudConnect, mirrorPlainFiles, plainCloudProvider } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'));
+const { cloudFiles, parsePlainCloudTarget, parsePlainCloudConnect, mirrorPlainFiles, plainCloudProvider, PlainCloudRunner, folderKey, tokenStoreFor, plainCloudTokenKey } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'));
 
 const graphId = '00000000-0000-0000-0000-000000000012';
 const provider = (kind) => ({ kind, clientId: kind === 'graph' ? graphId : kind === 'drive' ? '1234-abcd.apps.googleusercontent.com' : 'dropbox123456' });
@@ -35,12 +43,11 @@ test('cloud targets are scoped to a folder and to the selected OAuth provider', 
   assert.equal(plainCloudProvider(provider('dropbox')).loopbackPort, 43839);
   assert.deepEqual(plainCloudProvider(provider('drive')).scopes, ['https://www.googleapis.com/auth/drive.readonly']);
   const drive = { provider: provider('drive'), folder: 'FolderABCD1' };
-  assert.deepEqual(parsePlainCloudTarget(drive), { ...drive, driveWrite: true });
+  assert.deepEqual(parsePlainCloudTarget(drive), drive);
   assert.deepEqual(parsePlainCloudTarget(drive, true), drive);
-  assert.deepEqual(parsePlainCloudTarget({ ...drive, driveWrite: true }, true), { ...drive, driveWrite: true });
-  assert.deepEqual(plainCloudProvider(drive.provider, undefined, true).scopes, ['https://www.googleapis.com/auth/drive']);
+  assert.deepEqual(parsePlainCloudTarget({ ...drive, driveWrite: true }, true), drive);
   assert.deepEqual(parsePlainCloudConnect({ ...drive, driveClientSecret: 'test-example' }), {
-    target: { ...drive, driveWrite: true }, driveClientSecret: 'test-example',
+    target: drive, driveClientSecret: 'test-example',
   });
   assert.throws(() => parsePlainCloudTarget({ ...drive, driveClientSecret: 'test-example' }, true));
   assert.throws(() => parsePlainCloudConnect({ provider: provider('dropbox'), folder: 'Team', driveClientSecret: 'test-example' }));
@@ -150,6 +157,60 @@ test('Google Drive imports a selected folder, skips online-only docs and refuses
   } finally { client.close(); }
 });
 
+test('legacy Drive write settings cannot create same-name revisions or hide existing duplicates', async t => {
+  const fake = await startFakePlainDrive();
+  t.after(() => fake.close());
+  fake.add('Note.md', 'original');
+  fake.add('Note (conflict, Drive, editor).md', 'conflict');
+  const config = { ...provider('drive'), apiOrigin: fake.origin };
+  const client = cloudFiles(config, fake.root, async () => 'access', { ...singleAttempt, driveWrite: true });
+  t.after(() => client.close());
+  const disk = filesFixture();
+  await client.open();
+  const state = await mirrorPlainFiles(client, disk.workspace, {}, 'Reader');
+  disk.values.set('Note.md', 'local edit');
+  await client.open();
+  await mirrorPlainFiles(client, disk.workspace, state, 'Reader');
+  assert.deepEqual([...fake.files.values()].map(file => [file.name, file.data.toString()]), [
+    ['Note.md', 'original'], ['Note (conflict, Drive, editor).md', 'conflict'],
+  ]);
+  assert.equal(disk.values.get('Note.md'), 'local edit');
+  fake.add('Note.md', 'old revision');
+  await client.open();
+  await assert.rejects(client.propfind(''), /Multiple Google Drive items are named Note\.md/);
+  assert.ok(fake.requests.every(request => request.method === 'GET'));
+});
+
+test('a running cloud connection rejects a replaced workspace root before opening the remote', async t => {
+  const fake = await startFakePlainDrive();
+  t.after(() => fake.close());
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'neuron-cloud-root-'));
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  const root = path.join(scratch, 'root'), alias = path.join(scratch, 'alias'), other = path.join(scratch, 'other');
+  fs.mkdirSync(root); fs.mkdirSync(other);
+  fs.symlinkSync(root, alias, 'junction');
+  const userData = path.join(scratch, 'user');
+  const codec = { available: true, encrypt: value => Buffer.from(value), decrypt: value => value.toString() };
+  const config = { kind: 'plain-cloud', connection: randomUUID(), folderId: fake.root, label: 'device',
+    target: { provider: { ...provider('drive'), apiOrigin: fake.origin }, folder: fake.root } };
+  await tokenStoreFor(userData, codec, plainCloudTokenKey(config.connection), config.target.provider).set({ accessToken: 'access', tokenType: 'Bearer' });
+  const deps = { root: alias, journal: {}, queue: (_key, task) => task(), trash: async () => {} };
+  const runner = new PlainCloudRunner({ userData, codec }, config, folderKey(alias), deps);
+  await runner.run();
+  fs.unlinkSync(alias);
+  fs.symlinkSync(other, alias, 'junction');
+  fake.add('incoming.md', 'for the authorized workspace');
+  await runner.run(); // All I/O continues to use the authorized canonical folder.
+  assert.equal(fs.readFileSync(path.join(root, 'incoming.md'), 'utf8'), 'for the authorized workspace');
+  assert.equal(fs.existsSync(path.join(other, 'incoming.md')), false);
+  fs.renameSync(root, path.join(scratch, 'previous-root'));
+  fs.mkdirSync(root);
+  fs.writeFileSync(path.join(root, 'private.md'), 'different workspace');
+  const before = fake.requests.length;
+  await assert.rejects(runner.run(), { hardStop: true, message: /workspace folder changed/i });
+  assert.equal(fake.requests.length, before);
+});
+
 function filesFixture() {
   const values = new Map();
   const sha = async (current) => Buffer.from(await crypto.subtle.digest('SHA-256', bytes(current))).toString('hex');
@@ -164,145 +225,22 @@ function filesFixture() {
   return { values, workspace };
 }
 
-async function writableDrive(t, options = {}) {
-  const fake = await startFakePlainDrive(options);
-  const clients = [];
-  t.after(async () => { for (const client of clients) client.close(); await fake.close(); });
-  function client(attempts = 1) {
-    const result = cloudFiles({ ...provider('drive'), apiOrigin: fake.origin }, fake.root, async () => 'access', {
-      driveWrite: true, retry: { attempts, sleep: async () => {} },
-    });
-    clients.push(result);
-    return result;
-  }
-  return { fake, client };
-}
-
-function firstTwo() {
-  let count = 0, release;
-  const both = new Promise(resolve => { release = resolve; });
-  return async () => { if (++count === 2) release(); await both; };
-}
-
-test('Google Drive mirrors two simultaneous changes and keeps branch paths stable across rescans', { timeout: 10_000 }, async t => {
-  const { fake, client } = await writableDrive(t);
-  fake.add('Note.md', 'original');
-  fake.add('Online', '', fake.root, 'application/vnd.google-apps.document');
-  const left = client(), right = client();
-  const a = filesFixture(), b = filesFixture();
-  const sync = async (remote, disk, previous, label) => {
-    await remote.open();
-    return mirrorPlainFiles(remote, disk.workspace, previous, label);
-  };
-  let [pa, pb] = await Promise.all([sync(left, a, {}, 'A'), sync(right, b, {}, 'B')]);
-  a.values.set('Note.md', 'edit on A');
-  b.values.set('Note.md', 'edit on B');
-  fake.beforeCreate = firstTwo();
-  [pa, pb] = await Promise.all([sync(left, a, pa, 'A'), sync(right, b, pb, 'B')]);
-  fake.beforeCreate = null;
-  assert.notEqual(pa['Note.md'].etag, pb['Note.md'].etag);
-  const records = [...fake.files.values()].filter(file => file.name === 'Note.md');
-  assert.deepEqual(records.map(file => file.data.toString()).sort(), ['edit on A', 'edit on B', 'original']);
-  assert.equal(new Set(records.slice(1).map(file => file.properties.neuronDriveBase)).size, 1);
-
-  fake.reverse = true;
-  pa = await sync(left, a, pa, 'A');
-  pb = await sync(right, b, pb, 'B');
-  assert.deepEqual(a.values, b.values);
-  assert.deepEqual([...a.values.values()].sort(), ['edit on A', 'edit on B']);
-  const copy = [...a.values.keys()].find(path => path.includes('(conflict, Drive,'));
-  assert.ok(copy);
-  a.values.set('Note.md', 'primary changed again');
-  b.values.set(copy, 'conflict copy changed again');
-  await Promise.all([sync(left, a, pa, 'A').then(next => { pa = next; }), sync(right, b, pb, 'B').then(next => { pb = next; })]);
-  const final = await sync(left, a, pa, 'A');
-  await sync(right, b, pb, 'B');
-  assert.deepEqual(a.values, new Map([['Note.md', 'primary changed again'], [copy, 'conflict copy changed again']]));
-  assert.deepEqual(a.values, b.values);
-  const count = fake.files.size;
-  await sync(left, a, final, 'A');
-  assert.equal(fake.files.size, count);
-  assert.ok(fake.requests.every(({ method }) => method === 'GET' || method === 'POST'));
-});
-
-test('a Google shared drive merges concurrent folder creation and preserves simultaneous first uploads', { timeout: 10_000 }, async t => {
-  const { fake, client } = await writableDrive(t, { driveId: 'SharedDrive123' });
-  const left = client(), right = client();
-  for (const c of [left, right]) { await c.open(); assert.deepEqual(await c.propfind(''), []); }
-  await Promise.all([left.mkcol('Sub'), right.mkcol('Sub')]);
-  await Promise.all([
-    left.put('Sub/New.md', bytes('one'), { ifNoneMatch: '*' }),
-    right.put('Sub/New.md', bytes('two'), { ifNoneMatch: '*' }),
-    left.put('Sub/Unique.md', bytes('nested'), { ifNoneMatch: '*' }),
+test('Google Drive paginates shared folders and checks the downloaded version', async t => {
+  const fake = await startFakePlainDrive({ driveId: 'SharedDrive123', pageSize: 1 });
+  t.after(() => fake.close());
+  const folder = fake.add('Sub', '', fake.root, 'application/vnd.google-apps.folder');
+  const note = fake.add('Note.md', 'original', folder);
+  fake.add('Another.md', 'second', folder);
+  const client = cloudFiles({ ...provider('drive'), apiOrigin: fake.origin }, fake.root, async () => 'access', singleAttempt);
+  t.after(() => client.close());
+  await client.open();
+  assert.deepEqual(await client.propfind(''), [{ path: 'Sub', collection: true }]);
+  assert.deepEqual(await client.propfind('Sub'), [
+    { path: 'Sub/Note.md', collection: false }, { path: 'Sub/Another.md', collection: false },
   ]);
-  const observer = client();
-  await observer.open();
-  assert.deepEqual(await observer.propfind(''), [{ path: 'Sub', collection: true }]);
-  const entries = await observer.propfind('Sub');
-  assert.equal(entries.length, 3);
-  const content = await Promise.all(entries.map(({ path }) => observer.get(path, 100)));
-  assert.deepEqual(content.map(file => file.bytes.toString()).sort(), ['nested', 'one', 'two']);
-  assert.equal(await observer.put('Sub/New.md', bytes('stale'), { ifMatch: '"stale"' }), false);
-  assert.equal(await observer.put('Sub/New.md', bytes('already exists'), { ifNoneMatch: '*' }), false);
-  assert.equal(fake.files.size, 5);
-});
-
-test('Google Drive imports a direct edit of the current revision and preserves the next local edit', async t => {
-  const { fake, client } = await writableDrive(t);
-  const c = client();
-  const disk = filesFixture();
-  disk.values.set('Note.md', 'first version');
-  await c.open();
-  let state = await mirrorPlainFiles(c, disk.workspace, {}, 'Writer');
-  const [id] = fake.files.keys();
-  fake.edit(id, 'changed in Drive');
-  await c.open();
-  state = await mirrorPlainFiles(c, disk.workspace, state, 'Writer');
-  assert.deepEqual([...disk.values], [['Note.md', 'changed in Drive']]);
-  disk.values.set('Note.md', 'changed in Neuron');
-  await c.open();
-  state = await mirrorPlainFiles(c, disk.workspace, state, 'Writer');
-  assert.equal(fake.files.get(id).data.toString(), 'changed in Drive');
-  await c.open();
-  assert.deepEqual(await c.propfind(''), [{ path: 'Note.md', collection: false }]);
-  assert.equal((await c.get('Note.md', 100)).bytes.toString(), 'changed in Neuron');
-  fake.edit(id, 'external edit of history');
-  await c.open();
-  const concurrent = await c.propfind('');
-  assert.equal(concurrent.length, 2);
-  assert.deepEqual((await Promise.all(concurrent.map(async ({ path }) => (await c.get(path, 100)).bytes.toString()))).sort(),
-    ['changed in Neuron', 'external edit of history']);
-});
-
-test('Google Drive retries reserved IDs, verifies transfer and supports resumable uploads', async t => {
-  const { fake, client } = await writableDrive(t);
-  const c = client(2);
-  await c.open();
-  fake.drops = 1;
-  assert.equal(await c.put('Small.md', bytes('small'), { ifNoneMatch: '*' }), true);
-  assert.equal(fake.files.size, 1);
-  assert.equal(fake.requests.filter(req => req.type === 'multipart').length, 2);
-  const large = Buffer.alloc(5 * 1024 * 1024 + 1, 0xb7);
-  fake.drops = 1;
-  assert.equal(await c.put('Large.bin', large, { ifNoneMatch: '*' }), true);
-  assert.equal(fake.files.size, 2);
-  assert.deepEqual((await c.get('Large.bin', large.length)).bytes, large);
-  assert.equal(fake.requests.filter(req => req.method === 'PUT' && req.path === '/upload/drive/v3/files').length, 2);
-  const noRetry = client();
-  await noRetry.open();
-  fake.drops = 1;
-  assert.equal(await noRetry.put('NoReply.md', bytes('committed'), { ifNoneMatch: '*' }), true);
-  assert.equal(fake.files.size, 3);
-  fake.wrongChecksum = true;
-  await assert.rejects(c.put('Unverified.md', bytes('local'), { ifNoneMatch: '*' }), /could not verify/);
-  assert.equal(await c.get('Unverified.md', 100), null);
-  fake.wrongChecksum = false;
-  await c.open();
-  await c.propfind('');
-  fake.onDownload = id => fake.edit(id, 'changed mid-download');
-  await assert.rejects(c.get('Small.md', 100), /changed while downloading/);
-  fake.canAdd = false;
-  await assert.rejects(c.open(), /permission to add files/);
+  assert.equal((await client.get('Sub/Note.md', 100)).bytes.toString(), 'original');
+  fake.onDownload = id => { if (id === note) fake.edit(id, 'edited during download'); };
+  await assert.rejects(client.get('Sub/Note.md', 100), /changed while downloading/);
 });
 
 test('two writers keep both edits and an import keeps local changes without uploading', async () => {

@@ -282,6 +282,7 @@ function Details({ row, run }: { row: SyncWorkspace; run: (task: () => Promise<S
   const mass = report?.massChange;
   return (
     <>
+      {row.storeKind === 'plain-drive' && <p className="mt-2 text-xs text-[var(--ink-secondary)]">Read-only import from Google Drive</p>}
       {mass && row.status?.state === 'approval-required' && (
         <div className="mt-2 rounded-md border border-[var(--divider)] p-2 text-xs" data-sync-approval>
           <p>This pass would change or remove {mass.paths.length} files:</p>

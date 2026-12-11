@@ -5,7 +5,8 @@ import { openSafe } from '../safe-fs';
 import { IGNORE_FILE, parseIgnore } from './ignore';
 import { openPlainCloudClient, type PlainCloudAuth } from './plain-cloud-auth';
 import type { PlainCloudConfig } from './plain-cloud-target';
-import { mirrorPlainFiles, strongMirrorTag, type MirrorWorkspace } from './plain-mirror';
+import { mirrorPlainFiles, strongMirrorTag } from './plain-mirror';
+import { createWebDavWorkspace, pinMirrorRoot, type WorkspaceIODeps } from './workspace-io';
 import { unsafePath } from './path-policy';
 import { StateStore } from './state-store';
 
@@ -15,8 +16,9 @@ const stateSchema = z.object({
     z.object({ hash: z.string().regex(/^[\da-f]{64}$/), etag: z.string().refine(strongMirrorTag) }).strict()),
 }).strict();
 
-async function cloudIgnore(root: string) {
-  const handle = await openSafe(root, path.join(root, IGNORE_FILE)).catch((error: NodeJS.ErrnoException) => {
+async function cloudIgnore(pin: ReturnType<typeof pinMirrorRoot>) {
+  const { root } = pin;
+  const handle = await openSafe(root, path.join(root, IGNORE_FILE), 'read', pin.identity).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return null;
     throw error;
   });
@@ -34,34 +36,31 @@ async function cloudIgnore(root: string) {
 }
 
 export class PlainCloudRunner {
-  private stopped = false;
-  private active?: Promise<void>;
   private readonly state: StateStore;
-  constructor(private readonly auth: PlainCloudAuth, private readonly config: PlainCloudConfig, private readonly root: string,
-    workspaceKey: string, private readonly workspace: MirrorWorkspace) {
+  private readonly pin: ReturnType<typeof pinMirrorRoot>;
+  private readonly workspace: ReturnType<typeof createWebDavWorkspace>;
+  constructor(private readonly auth: PlainCloudAuth, private readonly config: PlainCloudConfig, workspaceKey: string, deps: WorkspaceIODeps) {
+    this.pin = pinMirrorRoot(deps.root, workspaceKey);
+    this.workspace = createWebDavWorkspace(deps, config.label, this.pin);
     this.state = new StateStore(path.join(auth.userData, 'sync', 'plain-cloud', createHash('sha256').update(workspaceKey).digest('hex')));
   }
 
-  run(): Promise<void> {
-    if (this.stopped) return Promise.resolve();
-    return this.active ??= this.pass().finally(() => { this.active = undefined; });
-  }
+  list() { return this.workspace.list(); }
 
-  stop(): Promise<void> {
-    this.stopped = true;
-    return this.active?.catch(() => {}) ?? Promise.resolve();
-  }
-
-  private async pass(): Promise<void> {
+  async run(signal?: AbortSignal): Promise<void> {
+    const check = () => { signal?.throwIfAborted(); this.pin.check(); };
+    check();
     const previous = await this.state.read(stateSchema);
-    const ignore = await cloudIgnore(this.root);
-    if (this.stopped) return;
+    check();
+    let ignore: Awaited<ReturnType<typeof cloudIgnore>>;
+    try { ignore = await cloudIgnore(this.pin); } finally { check(); }
     const client = openPlainCloudClient(this.auth, this.config);
     try {
       if (await client.open() !== this.config.folderId) throw Object.assign(new Error('The cloud folder changed. Disconnect and choose the folder again.'), { hardStop: true });
       const base = previous?.connection === this.config.connection ? previous.files : {};
-      const files = await mirrorPlainFiles(client, this.workspace, base, this.config.label, { ignore, cancelled: () => this.stopped });
-      if (!this.stopped) await this.state.write({ connection: this.config.connection, files }, stateSchema);
+      const files = await mirrorPlainFiles(client, this.workspace, base, this.config.label, { ignore, signal, check: this.pin.check });
+      check();
+      await this.state.write({ connection: this.config.connection, files }, stateSchema);
     } finally { client.close(); }
   }
 }
