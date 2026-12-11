@@ -2,6 +2,8 @@ import { test, expect, openNote } from './fixtures';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+const localBackground = /^url\("neuron-file:\/\/[^"]+"\)$/;
+
 test('image backgrounds preserve theme colors and stay hidden in properties', async ({ page, workspace }) => {
   mkdirSync(join(workspace, 'scenes'), { recursive: true });
   writeFileSync(join(workspace, 'scenes', 'view.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/a9sAAAAASUVORK5CYII=', 'base64'));
@@ -9,9 +11,9 @@ test('image backgrounds preserve theme colors and stay hidden in properties', as
   await page.getByRole('button', { name: 'Refresh explorer' }).click();
   await openNote(page, 'background.mdx');
   const backdrop = page.locator('[data-background]');
-  await expect(backdrop).toHaveCSS('background-image', /example.com/);
-  await expect(page.locator('.mdx-card[data-image]')).toHaveCSS('background-image', /neuron-file/);
-  await expect(page.locator('.callout[data-image]')).toHaveCSS('background-image', /neuron-file/);
+  await expect(backdrop).toHaveCSS('background-image', 'url("https://example.com/view.png")');
+  await expect(page.locator('.mdx-card[data-image]')).toHaveCSS('background-image', localBackground);
+  await expect(page.locator('.callout[data-image]')).toHaveCSS('background-image', localBackground);
   const article = backdrop.locator('article');
   await expect(article).toHaveCSS('backdrop-filter', 'none');
   const column = backdrop.locator('.reading-column');
@@ -67,5 +69,5 @@ test('page menu sets background image from workspace picker and toggles full wid
   await expect(page.getByLabel('Background image path or URL')).toHaveValue('assets/hero.png');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect.poll(() => readFileSync(join(workspace, 'page-menu-note.mdx'), 'utf8')).toContain('background: assets/hero.png');
-  await expect(page.locator('[data-background]')).toHaveCSS('background-image', /neuron-file/);
+  await expect(page.locator('[data-background]')).toHaveCSS('background-image', localBackground);
 });

@@ -10,7 +10,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { randomBytes } from 'node:crypto';
 
-const xml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const xml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+const xmlHeaders = { 'content-type': 'application/xml; charset=utf-8', 'x-content-type-options': 'nosniff' };
 const TEMP = '.fake-s3-';
 
 export async function startFakeS3({ accessKeyId = 'AKIAFAKETEST', pageSize = 2 } = {}) {
@@ -20,10 +21,10 @@ export async function startFakeS3({ accessKeyId = 'AKIAFAKETEST', pageSize = 2 }
   const log = [];
   const hanging = new Set();
 
-  const errorBody = (code, message) => `<?xml version="1.0" encoding="UTF-8"?><Error><Code>${code}</Code><Message>${xml(message)}</Message></Error>`;
+  const errorBody = (code, message) => `<?xml version="1.0" encoding="UTF-8"?><Error><Code>${xml(code)}</Code><Message>${xml(message)}</Message></Error>`;
   const fail = (res, status, code, message = code, extra = {}) => {
     const body = errorBody(code, message);
-    res.writeHead(status, { 'content-type': 'application/xml', 'content-length': Buffer.byteLength(body), ...extra });
+    res.writeHead(status, { ...xmlHeaders, 'content-length': Buffer.byteLength(body), ...extra });
     res.end(body);
   };
 
@@ -54,7 +55,7 @@ export async function startFakeS3({ accessKeyId = 'AKIAFAKETEST', pageSize = 2 }
     req.on('data', (c) => chunks.push(c));
     req.on('end', () => {
       try { handle(req, res, Buffer.concat(chunks)); }
-      catch (e) { fail(res, 500, 'InternalError', String(e)); }
+      catch { if (!res.headersSent) fail(res, 500, 'InternalError', 'Internal error'); else res.destroy(); }
     });
   });
 
@@ -87,13 +88,13 @@ export async function startFakeS3({ accessKeyId = 'AKIAFAKETEST', pageSize = 2 }
       const next = truncated ? Buffer.from(page.at(-1)).toString('base64url') : null;
       const out = `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>${xml(bucketName)}</Name><Prefix>${xml(prefix)}</Prefix>`
         + `<KeyCount>${page.length}</KeyCount><MaxKeys>${max}</MaxKeys><IsTruncated>${truncated}</IsTruncated>`
-        + (next ? `<NextContinuationToken>${next}</NextContinuationToken>` : '')
+        + (next ? `<NextContinuationToken>${xml(next)}</NextContinuationToken>` : '')
         + (token ? `<ContinuationToken>${xml(token)}</ContinuationToken>` : '')
         + (after ? `<StartAfter>${xml(after)}</StartAfter>` : '')
-        + page.map((k) => `<Contents><Key>${xml(k)}</Key><Size>${fs.statSync(path.join(dir, ...k.split('/'))).size}</Size><StorageClass>STANDARD</StorageClass></Contents>`).join('')
+        + page.map((k) => `<Contents><Key>${xml(k)}</Key><Size>${xml(fs.statSync(path.join(dir, ...k.split('/'))).size)}</Size><StorageClass>STANDARD</StorageClass></Contents>`).join('')
         + '</ListBucketResult>';
       answer(200);
-      res.writeHead(200, { 'content-type': 'application/xml', 'content-length': Buffer.byteLength(out) });
+      res.writeHead(200, { ...xmlHeaders, 'content-length': Buffer.byteLength(out) });
       return res.end(out);
     }
     if (!file) { answer(400); return fail(res, 400, 'InvalidRequest', 'Unsupported'); }

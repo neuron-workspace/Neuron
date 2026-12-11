@@ -16,8 +16,29 @@ export function createObjects({ objectsDir, maxObjectBytes, quotaBytes, quotaObj
   const root = fs.realpathSync(objectsDir);
   for (const entry of fs.readdirSync(root)) if (entry.startsWith(TEMP)) fs.rmSync(path.join(root, entry), { force: true });
   const usage = { bytes: 0, count: 0 };
-  const fileOf = (name) => path.join(root, ...name.split('/'));
-  const insideRoot = (dir) => { const real = fs.realpathSync(dir); return real === root || real.startsWith(root + path.sep); };
+  const rootPrefix = root.endsWith(path.sep) ? root : root + path.sep;
+
+  function objectDirectory(dir, create) {
+    if (dir !== root) {
+      if (!objectDirectory(path.dirname(dir), create)) return false;
+      if (create) {
+        try { fs.mkdirSync(dir, { mode: 0o700 }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
+      }
+    }
+    const stat = fs.lstatSync(dir, { throwIfNoEntry: false });
+    if (!stat) return false;
+    if (!stat.isDirectory() || path.relative(dir, fs.realpathSync(dir)) !== '') {
+      throw new Error('object parent is not a plain directory');
+    }
+    return true;
+  }
+
+  function fileOf(name, create = false) {
+    if (!validName(name)) throw new Error('invalid object name');
+    const file = path.resolve(root, name);
+    if (!file.startsWith(rootPrefix)) throw new Error('object path escapes the store');
+    return objectDirectory(path.dirname(file), create) ? file : null;
+  }
 
   /** Valid names under `prefix`, descending only through protocol directories and never through links. */
   function walk(prefix, visit) {
@@ -82,12 +103,11 @@ export function createObjects({ objectsDir, maxObjectBytes, quotaBytes, quotaObj
   /** Publish a received temp file under `name`: 'created', 'exists' or 'quota'. The temp is always removed. */
   function commit(received, name) {
     try {
-      const file = fileOf(name);
-      if (fs.existsSync(file)) return 'exists';
       if (shared && Date.now() - counted > 5000) recount();
-      if (usage.count + 1 > quotaObjects || usage.bytes + received.size > quotaBytes) return 'quota';
-      fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-      if (!insideRoot(path.dirname(file))) throw new Error('object directory escapes the store');
+      const atQuota = usage.count + 1 > quotaObjects || usage.bytes + received.size > quotaBytes;
+      const file = fileOf(name, !atQuota);
+      if (!file) return 'quota';
+      if (atQuota) return fs.lstatSync(file, { throwIfNoEntry: false }) ? 'exists' : 'quota';
       try { fs.linkSync(received.temp, file); } catch (e) { if (e.code === 'EEXIST') return 'exists'; throw e; }
       usage.count++; usage.bytes += received.size;
       if (process.platform !== 'win32') {
@@ -103,20 +123,29 @@ export function createObjects({ objectsDir, maxObjectBytes, quotaBytes, quotaObj
   /** An open descriptor and size, or null. Refuses links. */
   function open(name) {
     const file = fileOf(name);
+    if (!file) return null;
     let fd;
-    try { fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0)); }
+    try { fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0)); }
     catch (e) { if (e.code === 'ENOENT') return null; throw e; }
     try {
-      const stat = fs.fstatSync(fd), named = fs.lstatSync(file);
-      if (!stat.isFile() || named.isSymbolicLink() || stat.ino !== named.ino || !insideRoot(path.dirname(file))) throw new Error('object is not a plain file');
-      return { fd, size: stat.size };
-    } catch (e) { fs.closeSync(fd); throw e; }
+      const stat = fs.fstatSync(fd, { bigint: true }), named = fs.lstatSync(file, { bigint: true });
+      if (!stat.isFile() || !named.isFile() || stat.dev !== named.dev || stat.ino !== named.ino || !objectDirectory(path.dirname(file), false)) {
+        throw new Error('object is not a plain file');
+      }
+      return { fd, size: Number(stat.size) };
+    } catch (e) { fs.closeSync(fd); if (e.code === 'ENOENT') return null; throw e; }
   }
 
   function remove(name) {
     const file = fileOf(name);
+    if (!file) return false;
     let size;
-    try { size = fs.lstatSync(file).size; fs.unlinkSync(file); } catch (e) { if (e.code === 'ENOENT') return false; throw e; }
+    try {
+      const stat = fs.lstatSync(file);
+      if (!stat.isFile()) throw new Error('object is not a plain file');
+      size = stat.size;
+      fs.unlinkSync(file);
+    } catch (e) { if (e.code === 'ENOENT') return false; throw e; }
     usage.count = Math.max(0, usage.count - 1); usage.bytes = Math.max(0, usage.bytes - size);
     return true;
   }

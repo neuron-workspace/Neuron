@@ -96,13 +96,13 @@ function fail(ctx: Pick<Ctx, 'req' | 'res' | 'requestId'>, status: number, code:
   }
 }
 
-function parseCookies(req: http.IncomingMessage): Record<string, string> {
-  const out: Record<string, string> = {};
+function sessionCookie(req: http.IncomingMessage): string | undefined {
+  let cookie: string | undefined;
   for (const part of (req.headers.cookie ?? '').split(';')) {
     const eq = part.indexOf('=');
-    if (eq > 0) out[part.slice(0, eq).trim()] = part.slice(eq + 1).trim();
+    if (eq > 0 && part.slice(0, eq).trim() === 'nv') cookie = part.slice(eq + 1).trim();
   }
-  return out;
+  return cookie;
 }
 
 function readBody(req: http.IncomingMessage): Promise<Buffer | null> {
@@ -260,14 +260,14 @@ export function createViewServer(sessions: SessionManager, htmxJsPath: string): 
     const docMatch = url.pathname.match(/^\/views\/([\w-]+)\/document$/);
     if (docMatch && req.method === 'GET') {
       const session = sessions.consumeBoot(docMatch[1], url.searchParams.get('boot'))
-        ?? sessions.byCookie(parseCookies(req)['nv']);
+        ?? sessions.byCookie(sessionCookie(req));
       if (!session || session.id !== docMatch[1]) { send(res, 403, { 'Content-Type': 'text/html; charset=utf-8' }, errorDocument('This view session is no longer valid. Reload the tab.')); return; }
       serveDocument({ req, res, url, session, requestId });
       return;
     }
 
     // Everything else authenticates through the session cookie.
-    const session = sessions.byCookie(parseCookies(req)['nv']);
+    const session = sessions.byCookie(sessionCookie(req));
     if (!session) { fail({ req, res, requestId }, 401, 'unauthorized', 'Missing or invalid view session.'); return; }
     if (!sessions.allowRequest(session)) { fail({ req, res, requestId }, 429, 'rate_limited', 'Too many requests from this view.'); return; }
 

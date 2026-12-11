@@ -135,6 +135,7 @@ try {
     const blob = s.blobName(s.blobId(enc.encode('written under epoch 2'), s.deriveSubkey(a.options.keys.get(2), 'blobid')));
     assert.ok(fs.existsSync(path.join(remote, ...blob.split('/'))));
     const cases = [
+      ['neuron-sync.json', () => Buffer.alloc(513, ' '), /larger than its format allows/],
       [commit, flip(40), /signature of log\/.* does not verify/],
       [commit, flip(-1), /signature of log\/.* does not verify/],
       [blob, flip(100), /does not authenticate/],

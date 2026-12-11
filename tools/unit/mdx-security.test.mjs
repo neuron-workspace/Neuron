@@ -37,6 +37,9 @@ for (const url of ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'data:text/html
 }
 // Safe links still render, so a parser that drops every input cannot pass.
 assert.equal(render('[safe](https://example.com)').querySelector('a')?.getAttribute('href'), 'https://example.com'); checks++;
+const slash = '\\';
+const table = render(['First | Second', '--- | ---', 'Path' + slash.repeat(3) + '|name | End' + slash + '|'].join('\n'));
+assert.deepEqual([...table.querySelectorAll('td')].map(cell => cell.textContent), ['Path' + slash + '|name', 'End|']); checks++;
 for (const raw of ['<script>globalThis.pwned = true</script>', '<img src=x onerror=alert(1)>', '<iframe src="https://evil.test"></iframe>', '<a href="javascript:alert(1)">x</a>']) {
   for (const text of [raw, `<div>${raw}</div>`, `<Card title="Nested">\n${raw}\n</Card>`]) {
     const doc = render(text);

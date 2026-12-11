@@ -1,6 +1,6 @@
 import { test, expect, openNote } from './fixtures';
 import type { Locator, Page } from '@playwright/test';
-import { readFileSync, writeFileSync, statSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const note = 'live-editing.mdx';
@@ -146,15 +146,19 @@ test('Callout Edit writes only its block, Done renders it, and Cancel discards i
 test('Escape restores a paragraph and performs no disk write', async ({ page, workspace }) => {
   await live(page);
   const file = join(workspace, note);
-  const before = statSync(file).mtimeMs;
+  const snapshot = () => {
+    const fd = openSync(file, 'r');
+    try { return { text: readFileSync(fd, 'utf8'), mtime: fstatSync(fd).mtimeMs }; }
+    finally { closeSync(fd); }
+  };
+  const before = snapshot();
   const line = page.locator('p[data-live-line]').filter({ hasText: 'A paragraph' });
   await append(page, line, ' Discard me.');
   await page.keyboard.press('Escape');
   await expect(line).not.toContainText('Discard me.');
   await blur(page);
   await page.waitForTimeout(500);
-  expect(readFileSync(file, 'utf8')).toBe(original);
-  expect(statSync(file).mtimeMs).toBe(before);
+  expect(snapshot()).toEqual({ text: original, mtime: before.mtime });
 });
 
 test('Backspace removes an inserted empty paragraph and returns to the previous text', async ({ page, workspace }) => {
@@ -269,9 +273,10 @@ test('a table cell is edited in place, rewriting only its row', async ({ page, w
   const cell = page.locator('td [contenteditable]').filter({ hasText: 'cell b' });
   await cell.click();
   await page.keyboard.press(end);
-  await page.keyboard.insertText(' | piped');
+  await page.keyboard.insertText(' \\| piped\\');
   await page.keyboard.press('Enter');
-  await expect.poll(() => file(workspace)).toBe(components.replace('| cell a | cell b |', '| cell a | cell b \\| piped |'));
+  await expect.poll(() => file(workspace)).toBe(components.replace('| cell a | cell b |', '| cell a | cell b \\\\\\| piped\\\\ |'));
+  await expect(cell).toHaveText('cell b \\| piped\\');
 });
 
 test('a database view stays read-only: its data is not the note’s text', async ({ page, workspace }) => {

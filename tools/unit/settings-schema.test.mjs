@@ -4,7 +4,7 @@
 // functions where it has them) and refuses a wrong type, an oversize value and
 // prototype names inside objects; unknown keys and main-only keys are refused.
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
@@ -163,10 +163,11 @@ const writeSites = {
 };
 const found = new Set();
 const walk = (dir) => {
-  for (const name of readdirSync(dir)) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const { name } = entry;
     const full = path.join(dir, name);
-    if (statSync(full).isDirectory()) walk(full);
-    else if (/\.tsx?$/.test(name) && !name.endsWith('.d.ts')) {
+    if (entry.isDirectory()) walk(full);
+    else if (entry.isFile() && /\.tsx?$/.test(name) && !name.endsWith('.d.ts')) {
       for (const match of readFileSync(full, 'utf8').matchAll(/settings\.set\(\s*([^,]+?)\s*,/g)) found.add(match[1]);
     }
   }
