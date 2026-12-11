@@ -12,4 +12,3 @@ export interface WorkspaceEntries {
   /** Files with a name the kind table does not know whose first bytes are text. Filled by main, not the walk. */
   text?: string[];
 }
-

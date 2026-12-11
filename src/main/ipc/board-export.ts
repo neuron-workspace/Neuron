@@ -42,5 +42,3 @@ export function registerBoardExportIpc(): void {
     } catch (error) { return { success: false, error: error instanceof Error ? error.message : 'PDF export failed.' }; }
   });
 }
-
-

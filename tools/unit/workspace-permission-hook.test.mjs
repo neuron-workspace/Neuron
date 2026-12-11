@@ -70,4 +70,3 @@ await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); }
 assert.deepEqual(writes, ['unsaved edit', 'unsaved edit'], 'permission recovery retries the retained edit');
 await act(async () => docsRoot.unmount());
 console.log('Workspace permission transitions and retained edits passed.');
-

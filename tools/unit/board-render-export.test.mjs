@@ -69,5 +69,3 @@ assert.deepEqual(penMarks.filter(mark => !mark.path).slice(-2), [
   { path: undefined, color: '#ffdf00', opacity: .35 },
 ]);
 assert.deepEqual(arcs.at(-1), [20, 20, 2, 0, Math.PI * 2]);
-
-
