@@ -123,7 +123,7 @@ export function pinnedAgents(endpoint: URL, options: NetworkOptions = {}): Pinne
   if (options.trustPinnedKey) {
     if (!spki) throw new SyncError('workspace', 'A confirmed certificate pin is required.');
     (httpsAgent as unknown as { createConnection: unknown }).createConnection = (opts: tls.ConnectionOptions, done: (error: Error | null, socket?: tls.TLSSocket) => void) => {
-      const socket = tls.connect({ ...opts, lookup, rejectUnauthorized: false, minVersion: 'TLSv1.2', session: undefined });
+      const socket = tls.connect({ ...opts, lookup, rejectUnauthorized: false, minVersion: 'TLSv1.2', session: undefined }); // nosemgrep: bypass-tls-verification -- user-confirmed SPKI pin is checked on secureConnect before the socket is used
       const timer = setTimeout(() => socket.destroy(new Error('The server did not answer in time.')), options.connectMs ?? NETWORK_DEFAULTS.connectMs);
       socket.once('secureConnect', () => {
         clearTimeout(timer);
@@ -148,7 +148,7 @@ export function discoverSpki(endpoint: URL, options: Pick<NetworkOptions, 'conne
   if (endpoint.protocol !== 'https:') return Promise.reject(new SyncError('workspace', HTTPS_ONLY));
   const host = endpoint.hostname.replace(/^\[|\]$/g, '');
   return new Promise((resolve, reject) => {
-    const socket = tls.connect({ host, port: Number(endpoint.port) || 443, servername: isIP(host) ? undefined : host, rejectUnauthorized: false, minVersion: 'TLSv1.2' });
+    const socket = tls.connect({ host, port: Number(endpoint.port) || 443, servername: isIP(host) ? undefined : host, rejectUnauthorized: false, minVersion: 'TLSv1.2' }); // nosemgrep: bypass-tls-verification -- handshake only to read the fingerprint; no request or credentials are sent
     const timer = setTimeout(() => socket.destroy(new Error('The server did not answer in time.')), options.connectMs ?? NETWORK_DEFAULTS.connectMs);
     socket.once('secureConnect', () => {
       clearTimeout(timer);
@@ -174,7 +174,7 @@ export function peerAgents(pin: string, options: Pick<NetworkOptions, 'connectMs
   const httpsAgent = new https.Agent({ keepAlive: true, maxSockets: 4, maxCachedSessions: 0 });
   type Done = (error: Error | null, socket?: tls.TLSSocket) => void;
   (httpsAgent as unknown as { createConnection: unknown }).createConnection = (opts: tls.ConnectionOptions, done: Done) => {
-    const socket = tls.connect({ ...opts, rejectUnauthorized: false, minVersion: 'TLSv1.2', session: undefined });
+    const socket = tls.connect({ ...opts, rejectUnauthorized: false, minVersion: 'TLSv1.2', session: undefined }); // nosemgrep: bypass-tls-verification -- paired peer's SPKI pin is checked on secureConnect before the socket is used
     const timer = setTimeout(() => socket.destroy(new Error('Could not connect to the peer in time.')), connectMs);
     socket.once('secureConnect', () => {
       clearTimeout(timer);

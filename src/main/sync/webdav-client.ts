@@ -48,7 +48,7 @@ export function parseMultistatus(bytes: Uint8Array, base: URL, requestUrl: URL =
       if (tail.trim() || self || !stack.length || stack.pop()!.qname !== qname) invalid();
     } else {
       if (stack.length >= 32) invalid();
-      const namespaces: Record<string, string> = { ...(stack.at(-1)?.namespaces ?? {}), xml: 'http://www.w3.org/XML/1998/namespace' };
+      const namespaces: Record<string, string> = { ...(stack.at(-1)?.namespaces ?? {}), xml: 'http://www.w3.org/XML/1998/namespace' }; // nosemgrep: sync-http-url -- XML namespace name, never fetched
       const attrs = new Set<string>(); let offset = 0; attr.lastIndex = 0;
       while (offset < tail.length) {
         if (!tail.slice(offset).trim()) break;

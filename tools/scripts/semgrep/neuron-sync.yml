@@ -1,12 +1,16 @@
 rules:
   - id: sync-insecure-random
     languages: [javascript, typescript]
+    paths:
+      include: ['/src/main/sync/', '/server/', '/tools/scripts/semgrep/']
     severity: ERROR
     message: Use libsodium randomness in sync code.
     pattern-either:
       - pattern: Math.random(...)
   - id: sync-secret-log
     languages: [javascript, typescript]
+    paths:
+      include: ['/src/main/sync/', '/server/', '/tools/scripts/semgrep/']
     severity: ERROR
     message: Do not log secrets.
     patterns:
@@ -16,6 +20,8 @@ rules:
           regex: (?i).*?(key|secret|token).*
   - id: sync-execution
     languages: [javascript, typescript]
+    paths:
+      include: ['/src/main/sync/', '/server/', '/tools/scripts/semgrep/']
     severity: ERROR
     message: Sync code must not invoke child processes or eval.
     pattern-either:
@@ -28,6 +34,7 @@ rules:
     severity: ERROR
     message: Route filesystem writes through guarded helpers.
     paths:
+      include: ['/src/main/sync/', '/server/', '/tools/scripts/semgrep/']
       exclude: [src/main/sync/folder-store.ts, src/main/sync/state-store.ts, src/main/sync/s3-credentials.ts, src/main/sync/workspace-io.ts]
     pattern-either:
       - pattern: fs.writeFileSync(...)
@@ -35,6 +42,8 @@ rules:
       - pattern: fs.promises.writeFile(...)
   - id: sync-http-url
     languages: [javascript, typescript]
+    paths:
+      include: ['/src/main/sync/', '/server/', '/tools/scripts/semgrep/']
     severity: ERROR
     message: Review plaintext HTTP endpoints; only loopback is permitted.
     pattern-regex: '["\x27]http://(?!localhost|127\.0\.0\.1|\[::1\])[^"\x27]*["\x27]'

@@ -1,0 +1,12 @@
+# Exact findings only (commit:file:rule:line). Each entry is a verified false positive.
+
+# 5762bc7 accidentally committed a generated sync test bundle (tools/.sync-wiring-*/).
+# The flagged strings are libsodium-wrappers' list of exported function names, not keys.
+# The folder is no longer tracked, and .gitignore (tools/.*/) keeps it out.
+5762bc748b958226b8e3500dc75eb701b0c7615b:tools/.sync-wiring-IwjXxk/planner.cjs:generic-api-key:4942
+5762bc748b958226b8e3500dc75eb701b0c7615b:tools/.sync-wiring-IwjXxk/planner.cjs:generic-api-key:4943
+5762bc748b958226b8e3500dc75eb701b0c7615b:tools/.sync-wiring-IwjXxk/worker.cjs:generic-api-key:4951
+5762bc748b958226b8e3500dc75eb701b0c7615b:tools/.sync-wiring-IwjXxk/worker.cjs:generic-api-key:4952
+
+# The publish secret-scan test feeds the scanner a fake token pattern on purpose.
+0ab09fabdf10f693adf94114fa940b9a554d845a:tools/unit/publish-stage.test.mjs:gitlab-pat:48

@@ -135,7 +135,7 @@ try {
     const stranger = s.peerStore(peerOf(A, LA), s.deviceSigner(s.generateDeviceKeys()));
     await assert.rejects(stranger.list(''), (e) => e.status === 401);
     await assert.rejects(stranger.putOnce(`blobs/aa/${'a'.repeat(64)}`, enc.encode('x')), (e) => e.status === 401);
-    const unsigned = await new Promise((resolve, reject) => https.get({ host: '127.0.0.1', port: LA.port, path: '/list?prefix=', rejectUnauthorized: false }, (res) => { res.resume(); resolve(res.statusCode); }).on('error', reject));
+    const unsigned = await new Promise((resolve, reject) => https.get({ host: '127.0.0.1', port: LA.port, path: '/list?prefix=', rejectUnauthorized: false }, (res) => { res.resume(); resolve(res.statusCode); }).on('error', reject)); // nosemgrep: bypass-tls-verification -- test: an unsigned request to a loopback peer must get 401
     assert.equal(unsigned, 401);
     const [skipped] = await round(A, [{ ...peerOf(B, LB), deviceId: 'f'.repeat(32) }]);
     assert.equal(skipped.state, 'skipped');

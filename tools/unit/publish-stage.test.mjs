@@ -44,7 +44,7 @@ try {
   assert.match(preview.errors.join('\n'), /credential assignment/);
   for (const [sample, label] of [
     ['-----BEGIN RSA PRIVATE KEY-----', 'private key'],
-    ['AKIA1234567890ABCDEF', 'AWS access key'],
+    ['AKIA1234567890ABCDEF', 'AWS access key'], // nosemgrep: detected-aws-access-key-id-value -- fake key the secret scanner must catch
     ['ghp_abcdefghijklmnopqrstuvwxyz0123456789', 'GitHub token'],
     ['glpat-abcdefghijklmnopqrstuv', 'GitLab token'],
     ['xoxb-123456789012-abcdefghijk', 'Slack token'],

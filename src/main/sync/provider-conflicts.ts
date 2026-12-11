@@ -74,7 +74,7 @@ export async function resolveProviderConflict(root: string, copy: string, expect
         catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
       }
       if (fd === undefined) throw new Error('No free name for the kept copy.');
-      try { fs.writeFileSync(fd, bytes); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+      try { fs.writeFileSync(fd, bytes); fs.fsyncSync(fd); } finally { fs.closeSync(fd); } // nosemgrep: sync-fs-write -- fd from openSafeSync 'create' (exclusive, contained)
     }
     // Recheck the copy after the first mutation; never delete a newly changed version.
     if (hash(readSafeSync(root, theirs, LIMIT)) !== theirsHash) throw new Error('Conflict copy changed; it was kept.');
