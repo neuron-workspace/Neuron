@@ -62,7 +62,7 @@ assert.match(document.querySelector('[data-publish-selection]').textContent, /in
 assert.ok(document.querySelector('[data-publish-selection]').textContent.includes(hostile));
 noMarkup();
 assert.ok(calls.some(c => c[0] === 'deployments' && c[1] === '/ws'));
-const deployedUrl = new URL(document.querySelector(`[data-deployment="${'c'.repeat(32)}"] p:nth-of-type(2)`).textContent);
+const deployedUrl = new URL(document.querySelector(`[data-deployment="${'c'.repeat(32)}"] p.select-all`).textContent);
 assert.equal(deployedUrl.href, 'https://abc.netlify.app/');
 const buttons = label => [...document.querySelectorAll('button')].filter(b => b.textContent === label);
 const click = async (label, index = 0) => { const button = buttons(label)[index]; assert.ok(button, label); await act(async () => button.dispatchEvent(new window.Event('click', { bubbles: true }))); await settle(); };

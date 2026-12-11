@@ -58,9 +58,14 @@ assert.ok(m.compileGlob('data/?.csv').test('data/a.csv'));
 assert.ok(!m.compileGlob('data/?.csv').test('data/ab.csv'));
 assert.ok(!m.compileGlob('a+b/*').test('axb/x')); // regex specials escaped
 {
-  const started = performance.now();
-  assert.ok(m.compileGlob('?*'.repeat(250)).test('a'.repeat(4096)));
-  const elapsed = performance.now() - started;
+  // Fastest of three: catastrophic backtracking takes seconds every time, while a
+  // busy machine only slows a single run.
+  let elapsed = Infinity;
+  for (let run = 0; run < 3; run++) {
+    const started = performance.now();
+    assert.ok(m.compileGlob('?*'.repeat(250)).test('a'.repeat(4096)));
+    elapsed = Math.min(elapsed, performance.now() - started);
+  }
   assert.ok(elapsed < 100, `500-character glob took ${elapsed.toFixed(1)} ms (limit 100 ms)`);
   console.log(`htmx glob: 500-character pattern / 4096-character path in ${elapsed.toFixed(1)} ms`);
 }
