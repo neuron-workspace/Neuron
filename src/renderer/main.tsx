@@ -6,6 +6,11 @@ import ReactDOM from 'react-dom/client';
 import '@fontsource/jetbrains-mono/400.css';
 import '@fontsource/jetbrains-mono/500.css';
 import './index.css';
+import { platform } from './lib/platform';
+
+// Before the first paint: the app chunks load lazily, and the platform's safe areas
+// and typography must not wait for them.
+document.body.classList.add(`platform-${platform}`);
 
 const App = React.lazy(() => new URLSearchParams(window.location.search).get('window') === 'settings'
   ? import('./features/settings/SettingsApp') : import('./shell/App'));

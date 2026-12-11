@@ -195,6 +195,9 @@ export const test = base.extend<AppFixture>({
     // taking 15-20s just to reach this point, and the 30s default tipped two of
     // them over -- a slow machine, not a broken app.
     await page.waitForLoadState('domcontentloaded', { timeout: 90_000 });
+    // The app itself is a lazy chunk (src/renderer/main.tsx) that the dev server
+    // compiles on first request; wait for it to render, not just for the page.
+    await page.locator('#root > *').first().waitFor({ state: 'attached', timeout: 90_000 });
     await page.evaluate(watchCsp);
     if (launchTiming.startedAt > 0) recordTiming('open-workspace', 'first-window-ready', performance.now() - launchTiming.startedAt);
     await use(page);

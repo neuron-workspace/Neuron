@@ -13,7 +13,7 @@ import WorkspaceTemplatesDialog from '../features/workspace/WorkspaceTemplatesDi
 import { useWorkspaceTemplates } from '../features/workspace/useWorkspaceTemplates';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip';
 import { cn } from '../lib/utils';
-import { isMac, platform } from '../lib/platform';
+import { isMac } from '../lib/platform';
 import { formatChord } from '../features/editor/keybindings';
 import { parentFolder, sharedName } from '../features/workspace/workspace-names';
 import { useWorkspaceActions } from '../features/workspace/workspace-actions';
@@ -146,11 +146,6 @@ export function WorkspaceDropdown(props: Pick<TitleBarProps, 'repository' | 'rec
 
 export default function TitleBar(props: TitleBarProps) {
   const { plugins, isEnabled, workspace, ready } = usePlugins();
-  // Scope native overlay safe areas and macOS typography to the host.
-  useEffect(() => {
-    document.body.classList.add(`platform-${platform}`);
-  }, []);
-
   // Only clicks arrive here. The macOS menu shows Cmd+F and Cmd+K without
   // registering them, so those keystrokes still reach CodeMirror's find and the
   // renderer's own chord dispatcher exactly as they did before.
