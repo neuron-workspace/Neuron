@@ -16,8 +16,11 @@ try {
   store.save('netlify', 'secret-token');
   store.save('vercel', 'other-token');
   const s3 = JSON.stringify({ accessKeyId: 'public-key', secretAccessKey: 'public-secret' });
-  store.save('s3', s3);
-  assert.equal(store.get('s3'), s3);
+  const bucket = { kind: 's3', endpoint: 'https://s3.example', bucket: 'public-bucket' };
+  store.save(bucket, s3);
+  assert.equal(store.get({ ...bucket, endpoint: 'https://S3.example:443/' }), s3);
+  assert.equal(store.get({ ...bucket, bucket: 'other-bucket' }), null);
+  assert.throws(() => store.get('s3'), /Invalid publish provider/);
   assert.equal(store.get('netlify'), 'secret-token');
   assert.equal(store.get('vercel'), 'other-token');
   assert.doesNotMatch(fs.readFileSync(path.join(dir, 'publish', 'tokens.json'), 'utf8'), /secret-token|other-token|public-secret/);

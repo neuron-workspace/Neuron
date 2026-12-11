@@ -59,7 +59,7 @@ export default function PublishPreviewDialog({ preview, target, workspace, highl
           <List title="Secret-scan hits and other problems: publishing is blocked until they are fixed" items={preview.errors} tone="danger" />
           <List title="Removed since the last publish" items={preview.removed} />
           <List title="Blocked (never published)" items={preview.blocked} />
-          <List title="Links to unpublished notes, stripped" items={preview.strippedLinks} />
+          <List title="Stripped links by note" items={preview.strippedLinks} />
           <List title='Selected but not in this site (not marked "publish: true", or private)' items={missing} />
           <p className="text-xs text-[var(--ink-muted)]">Earlier deployments can still be reached at their original addresses. Manage them under Deployments.</p>
         </div>}

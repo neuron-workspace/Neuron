@@ -441,6 +441,9 @@ for (const [name, args] of Object.entries(contracts)) {
     ['publish:publish', ['/recent', 'netlify', 'A'.repeat(64)]], ['publish:publish', ['/recent', 'netlify', 'a'.repeat(63)]], ['publish:publish', ['/elsewhere', 'netlify', 'a'.repeat(64)]],
     ['publish:unpublish', ['/recent', 'netlify', '../'.repeat(10) + 'ab']], ['publish:unpublish', ['/recent', 'netlify', 'C'.repeat(32)]], ['publish:unpublish', ['/elsewhere', 'netlify', 'c'.repeat(32)]],
     ['publish:deployments', ['/elsewhere']], ['publish:token-save', ['netlify', '']], ['publish:token-save', ['netlify', 'x'.repeat(16385)]],
+    ['publish:token-save', ['s3', 'credentials']], ['publish:token-save', ['s3', 'credentials', 'https://example.test']],
+    ['publish:preview', ['all-deployments', 'netlify', false]], ['publish:publish', ['all-deployments', 'netlify', 'a'.repeat(64)]],
+    ['publish:unpublish', ['all-deployments', 'netlify', 'c'.repeat(32), 'secret']], ['publish:unpublish', ['/recent', 's3', 'c'.repeat(32), {}]],
     ['publish:target-delete', ['constructor']], ['publish:test-connection', ['github']], ['publish:target-save', [[{ kind: 'netlify', site: 'site' }]]],
   ]) await rejectArgs(name, args);
   // Valid calls reach the service once each, with the workspace main found in the recent list.
@@ -452,6 +455,10 @@ for (const [name, args] of Object.entries(contracts)) {
     assert.equal(reached.length, 1, `${name} reaches the service once`);
     if (contracts[name][0] === '/recent') assert.equal(reached[0][1], '/recent', `${name} names the known workspace`);
   }
+  assert.equal((await handlers.get('publish:deployments')(event, 'all-deployments')).success, true);
+  assert.deepEqual(effects.pop(), ['publishDeployments', null]);
+  assert.equal((await handlers.get('publish:unpublish')(event, 'all-deployments', 's3', 'c'.repeat(32), 'credentials')).success, true);
+  assert.deepEqual(effects.pop(), ['publishUnpublish', null, 's3', 'c'.repeat(32), 'credentials']);
   assert.equal(JSON.stringify(await handlers.get('publish:publish')(event, ...contracts['publish:publish'])), JSON.stringify({ success: true, url: 'https://site.example/', ref: 'c'.repeat(32) }));
   effects.splice(-1);
   // The hand-over: Settings cannot name notes; a workspace window names its own workspace's, once.

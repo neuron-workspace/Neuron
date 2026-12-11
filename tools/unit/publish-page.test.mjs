@@ -1,7 +1,8 @@
 ﻿import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
-import { rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseHTML } from 'linkedom';
 
@@ -20,7 +21,7 @@ const calls = [];
 // Hostile names, as a note or folder could be called: they must show as text, never as markup.
 const hostile = '<img src=x onerror=alert(1)>';
 const file = (p, size = 120) => ({ path: p, size, sha256: 'a'.repeat(64) });
-let previewResult = { hash: 'b'.repeat(64), files: [file('index.html'), file(`${hostile}.html`, 2048)], strippedLinks: ['index.md: secret.md'], blocked: ['.env'], errors: ['index.md: AWS access key detected'], added: ['index.html'], changed: [], removed: ['old.html'] };
+let previewResult = { hash: 'b'.repeat(64), files: [file('index.html'), file(`${hostile}.html`, 2048)], strippedLinks: ['index.md: 1 link'], blocked: ['.env'], errors: ['index.md: AWS access key detected'], added: ['index.html'], changed: [], removed: ['old.html'] };
 let deployments = [{ kind: 'netlify', ref: 'c'.repeat(32), target: { kind: 'netlify', site: 'abc' }, url: 'https://abc.netlify.app/', status: 'complete', publishedAt: 0, fileCount: 3, removable: true }];
 let selection = { success: true, workspace: '/ws', paths: ['index.md', `${hostile}.md`] };
 const sectionListeners = [];
@@ -75,7 +76,7 @@ assert.deepEqual(calls.find(c => c[0] === 'preview'), ['preview', '/ws', 'netlif
 const dialog = () => document.querySelector('[data-publish-preview]');
 assert.ok(dialog(), 'the preview dialog is open');
 assert.match(dialog().textContent, /This will be public\./);
-for (const expected of ['index.html (new)', '120 B', '2.0 KB', 'AWS access key detected', '.env', 'old.html', 'index.md: secret.md', hostile]) assert.ok(dialog().textContent.includes(expected), expected);
+for (const expected of ['index.html (new)', '120 B', '2.0 KB', 'AWS access key detected', '.env', 'old.html', 'index.md: 1 link', hostile]) assert.ok(dialog().textContent.includes(expected), expected);
 assert.ok(dialog().querySelector('[data-highlighted]'), 'the selected note is highlighted');
 noMarkup();
 assert.equal(buttons('Publish')[0].disabled, true, 'secret-scan hits block publishing');
@@ -106,4 +107,49 @@ await click('Add target');
 assert.ok(document.querySelector('input[type="password"]'));
 await act(async () => root.unmount());
 assert.equal(sectionListeners.length, 0, 'the section listener is removed');
+
+// Feed Settings the actual IPC response for unpublished and malformed credential-bearing links.
+const fixture = mkdtempSync(path.join(tmpdir(), 'publish-preview-redaction-'));
+const ipcFile = path.join(fixture, 'ipc.cjs');
+try {
+  const workspace = path.join(fixture, 'workspace');
+  mkdirSync(workspace);
+  const secret = 'ghp_abcdefghijklmnopqrstuvwxyz0123456789';
+  writeFileSync(path.join(workspace, 'index.md'), `---\npublish: true\n---\n[missing](${secret}.md) [malformed](${secret}%ZZ)`);
+  const handlers = new Map();
+  globalThis.publishPreviewFixture = { workspace, fixture, handlers };
+  const stubs = {
+    electron: 'export const app = { getPath: () => globalThis.publishPreviewFixture.fixture }; export const ipcMain = { handle: (name, fn) => globalThis.publishPreviewFixture.handlers.set(name, fn) };',
+    './context': 'export const entryOf = () => ({ kind: "settings" }); export const isRecord = value => value && typeof value === "object"; export const readSettings = () => ({ repositories: { recent: [globalThis.publishPreviewFixture.workspace] } }); export const usableRepo = dir => dir;',
+    './settings': 'export const secretCodec = () => ({ available: false });',
+  };
+  await build({ entryPoints: ['src/main/ipc/publish.ts'], bundle: true, platform: 'node', format: 'cjs', outfile: ipcFile,
+    plugins: [{ name: 'publish-preview-ipc-fixture', setup(build) {
+      build.onResolve({ filter: /^(electron|\.\/context|\.\/settings)$/ }, args => ({ path: args.path, namespace: 'fixture' }));
+      build.onLoad({ filter: /.*/, namespace: 'fixture' }, args => ({ contents: stubs[args.path] }));
+    } }],
+  });
+  require(ipcFile).registerPublishIpc();
+  assert.equal(handlers.get('publish:target-save')({}, { kind: 'netlify', site: 'site' }).success, true);
+  const result = handlers.get('publish:preview')({}, workspace, 'netlify', false);
+  assert.equal(result.success, true);
+  assert.match(result.preview.errors.join(' '), /GitHub token detected/);
+  assert.ok(result.preview.strippedLinks.length);
+
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const previewRoot = createRoot(container);
+  window.electronAPI.publish.preview = async () => result;
+  await act(async () => previewRoot.render(React.createElement(Page, { recents: [{ path: workspace, name: 'Notes', missing: false }] })));
+  try {
+    await click('Preview…');
+    assert.ok(dialog());
+    assert.deepEqual([
+      JSON.stringify(result).includes(secret), dialog().textContent.includes(secret),
+    ], [false, false], 'the credential is absent from IPC and the rendered preview');
+  } finally { await act(async () => previewRoot.unmount()); }
+} finally {
+  delete globalThis.publishPreviewFixture;
+  rmSync(fixture, { recursive: true, force: true });
+}
 console.log('publish-page: preview, publish, unpublish and hostile-name checks passed');

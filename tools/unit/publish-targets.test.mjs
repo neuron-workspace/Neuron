@@ -120,7 +120,7 @@ try {
   failFinalize = true;
   const vercelProgress = [];
   await assert.rejects(vercel.publish(preview, entry => vercelProgress.push(entry)), /failed/);
-  assert.deepEqual(vercelProgress, [{ id: '', url: '', keys: [sha1] }], 'records the uploaded file before creating the deployment');
+  assert.deepEqual(vercelProgress, [{ id: '', url: '', keys: [sha1] }, { id: '', url: '', keys: [sha1], attempt: JSON.parse(requests.at(-1).body).meta.neuronPublish }], 'records the uploaded file and attempt before creating the deployment');
   failFinalize = false;
   vercel.close();
   const start = requests.length;
