@@ -1,7 +1,7 @@
 ﻿import Sigma from 'sigma';
 import forceAtlas2 from 'graphology-layout-forceatlas2';
-import { KnowledgeGraph, seedPositions, GRAPH_DEFAULTS, physicsSettings } from './src/renderer/lib/knowledge-graph';
-import { settleLayout } from './src/renderer/lib/graph-layout';
+import { KnowledgeGraph, seedPositions, GRAPH_DEFAULTS, physicsSettings } from '../../src/renderer/features/graph/knowledge-graph';
+import { settleLayout } from '../../src/renderer/features/graph/graph-layout';
 const host = document.querySelector<HTMLDivElement>('#graph')!;
 const output = document.querySelector('#results')!;
 const frame = () => new Promise<number>(resolve => requestAnimationFrame(resolve));
