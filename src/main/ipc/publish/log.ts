@@ -12,7 +12,7 @@ import type { Deployment, PublishTarget } from './targets';
  * forgetting what is public.
  */
 export interface LogEntry {
-  /** Neuron's own id for the entry: Cloudflare and Vercel uploads that failed have no provider id. */
+  /** Neuron's own ID for the entry, also used to reconcile a lost create response. */
   ref: string;
   target: PublishTarget;
   deployment: Deployment;
@@ -20,6 +20,8 @@ export interface LogEntry {
   status: 'partial' | 'complete';
   publishedAt: number;
   fileCount: number;
+  /** New records distinguish pre-create failures from a lost create response. */
+  tracksAttempt?: true;
   /** The exact site manifest, used as the diff baseline while this deployment exists. */
   files?: StagedFile[];
 }
@@ -41,16 +43,21 @@ function fileOf(value: unknown): StagedFile {
 function entryOf(value: unknown, targetOf: (value: unknown) => PublishTarget): LogEntry {
   if (!record(value) || typeof value.ref !== 'string' || !REF.test(value.ref) || (value.status !== 'partial' && value.status !== 'complete')
     || !count(value.publishedAt) || value.publishedAt > 8.64e15 || !count(value.fileCount) || !record(value.deployment)) throw invalid();
-  const { id, url, keys, pendingKey, legacyPrefix } = value.deployment;
+  const { id, url, keys, pendingKey, legacyPrefix, attempt } = value.deployment;
   if (!text(id, 200) || (id && !/^[a-zA-Z0-9_-]+$/.test(id)) || !text(url, 2048) || !Array.isArray(keys) || keys.length > 20000
     || keys.some(key => !text(key, 32768) || !key) || new Set(keys).size !== keys.length
     || (pendingKey !== undefined && (!text(pendingKey, 32768) || !pendingKey || keys.includes(pendingKey)))
-    || (legacyPrefix !== undefined && legacyPrefix !== true)) throw invalid();
+    || (legacyPrefix !== undefined && legacyPrefix !== true)
+    || (attempt !== undefined && (attempt !== value.ref || id || value.status !== 'partial'))
+    || (value.tracksAttempt !== undefined && value.tracksAttempt !== true)) throw invalid();
   if (value.files !== undefined && (!Array.isArray(value.files) || value.files.length > 20000)) throw invalid();
   const target = targetOf(value.target);
   if ((pendingKey || legacyPrefix) && target.kind !== 's3') throw invalid();
-  const deployment = { id, url, keys: keys as string[], ...(pendingKey ? { pendingKey } : {}), ...(legacyPrefix ? { legacyPrefix } : {}) };
+  if ((attempt || value.tracksAttempt) && target.kind !== 'cloudflare' && target.kind !== 'vercel') throw invalid();
+  const deployment = { id, url, keys: keys as string[], ...(pendingKey ? { pendingKey } : {}), ...(legacyPrefix ? { legacyPrefix } : {}),
+    ...(typeof attempt === 'string' ? { attempt } : {}) };
   const entry: LogEntry = { ref: value.ref, target, deployment, status: value.status, publishedAt: value.publishedAt, fileCount: value.fileCount };
+  if (value.tracksAttempt) entry.tracksAttempt = true;
   if (value.files) entry.files = value.files.map(fileOf);
   return entry;
 }
@@ -65,7 +72,7 @@ export function readLog(file: string, targetOf: (value: unknown) => PublishTarge
     // The initial publish implementation wrote unversioned logs with no local ID or status.
     if (!record(entry) || !record(entry.deployment) || !Array.isArray(entry.files)) throw invalid();
     const { target, files, deployment } = entry;
-    const ref = createHash('sha256').update(JSON.stringify([index, entry])).digest('hex').slice(0, 32);
+    const ref = createHash('sha256').update(JSON.stringify([path.basename(file), index, entry])).digest('hex').slice(0, 32);
     return entryOf({ ref, target, files, status: deployment.url ? 'complete' : 'partial', publishedAt: 0, fileCount: files.length,
       deployment: { id: deployment.id, url: deployment.url ?? '', keys: deployment.keys ?? [], legacyPrefix: targetOf(target).kind === 's3' || undefined } }, targetOf);
   });

@@ -12,7 +12,7 @@ export interface PublishPreview {
 }
 export interface PublishDeployment {
   kind: PublishTarget['kind']; ref: string; target: PublishTarget; url: string;
-  status: 'partial' | 'complete'; publishedAt: number; fileCount: number; removable: boolean;
+  status: 'partial' | 'complete'; publishedAt: number; fileCount: number; removable: boolean; unresolved?: boolean;
 }
 
 import type { SettingsSection } from '../shared/workspace-windows';
@@ -184,15 +184,15 @@ export interface ElectronAPI {
     targets(): Promise<{ success: boolean; targets?: PublishTarget[]; error?: string }>;
     saveTarget(target: PublishTarget): Promise<{ success: boolean; error?: string }>;
     deleteTarget(kind: PublishTarget['kind']): Promise<{ success: boolean; error?: string }>;
-    saveToken(kind: PublishTarget['kind'], token: string): Promise<{ success: boolean; error?: string }>;
+    saveToken(kind: PublishTarget['kind'], token: string, target?: Extract<PublishTarget, { kind: 's3' }>): Promise<{ success: boolean; error?: string }>;
     clearToken(kind: PublishTarget['kind']): Promise<{ success: boolean; error?: string }>;
     test(kind: PublishTarget['kind']): Promise<{ success: boolean; error?: string }>;
     /** Stages every note marked `publish: true` outside the workspace; nothing is sent. */
     preview(dir: string, kind: PublishTarget['kind'], noindex: boolean): Promise<{ success: boolean; preview?: PublishPreview; error?: string }>;
     /** Uploads exactly the confirmed preview; resolves once the publish log holds the deployment. */
     publish(dir: string, kind: PublishTarget['kind'], hash: string): Promise<{ success: boolean; url?: string; ref?: string; error?: string }>;
-    unpublish(dir: string, kind: PublishTarget['kind'], ref: string): Promise<{ success: boolean; error?: string }>;
-    deployments(dir: string): Promise<{ success: boolean; deployments?: PublishDeployment[]; damaged?: PublishTarget['kind'][]; error?: string }>;
+    unpublish(dir: string | null, kind: PublishTarget['kind'], ref: string, credential?: string): Promise<{ success: boolean; error?: string; needsCredentials?: boolean }>;
+    deployments(dir: string | null): Promise<{ success: boolean; deployments?: PublishDeployment[]; damaged?: PublishTarget['kind'][]; damagedHistory?: boolean; error?: string }>;
     /** Settings: the notes a workspace window's "Publish…" named, handed over once. */
     takeSelection(): Promise<{ success: boolean; workspace?: string | null; paths?: string[] }>;
     /** Workspace windows: the notes to highlight in Settings' preview. */

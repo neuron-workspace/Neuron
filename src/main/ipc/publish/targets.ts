@@ -7,7 +7,7 @@ import { createS3Target } from './s3-target';
 import * as path from 'node:path';
 import { readSafeSync } from '../../safe-fs';
 import { isLoopbackAddress, parseEndpoint, pinnedAgents } from '../../sync/sync-network';
-import { scanSecretLabels, type PublishPreview } from '../publish-stage';
+import { PUBLISH_BYTE_LIMIT, PUBLISH_FILE_LIMIT, scanSecretLabels, type PublishPreview } from '../publish-stage';
 
 export type PublishTarget =
   | { kind: 'cloudflare'; account: string; project: string }
@@ -19,6 +19,8 @@ export interface Deployment {
   url: string;
   /** Files or content hashes actually uploaded. An incomplete deploy can still have a provider id. */
   keys: string[];
+  /** The final create was submitted, but its provider ID is still unknown. */
+  attempt?: string;
   /** The one S3 write whose result could be unknown after an interruption. */
   pendingKey?: string;
   /** Older S3 logs used the configured prefix directly. */
@@ -26,14 +28,17 @@ export interface Deployment {
 }
 export interface TargetAdapter {
   testConnection(): Promise<void>;
-  publish(preview: PublishPreview, progress?: (deployment: Deployment) => void): Promise<Deployment>;
+  publish(preview: PublishPreview, progress?: (deployment: Deployment) => void, attempt?: string): Promise<Deployment>;
+  findDeployment?(attempt: string): Promise<string | null>;
   unpublish(deployment: Deployment): Promise<void>;
   close(): void;
 }
 const segment = (value: string) => {
-  if (!value || value.length > 200 || !/^[a-zA-Z0-9_-]+$/.test(value)) throw new Error('Invalid publish target identifier.');
+  if (typeof value !== 'string' || !value || value.length > 200 || !/^[a-zA-Z0-9_-]+$/.test(value)) throw new Error('Invalid publish target identifier.');
   return encodeURIComponent(value);
 };
+const cloudflareBranch = 'neuron-publish';
+class PublishRequestRejected extends Error {}
 
 /** A test origin must be a literal loopback address; credentials never go to a configurable host. */
 export function createTarget(target: PublishTarget, token: () => string | null, testOrigin?: string): TargetAdapter {
@@ -45,14 +50,14 @@ export function createTarget(target: PublishTarget, token: () => string | null, 
   const team = target.kind === 'vercel' && target.team ? `?teamId=${segment(target.team)}` : '';
   const targetId = segment(target.kind === 'netlify' ? target.site : target.project);
   const cfBase = target.kind === 'cloudflare' ? `/client/v4/accounts/${segment(target.account)}/pages/projects/${targetId}` : '';
-  async function request(method: string, resource: string, body?: Buffer, headers: Record<string, string> = {}, uploadToken?: string): Promise<Record<string, unknown>> {
+  async function request(method: string, resource: string, body?: Buffer, headers: Record<string, string> = {}, uploadToken?: string, signal = AbortSignal.timeout(120_000)): Promise<Record<string, unknown>> {
     let key: string | null;
     try { key = uploadToken ?? token(); } catch { throw new Error('Publish token is unavailable.'); }
     if (!key || /[\r\n]/.test(key)) throw new Error('Publish token is unavailable.');
     return new Promise((resolve, reject) => {
       const req = (origin.protocol === 'https:' ? https : http).request(new URL(resource, origin), {
         method, agent: origin.protocol === 'https:' ? agents.httpsAgent : agents.httpAgent,
-        headers: { ...headers, Authorization: `Bearer ${key}`, 'Content-Length': String(body?.length ?? 0) }, signal: AbortSignal.timeout(120_000),
+        headers: { ...headers, Authorization: `Bearer ${key}`, 'Content-Length': String(body?.length ?? 0) }, signal,
       }, (res) => {
         const chunks: Buffer[] = []; let size = 0;
         res.on('data', (chunk: Buffer) => {
@@ -67,8 +72,10 @@ export function createTarget(target: PublishTarget, token: () => string | null, 
         res.once('close', () => { if (!res.complete) reject(new Error('Publish request failed.')); });
         res.on('error', () => reject(new Error('Publish request failed.')));
         res.on('end', () => {
-          if (res.complete && method === 'DELETE' && res.statusCode === 404) return resolve({ success: true });
-          if (!res.complete || (res.statusCode ?? 0) < 200 || (res.statusCode ?? 0) >= 300) return reject(new Error('Publish request failed.'));
+          const status = res.statusCode ?? 0;
+          if (res.complete && method === 'DELETE' && status === 404) return resolve({ success: true });
+          if (res.complete && [400, 401, 403, 404, 422].includes(status)) return reject(new PublishRequestRejected('Publish request failed.'));
+          if (!res.complete || status < 200 || status >= 300) return reject(new Error('Publish request failed.'));
           try { const data: unknown = JSON.parse(Buffer.concat(chunks).toString() || '{}'); if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error(); resolve(data as Record<string, unknown>); }
           catch { reject(new Error('Invalid publish response.')); }
         });
@@ -80,6 +87,15 @@ export function createTarget(target: PublishTarget, token: () => string | null, 
     });
   }
   const json = (value: unknown) => Buffer.from(JSON.stringify(value));
+  async function finalize(resource: string, body: Buffer, contentType: string, partial: Deployment, attempt: string, progress: (deployment: Deployment) => void) {
+    progress({ ...partial, attempt });
+    try { return await request('POST', resource, body, { 'Content-Type': contentType }); }
+    catch (error) {
+      // An explicit rejection permits a retry. A transport error or server failure leaves the attempt unresolved.
+      if (error instanceof PublishRequestRejected) progress(partial);
+      throw error;
+    }
+  }
   async function ready(resource: string, initial: Record<string, unknown>, stateKey: string, active: string[], failed: string[]) {
     const deadline = Date.now() + 60_000;
     let result = initial;
@@ -95,7 +111,7 @@ export function createTarget(target: PublishTarget, token: () => string | null, 
       const result = await request('GET', target.kind === 'cloudflare' ? cfBase : target.kind === 'netlify' ? `/api/v1/sites/${targetId}` : `/v9/projects/${targetId}${team}`);
       if (target.kind === 'cloudflare' && result.success !== true) throw new Error('Publish request failed.');
     },
-    async publish(preview, progress = () => {}) {
+    async publish(preview, progress = () => {}, attempt = randomBytes(16).toString('hex')) {
       const files = validatePreview(preview);
       if (target.kind === 'cloudflare') {
         const result = await request('GET', `${cfBase}/upload-token`);
@@ -121,8 +137,10 @@ export function createTarget(target: PublishTarget, token: () => string | null, 
         const boundary = `neuron-${randomBytes(16).toString('hex')}`;
         const manifest = Object.fromEntries(assets.map(f => [`/${f.path}`, f.hash]));
         // Deploy to a branch of our own so this does not replace the project's production site.
-        const form = Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="manifest"\r\n\r\n${JSON.stringify(manifest)}\r\n--${boundary}\r\nContent-Disposition: form-data; name="branch"\r\n\r\nneuron-publish\r\n--${boundary}--\r\n`);
-        const deployment = await request('POST', `${cfBase}/deployments`, form, { 'Content-Type': `multipart/form-data; boundary=${boundary}` });
+        const fields = { manifest: JSON.stringify(manifest), branch: cloudflareBranch, commit_message: attempt };
+        const form = Buffer.from(Object.entries(fields).map(([name, value]) =>
+          `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`).join('') + `--${boundary}--\r\n`);
+        const deployment = await finalize(`${cfBase}/deployments`, form, `multipart/form-data; boundary=${boundary}`, partial, attempt, progress);
         const id = (deployment.result as Record<string, unknown> | undefined)?.id;
         if (deployment.success !== true || typeof id !== 'string') throw new Error('Invalid publish response.');
         const url = (deployment.result as Record<string, unknown>).url;
@@ -158,13 +176,47 @@ export function createTarget(target: PublishTarget, token: () => string | null, 
         progress({ ...partial, keys: [...partial.keys] });
       }
       const forceNew = team ? `${team}&forceNew=1` : '?forceNew=1';
-      const result = await request('POST', `/v13/deployments${forceNew}`, json({ name: target.project, project: target.project, files: files.map(f => ({ file: f.path, sha: f.sha, size: f.bytes.length })), projectSettings: { framework: null } }), { 'Content-Type': 'application/json' });
+      const body = json({ name: target.project, project: target.project, files: files.map(f => ({ file: f.path, sha: f.sha, size: f.bytes.length })), projectSettings: { framework: null }, meta: { neuronPublish: attempt } });
+      const result = await finalize(`/v13/deployments${forceNew}`, body, 'application/json', partial, attempt, progress);
       if (typeof result.id !== 'string') throw new Error('Invalid publish response.');
       const id = segment(result.id);
       progress({ ...partial, id });
       const deployment = await ready(`/v13/deployments/${id}${team}`, result, 'readyState', ['READY'], ['ERROR', 'CANCELED']);
       if (typeof deployment.url !== 'string' || !deployment.url) throw new Error('Invalid publish response.');
       return { ...partial, id, url: `https://${deployment.url.replace(/^https?:\/\//, '')}` };
+    },
+    async findDeployment(attempt) {
+      const signal = AbortSignal.timeout(120_000);
+      const get = (resource: string) => request('GET', resource, undefined, {}, undefined, signal);
+      if (target.kind === 'cloudflare') {
+        for (let page = 1; ; page++) {
+          const result = await get(`${cfBase}/deployments?page=${page}&per_page=10`);
+          if (result.success !== true || !Array.isArray(result.result)) throw new Error('Invalid publish response.');
+          const match = result.result.find(d => d?.deployment_trigger?.metadata?.branch === cloudflareBranch
+            && d.deployment_trigger.metadata.commit_message === attempt);
+          if (match) return segment(match.id);
+          const totalPages = (result.result_info as { total_pages?: number } | undefined)?.total_pages;
+          if (!result.result.length || (totalPages === undefined ? result.result.length < 10 : page >= totalPages)) return null;
+          if (page >= 100) throw new Error('Could not find the deployment within the provider lookup limit.');
+        }
+      }
+      if (target.kind === 'vercel') {
+        const query = new URLSearchParams(team.slice(1));
+        query.set('projectId', target.project);
+        query.set('limit', '20');
+        for (let page = 1; ; page++) {
+          const result = await get(`/v7/deployments?${query}`);
+          if (!Array.isArray(result.deployments)) throw new Error('Invalid publish response.');
+          const match = result.deployments.find(d => d?.meta?.neuronPublish === attempt);
+          if (match) return segment(match.uid);
+          const next = (result.pagination as { next?: number | null } | undefined)?.next;
+          if (next == null) return null;
+          if (!Number.isSafeInteger(next) || next <= 0 || (query.has('until') && next >= Number(query.get('until')))) throw new Error('Invalid publish response.');
+          if (page >= 100) throw new Error('Could not find the deployment within the provider lookup limit.');
+          query.set('until', String(next));
+        }
+      }
+      return null;
     },
     async unpublish(deployment) {
       if (!deployment.id) return;
@@ -179,12 +231,12 @@ export function createTarget(target: PublishTarget, token: () => string | null, 
 
 function validatePreview(preview: PublishPreview): Array<{ path: string; bytes: Buffer; sha: string }> {
   if (preview.errors.length || !preview.files.length) throw new Error('The preview cannot be published.');
-  if (preview.files.length > 20000 || preview.files.reduce((sum, file) => sum + file.size, 0) > 100 * 1024 * 1024) throw new Error('The preview is too large.');
+  if (preview.files.length > 20000 || preview.files.reduce((sum, file) => sum + file.size, 0) > PUBLISH_BYTE_LIMIT) throw new Error('The preview is too large.');
   const seen = new Set<string>();
   const files = preview.files.map(file => {
     if (!Number.isSafeInteger(file.size) || file.size < 0 || !(/\.html$/i.test(file.path) || file.path === '_headers' || file.path === 'vercel.json') || !file.path || file.path.includes('\\') || file.path.split('/').some(p => !p || p === '.' || p === '..') || seen.has(file.path.toLowerCase())) throw new Error('Invalid preview path.');
     seen.add(file.path.toLowerCase());
-    const bytes = readSafeSync(preview.directory, path.join(preview.directory, file.path), 25 * 1024 * 1024);
+    const bytes = readSafeSync(preview.directory, path.join(preview.directory, file.path), PUBLISH_FILE_LIMIT);
     if (bytes.length !== file.size || createHash('sha256').update(bytes).digest('hex') !== file.sha256) throw new Error('The preview changed.');
     if (scanSecretLabels(bytes.toString('utf8')).length) throw new Error('The preview contains a secret.');
     return { path: file.path, bytes, sha: createHash('sha1').update(bytes).digest('hex') };

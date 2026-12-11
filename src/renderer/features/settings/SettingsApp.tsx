@@ -4,7 +4,7 @@ import { TooltipProvider } from '../../components/ui/tooltip';
 import type { RecentWorkspace, RepositoryInfo } from '../../electron.d';
 import { DEFAULT_BINDINGS, resolveBindings, type Bindings } from '../editor/keybindings';
 import { applyTheme, DEFAULT_APPEARANCE, normalizeAppearance, type Appearance } from '../../lib/theme';
-import { builtinPlugins } from '../../plugins/builtin';
+import { builtinManifests } from '../../plugins/builtin/manifests';
 import { PluginProvider } from '../../plugins/host';
 import SettingsWindow from './SettingsWindow';
 import type { PropertiesSettings } from './SettingsPage';
@@ -67,7 +67,7 @@ export default function SettingsApp() {
     void reloadRepoState();
   }, [reloadRepoState]);
 
-  return <PluginProvider catalog={builtinPlugins} bridge={bridge} workspace={null}>
+  return <PluginProvider manifests={builtinManifests} bridge={bridge} workspace={null}>
     <TooltipProvider delayDuration={300}>
       <SettingsWindow workspace={workspace} appearance={appearance} onAppearanceChange={(next) => { const normalized = normalizeAppearance(next); applyTheme(normalized); setAppearance(normalized); }}
         bindings={bindings} onBindingsChange={(next) => {

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { build } from 'esbuild';
+import { test } from 'node:test';
 
 const { outputFiles } = await build({ entryPoints: ['src/main/ipc/publish-stage.ts'], bundle: true, platform: 'node', format: 'cjs', write: false });
 const moduleFile = path.join('tools', '.publish-test.cjs');
@@ -25,7 +26,7 @@ try {
   preview = stageNotes(root, base, { noindex: true });
   assert.deepEqual(preview.files.map((f) => f.path), ['_headers', 'other.html', 'public.html', 'vercel.json']);
   for (const name of ['.neuron', '.env.production', 'id_rsa', 'certificate.pem', 'folder/run.exe', 'journal', 'sync-state', 'private.md']) assert.ok(preview.blocked.includes(name), name);
-  assert.deepEqual(preview.strippedLinks, ['public.md: javascript:alert(1)', 'public.md: private']);
+  assert.deepEqual(preview.strippedLinks, ['public.md: 2 links']);
   const bytes = fs.readFileSync(path.join(preview.directory, 'public.html'));
   const publicFile = preview.files.find(f => f.path === 'public.html');
   assert.equal(publicFile.size, bytes.length);
@@ -53,3 +54,19 @@ try {
   ]) assert.ok(scanSecretLabels(sample).includes(label));
   console.log('publish staging tests passed');
 } finally { fs.rmSync(base, { recursive: true, force: true }); }
+
+for (const budget of ['input', 'output']) {
+  test(`staging enforces the aggregate ${budget} budget and removes its output`, t => {
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'publish-budget-'));
+    t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+    const workspace = path.join(temp, 'workspace');
+    fs.mkdirSync(workspace);
+    const content = budget === 'input' ? 'a'.repeat(800) : '<script>' + '&'.repeat(800) + '</script>';
+    for (let index = 0; index < 2; index++) {
+      fs.writeFileSync(path.join(workspace, `${index}.md`), `---\npublish: true\n---\n${content}`);
+    }
+    const limits = { input: budget === 'input' ? 1200 : 10000, output: budget === 'output' ? 5500 : 10000 };
+    assert.throws(() => stageNotes(workspace, temp, { limits }), new RegExp(`publish.*${budget}.*limit`, 'i'));
+    assert.deepEqual(fs.readdirSync(temp), ['workspace']);
+  });
+}

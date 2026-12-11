@@ -133,7 +133,9 @@ try {
     async unpublish(deployment) { s3Calls.push(deployment.keys); if (failCleanup) throw new Error('offline'); }, close() {},
   });
   const s3 = new PublishService(userData, codec, s3Factory);
-  s3.save({ kind: 's3', endpoint: 'https://s3.example.test', region: 'auto', bucket: 'public-bucket', prefix: 'site/' });
+  const s3Target = { kind: 's3', endpoint: 'https://s3.example.test', region: 'auto', bucket: 'public-bucket', prefix: 'site/' };
+  s3.save(s3Target);
+  s3.saveToken('s3', JSON.stringify({ accessKeyId: 'fixture-access', secretAccessKey: 'fixture-secret' }), s3Target);
   fs.writeFileSync(path.join(ws, 'extra.md'), '---\npublish: true\n---\nextra');
   const original = await s3.publish(ws, 's3', s3.preview(ws, 's3', false).hash);
   fs.rmSync(path.join(ws, 'extra.md'));

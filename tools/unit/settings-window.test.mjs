@@ -25,6 +25,22 @@ assert.equal(providers.length, 1, 'one plugin host in the Settings window');
 assert.match(providers[0], /\bworkspace=\{null\}/, 'the Settings window plugin host has no workspace');
 assert.doesNotMatch(settingsBranch, /activatePlugins|registerPanel|mdxComponents|\.render\(/, 'nothing in the Settings branch runs plugin code directly');
 checks += 4;
+const boundary = await build({
+  entryPoints: ['src/renderer/main.tsx'],
+  bundle: true, packages: 'external', jsx: 'automatic', format: 'esm', loader: { '.md': 'text', '.css': 'empty' },
+  write: false, metafile: true,
+  plugins: [{ name: 'settings-branch', setup(build) {
+    // Exclude only the workspace branch of React.lazy. A static import still enters the graph.
+    build.onResolve({ filter: /^\.\/shell\/App$/ }, args => {
+      if (args.kind === 'dynamic-import' && args.importer === path.join(root, 'src/renderer/main.tsx')) return { path: args.path, external: true };
+    });
+  } }],
+});
+const inputs = Object.keys(boundary.metafile.inputs);
+assert.ok(inputs.includes('src/renderer/features/settings/SettingsApp.tsx'), 'the real Settings branch is bundled');
+const builtinInputs = inputs.filter(file => file.startsWith('src/renderer/plugins/builtin/'));
+assert.deepEqual(builtinInputs, ['src/renderer/plugins/builtin/manifests.ts'], 'Settings imports built-in manifest data only');
+checks += 2;
 // Plugins are activated in one place only, and only by the provider.
 const sites = [];
 const walk = (dir) => {

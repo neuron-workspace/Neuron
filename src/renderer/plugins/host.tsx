@@ -51,8 +51,14 @@ interface PluginContextValue {
 }
 
 const PluginContext = createContext<PluginContextValue | null>(null);
+const emptyCatalog: PluginModule[] = [];
 
-export function PluginProvider({ catalog, bridge, workspace, children }: { catalog: PluginModule[]; bridge: AppBridge; workspace: string | null; children: React.ReactNode }) {
+type ProviderProps = { bridge: AppBridge; children: React.ReactNode } & (
+  | { catalog: PluginModule[]; workspace: string | null; manifests?: never }
+  | { manifests: PluginManifest[]; workspace: null; catalog?: never }
+);
+
+export function PluginProvider({ catalog = emptyCatalog, manifests: manifestData, bridge, workspace, children }: ProviderProps) {
   const [panelsKey, setPanelsKey] = useState<string | null | undefined>(undefined);
   const [panels, setPanels] = useState<RegisteredPanel[]>([]);
   const [commands, setCommands] = useState<RegisteredCommand[]>([]);
@@ -66,7 +72,7 @@ export function PluginProvider({ catalog, bridge, workspace, children }: { catal
     setSucceeded((current) => (!!current[id] === ok ? current : { ...current, [id]: ok }));
   }, []);
 
-  const manifests = useMemo(() => catalog.map((p) => p.manifest), [catalog]);
+  const manifests = useMemo(() => manifestData ?? catalog.map((p) => p.manifest), [catalog, manifestData]);
   const connectors = useMemo(() => connectorsOf(manifests), [manifests]);
   const { state, stateRef, loadedKey, storageKey, ready, isEnabled, setEnabled, getConfig, setConfig } = useWorkspacePlugins(workspace, manifests);
   const panelsReady = ready && panelsKey === storageKey;

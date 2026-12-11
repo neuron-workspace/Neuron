@@ -1,17 +1,11 @@
+import { builtinManifestsById } from './manifests';
 import { TerminalSquare } from 'lucide-react';
 import type { PluginModule } from '../types';
 import { lazy, Suspense } from 'react';
 const TerminalPanel = lazy(() => import('../../features/terminal/TerminalPanel'));
 
 const terminal: PluginModule = {
-  manifest: {
-    id: 'terminal',
-    name: 'Workspace Terminal',
-    version: '2.0.0',
-    author: 'Neuron',
-    description: 'Full interactive shell (PTY) for workspace-aware command-line work.',
-    category: 'integration',
-  },
+  manifest: builtinManifestsById['terminal'],
   activate(host) {
     host.registerPanel({
       id: 'terminal.panel',
