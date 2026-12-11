@@ -3,6 +3,7 @@ import path from 'node:path';
 import ts from 'typescript';
 
 const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+  if (dir === 'tools' && entry.isDirectory() && entry.name.startsWith('.sync-')) return [];
   const file = path.join(dir, entry.name);
   return entry.isDirectory() ? walk(file) : [file];
 });
