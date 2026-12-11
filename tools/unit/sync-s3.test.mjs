@@ -11,7 +11,8 @@ import * as fs from 'node:fs';
 import path from 'node:path';
 import * as tls from 'node:tls';
 import { X509Certificate } from 'node:crypto';
-import { loadSync, root } from './sync-test-helpers.mjs';
+import { build } from 'esbuild';
+import { loadSync, removeSyncScratch, root } from './sync-test-helpers.mjs';
 import { startFakeS3 } from './helpers/fake-s3.mjs';
 
 const s = { ...(await loadSync('sync-s3')) };
@@ -21,7 +22,8 @@ const createS3Store = s.createS3Store;
 s.createS3Store = (...args) => { const made = createS3Store(...args); stores.push(made); return made; };
 const enc = new TextEncoder();
 const text = (b) => b === null ? null : new TextDecoder().decode(b);
-const tmp = fs.mkdtempSync(path.join(root, 'tools', '.sync-s3-'));
+const scratchPrefix = '.sync-s3-';
+const tmp = fs.mkdtempSync(path.join(root, 'tools', scratchPrefix));
 const fake = await startFakeS3();
 let passed = 0, nextBucket = 0;
 async function test(name, fn) {
@@ -280,19 +282,28 @@ try {
     assert.equal(a.workspace.contents()['from-tablet.md'], 'hi');
   });
 
-  await test('D40: the SDK is loaded only by the sync worker', () => {
-    for (const file of fs.readdirSync(path.join(root, 'src/main'), { recursive: true }).filter((f) => f.endsWith('.ts'))) {
-      const source = fs.readFileSync(path.join(root, 'src/main', file), 'utf8');
-      const name = file.replace(/\\/g, '/');
-      const values = [...source.matchAll(/^\s*import\s+(?!type\b)[^;]*?from\s+['"]([^'"]+)['"]/gm)].map((m) => m[1]);
-      if (values.some((m) => m.startsWith('@aws-sdk/'))) assert.equal(name, 'sync/s3-store.ts', `${name} imports the S3 SDK`);
-      if (values.some((m) => /(?:^|\/)s3-store$/.test(m))) assert.equal(name, 'sync/worker.ts', `${name} loads the S3 store`);
-    }
+  await test('D40: encrypted S3 stays in the worker and publishing loads its own SDK on demand', async () => {
+    const main = 'src/main/main.ts';
+    const worker = 'src/main/sync/worker.ts';
+    const syncStore = 'src/main/sync/s3-store.ts';
+    const publishAdapter = 'src/main/ipc/publish/s3-target.ts';
+    const { metafile } = await build({ absWorkingDir: root, entryPoints: [main, worker], bundle: true,
+      outdir: 'out', write: false, metafile: true, platform: 'node', packages: 'external' });
+    const sourcesFor = (entry) => Object.keys(Object.values(metafile.outputs).find((f) => f.entryPoint === entry).inputs);
+    assert.ok(sourcesFor(worker).includes(syncStore));
+    assert.ok(!sourcesFor(main).includes(syncStore), 'the main process must not load the encrypted store');
+    assert.ok(!sourcesFor(worker).includes(publishAdapter), 'the sync worker must not load publishing');
+    const sdkImports = Object.entries(metafile.inputs).flatMap(([file, input]) => input.imports
+      .filter((entry) => entry.path.startsWith('@aws-sdk/')).map((entry) => [file, entry.path, entry.kind]));
+    assert.deepEqual(sdkImports.sort(), [
+      [publishAdapter, '@aws-sdk/client-s3', 'dynamic-import'],
+      [syncStore, '@aws-sdk/client-s3', 'import-statement'],
+    ]);
   });
 
   console.log(`sync-s3: ${passed} checks passed`);
 } finally {
   for (const made of stores) made.destroy();
   await fake.close();
-  fs.rmSync(tmp, { recursive: true, force: true });
+  await removeSyncScratch(tmp, scratchPrefix);
 }

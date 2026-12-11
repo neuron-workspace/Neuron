@@ -1,5 +1,4 @@
-﻿import { DeleteObjectCommand, HeadBucketCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
-import { randomBytes } from 'node:crypto';
+﻿import { randomBytes } from 'node:crypto';
 import { isLoopbackAddress, parseEndpoint, pinnedAgents } from '../../sync/sync-network';
 import type { PublishPreview } from '../publish-stage';
 import type { PublishTarget, TargetAdapter } from './targets';
@@ -17,22 +16,30 @@ export function createS3Target(target: S3Target, token: () => string | null, tes
   const publicBase = target.publicBase ? new URL(target.publicBase) : null;
   if (publicBase && (publicBase.protocol !== 'https:' || publicBase.username || publicBase.password || publicBase.search || publicBase.hash || publicBase.href.length > 1024)) throw new Error('Invalid public bucket URL.');
   const agents = pinnedAgents(endpoint);
-  const client = new S3Client({
-    credentials: async () => {
-      try { return s3Credentials(token()); } catch { throw new Error('Publish credentials are unavailable.'); }
-    },
-    region: target.region, endpoint: endpoint.origin, forcePathStyle: true,
-    requestChecksumCalculation: 'WHEN_REQUIRED', responseChecksumValidation: 'WHEN_REQUIRED', maxAttempts: 1,
-    defaultsMode: 'standard', retryMode: 'standard', followRegionRedirects: false, useFipsEndpoint: false,
-    useDualstackEndpoint: false, useAccelerateEndpoint: false, useArnRegion: false,
-    disableS3ExpressSessionAuth: true, disableMultiregionAccessPoints: true, authSchemePreference: ['sigv4'],
-    requestHandler: { httpAgent: agents.httpAgent, httpsAgent: agents.httpsAgent, connectionTimeout: agents.connectMs, requestTimeout: agents.idleMs, throwOnRequestTimeout: true },
-  });
+  let client: import('@aws-sdk/client-s3').S3Client | undefined;
+  async function connect() {
+    // Validating a saved target or opening Settings does not load the SDK.
+    const sdk = await import('@aws-sdk/client-s3');
+    client ??= new sdk.S3Client({
+      credentials: async () => {
+        try { return s3Credentials(token()); } catch { throw new Error('Publish credentials are unavailable.'); }
+      },
+      region: target.region, endpoint: endpoint.origin, forcePathStyle: true,
+      requestChecksumCalculation: 'WHEN_REQUIRED', responseChecksumValidation: 'WHEN_REQUIRED', maxAttempts: 1,
+      defaultsMode: 'standard', retryMode: 'standard', followRegionRedirects: false, useFipsEndpoint: false,
+      useDualstackEndpoint: false, useAccelerateEndpoint: false, useArnRegion: false,
+      disableS3ExpressSessionAuth: true, disableMultiregionAccessPoints: true, authSchemePreference: ['sigv4'],
+      requestHandler: { httpAgent: agents.httpAgent, httpsAgent: agents.httpsAgent, connectionTimeout: agents.connectMs, requestTimeout: agents.idleMs, throwOnRequestTimeout: true },
+    });
+    return { client, sdk };
+  }
   const validPath = (p: string) => !!p && !p.includes('\\') && !p.split('/').some(part => !part || part === '.' || part === '..') && (/\.html$/i.test(p) || p === '_headers' || p === 'vercel.json');
   return {
     async testConnection() {
-      try { await client.send(new HeadBucketCommand({ Bucket: target.bucket }), { abortSignal: AbortSignal.timeout(120_000) }); }
-      catch { throw new Error('Publish request failed.'); }
+      try {
+        const { client, sdk } = await connect();
+        await client.send(new sdk.HeadBucketCommand({ Bucket: target.bucket }), { abortSignal: AbortSignal.timeout(120_000) });
+      } catch { throw new Error('Publish request failed.'); }
     },
     async publish(preview, progress = () => {}) {
       const files = validate(preview);
@@ -44,13 +51,14 @@ export function createS3Target(target: S3Target, token: () => string | null, tes
       const url = new URL((destination + page.path).split('/').map(encodeURIComponent).join('/'), base).href;
       const keys: string[] = [];
       const previewKey = destination + page.path;
+      const { client, sdk } = await connect();
       for (const file of files) {
         const key = destination + file.path;
         // A lost response can leave this one object behind. Its unique deployment prefix makes
         // retrying cleanup safe even if the PUT never arrived.
         progress({ id, url: keys.includes(previewKey) ? url : '', keys: [...keys], pendingKey: key });
         try {
-          await client.send(new PutObjectCommand({ Bucket: target.bucket, Key: key, Body: file.bytes, ContentLength: file.bytes.length, ContentType: file.path.endsWith('.html') ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8' }), { abortSignal: AbortSignal.timeout(120_000) });
+          await client.send(new sdk.PutObjectCommand({ Bucket: target.bucket, Key: key, Body: file.bytes, ContentLength: file.bytes.length, ContentType: file.path.endsWith('.html') ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8' }), { abortSignal: AbortSignal.timeout(120_000) });
         } catch { throw new Error('Publish request failed.'); }
         keys.push(key);
         progress({ id, url: keys.includes(previewKey) ? url : '', keys: [...keys] });
@@ -62,9 +70,11 @@ export function createS3Target(target: S3Target, token: () => string | null, tes
       const keys = deployment.pendingKey === undefined ? deployment.keys : [...deployment.keys, deployment.pendingKey];
       const directory = deployment.legacyPrefix ? prefix : `${prefix}${deployment.id}/`;
       if (keys.length > 20000 || new Set(keys).size !== keys.length || keys.some(key => typeof key !== 'string' || !key.startsWith(directory) || !validPath(key.slice(directory.length)))) throw new Error('Invalid publish deployment.');
-      try { for (const key of keys) await client.send(new DeleteObjectCommand({ Bucket: target.bucket, Key: key }), { abortSignal: AbortSignal.timeout(120_000) }); }
-      catch { throw new Error('Publish request failed.'); }
+      try {
+        const { client, sdk } = await connect();
+        for (const key of keys) await client.send(new sdk.DeleteObjectCommand({ Bucket: target.bucket, Key: key }), { abortSignal: AbortSignal.timeout(120_000) });
+      } catch { throw new Error('Publish request failed.'); }
     },
-    close() { client.destroy(); agents.httpAgent.destroy(); agents.httpsAgent.destroy(); },
+    close() { client?.destroy(); agents.httpAgent.destroy(); agents.httpsAgent.destroy(); },
   };
 }

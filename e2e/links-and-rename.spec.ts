@@ -154,7 +154,8 @@ test('an alias link opens the note that declares it', async ({ page }) => {
 test('F2 renames the open file: the tab and its text stay, and a link in another note follows', async ({ page, workspace }) => {
   await openNote(page, 'Rename Me.md');
   await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('split').charAt(0).toUpperCase() + ('split').slice(1), exact: true }).click();
-  await page.locator('.cm-content').first().click();
+  const source = page.getByLabel('Note source', { exact: true });
+  await source.locator('.cm-content').click();
   await page.keyboard.press('Control+End');
   await page.keyboard.type('typed before the rename');
 
@@ -165,8 +166,11 @@ test('F2 renames the open file: the tab and its text stay, and a link in another
   await name.press('Enter');
   await expect(dialog).toHaveCount(0);
 
-  await expect(page.getByLabel('Note path')).toHaveAttribute('title', 'Renamed Note.md');
-  await expect(page.locator('.cm-content').first()).toContainText('typed before the rename');
+  const tabs = page.getByRole('navigation', { name: 'Open notes' });
+  await expect(tabs.getByRole('button', { name: 'Renamed Note', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(source.getByLabel('Note path')).toHaveAttribute('title', 'Renamed Note.md');
+  await expect(page.locator('.reading-column').getByLabel('Note path')).toHaveAttribute('title', 'Renamed Note.md');
+  await expect(source.locator('.cm-content')).toContainText('typed before the rename');
   await expect.poll(() => read(workspace, 'Renamed Note.md')).toContain('typed before the rename');
   expect(read(workspace, 'Rename Me.md')).toBeNull();
   await expect.poll(() => read(workspace, 'Points.md')).toBe('# Points\n\n[[Renamed Note]]\n');
