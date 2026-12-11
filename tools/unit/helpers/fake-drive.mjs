@@ -21,7 +21,8 @@ export async function startFakeDrive(handle) {
       const text = typeof data === 'string' || Buffer.isBuffer(data) ? data : JSON.stringify(data);
       res.writeHead(status, { 'content-length': Buffer.byteLength(text), ...headers }); res.end(text);
     };
-    try { await handle({ req, res, url, body, reply, fake }); } catch (e) { if (!res.headersSent) reply(500, String(e)); }
+    try { await handle({ req, res, url, body, reply, fake }); }
+    catch { if (!res.headersSent) reply(500, 'Internal error'); else res.destroy(); }
   });
   const fake = {
     drives, faults, requests, expired, TEMP,

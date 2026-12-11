@@ -126,6 +126,7 @@ try {
     assert.equal((await call('PUT', blob('2'), 'x'.repeat(1000))).status, 201);
     assert.equal((await call('PUT', blob('3'), 'x'.repeat(1000))).status, 413, 'over the byte quota');
     for (const c of ['4', '5', '6']) assert.equal((await call('PUT', blob(c), 'y')).status, c === '6' ? 413 : 201, `object ${c}`);
+    assert.equal((await call('PUT', blob('5'), 'y')).status, 409, 'a duplicate is still a conflict at the object quota');
     assert.ok([400, 411].includes((await call('PUT', blob('7'), 'y', { 'transfer-encoding': 'chunked' })).status), 'chunked uploads are refused');
     assert.equal(fs.readdirSync(path.join(data, 'objects')).filter((f) => f.startsWith('.')).length, 0, 'no temp files left');
     const box = `/o/mailbox/${'b'.repeat(32)}.m`;

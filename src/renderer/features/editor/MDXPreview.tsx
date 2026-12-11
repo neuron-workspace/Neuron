@@ -82,15 +82,18 @@ function normalizeError(error: unknown): MDXParseError {
 
 type TableAlignment = 'left' | 'center' | 'right';
 
+const TABLE_ROW_END = /(?<!\\)(?:\\\\)*\|$/;
+
 function splitTableRow(row: string): string[] {
-  const trimmed = row.trim().replace(/^\|/, '').replace(/\|$/, '');
+  let trimmed = row.trim().replace(/^\|/, '');
+  if (TABLE_ROW_END.test(trimmed)) trimmed = trimmed.slice(0, -1);
   const cells: string[] = [];
   let cell = '';
   let escaped = false;
 
   for (const character of trimmed) {
     if (escaped) {
-      cell += character === '|' ? character : '\\' + character;
+      cell += character === '|' || character === '\\' ? character : '\\' + character;
       escaped = false;
     } else if (character === '\\') {
       escaped = true;
@@ -173,9 +176,8 @@ export default function MDXPreview({ mdxContent, colorScheme = 'dark', onLineCli
     while (cells.length <= column) cells.push('');
     cells[column] = next;
     const lead = /^\s*\|/.test(row) ? '| ' : '';
-    const trail = /\|\s*$/.test(row) ? ' |' : '';
-    // splitTableRow unescapes \| in every cell, so every cell is escaped again.
-    changeRange({ startLine: line, endLine: line }, lead + cells.map((cell) => cell.replace(/\|/g, '\\|')).join(' | ') + trail);
+    const trail = TABLE_ROW_END.test(row.trimEnd()) ? ' |' : '';
+    changeRange({ startLine: line, endLine: line }, lead + cells.map((cell) => cell.replace(/[\\|]/g, '\\$&')).join(' | ') + trail);
   };
   const finish = (commit: boolean) => {
     const draft = activeRef.current;

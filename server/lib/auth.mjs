@@ -38,7 +38,8 @@ export function mintToken(dataDir, minutes, now = Date.now()) {
   const { tokens } = stateDirs(dataDir);
   for (const name of fs.readdirSync(tokens)) {
     const saved = readToken(path.join(tokens, name));
-    if (!saved || saved.expires < now) fs.rmSync(path.join(tokens, name), { force: true });
+    // A concurrent enrolment can temporarily move an unexpired token out of the way.
+    if (saved && saved.expires < now) fs.rmSync(path.join(tokens, name), { force: true });
   }
   const id = randomBytes(16).toString('hex'), secret = randomBytes(32);
   const record = { v: 1, hash: sha256(secret).toString('hex'), expires: now + minutes * 60_000 };
@@ -122,10 +123,27 @@ export function createAuth({ dataDir, allowedDevices, now = () => Date.now() }) 
     if (saved.expires < now()) { fs.rmSync(file, { force: true }); return 'denied'; }
     if (deriveDeviceId(raw) !== deviceId || !loadKey(raw)) return 'denied';
     const target = path.join(dirs.devices, deviceId);
-    if (fs.existsSync(target)) return 'exists';
-    try { fs.unlinkSync(file); } catch { return 'denied'; } // single use: whoever unlinks it first
-    fs.writeFileSync(target, `${publicKey}\n`, { flag: 'wx', mode: 0o600 }); // nosemgrep: sync-fs-write -- exclusive create, owner-only
-    return 'ok';
+    const suffix = randomBytes(16).toString('hex');
+    const claimed = path.join(dirs.tokens, '.claim-' + suffix);
+    const staged = path.join(dirs.devices, '.incoming-' + suffix);
+    // Claim the token across processes so only one request can publish a device.
+    try { fs.renameSync(file, claimed); } catch (e) { if (e.code === 'ENOENT') return 'denied'; throw e; }
+    let published = false;
+    try {
+      fs.writeFileSync(staged, `${publicKey}\n`, { flag: 'wx', mode: 0o600 }); // nosemgrep: sync-fs-write -- exclusive create, owner-only
+      try {
+        fs.linkSync(staged, target);
+        published = true;
+      } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    } finally {
+      try {
+        if (published) fs.rmSync(claimed, { force: true });
+        else fs.renameSync(claimed, file);
+      } finally {
+        fs.rmSync(staged, { force: true });
+      }
+    }
+    return published ? 'ok' : 'exists';
   }
 
   return { precheck, check, enroll };

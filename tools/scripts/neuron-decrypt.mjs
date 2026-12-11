@@ -85,23 +85,55 @@ const NAMES = {
 };
 
 function openStore(root) {
-  const base = path.resolve(root);
+  const absolute = path.resolve(root);
   let stat;
-  try { stat = fs.lstatSync(base); } catch { stop('store', `No sync folder at ${base}.`); }
-  if (!stat.isDirectory()) stop('store', `${base} is not a folder.`);
+  try { stat = fs.lstatSync(absolute); } catch { stop('store', `No sync folder at ${absolute}.`); }
+  if (!stat.isDirectory()) stop('store', `${absolute} is not a folder.`);
+  const base = fs.realpathSync(absolute);
+  const checkDirectory = (dir) => {
+    if (path.relative(dir, fs.realpathSync(dir)) !== '') bad('the sync folder contains a linked directory');
+  };
   const read = (name, max) => {
     const full = path.join(base, ...name.split('/'));
-    let named;
-    try { named = fs.lstatSync(full); } catch { return null; }
-    if (!named.isFile()) bad(`${name} is not a plain file`);
-    if (named.size > max) bad(`${name} is larger than its format allows`);
-    return new Uint8Array(fs.readFileSync(full));
+    const dir = path.dirname(full);
+    let fd;
+    try {
+      checkDirectory(dir);
+      fd = fs.openSync(full, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
+    } catch (e) {
+      if (e.code === 'ENOENT') return null;
+      if (e.code === 'ELOOP') bad(`${name} is not a plain file`);
+      throw e;
+    }
+    try {
+      const opened = fs.fstatSync(fd, { bigint: true });
+      const named = fs.lstatSync(full, { bigint: true });
+      if (!opened.isFile() || !named.isFile() || opened.dev !== named.dev || opened.ino !== named.ino) bad(`${name} is not a plain file`);
+      checkDirectory(dir);
+      if (opened.size > max) bad(`${name} is larger than its format allows`);
+      // Read one byte beyond the measured size to detect growth without an unbounded read.
+      const bytes = Buffer.allocUnsafe(Number(opened.size) + 1);
+      let length = 0;
+      while (length < bytes.length) {
+        const count = fs.readSync(fd, bytes, length, bytes.length - length, null);
+        if (count === 0) break;
+        length += count;
+      }
+      if (length !== Number(opened.size)) bad(`${name} changed while it was read`);
+      return new Uint8Array(bytes.buffer, bytes.byteOffset, length);
+    } finally {
+      fs.closeSync(fd);
+    }
   };
   const list = (dir) => {
     const out = [];
     const walk = (rel) => {
       let entries;
-      try { entries = fs.readdirSync(path.join(base, ...rel.split('/')), { withFileTypes: true }); } catch { return; }
+      const full = path.join(base, ...rel.split('/'));
+      try {
+        checkDirectory(full);
+        entries = fs.readdirSync(full, { withFileTypes: true });
+      } catch (e) { if (e.code === 'ENOENT') return; throw e; }
       for (const e of entries) {
         const name = `${rel}/${e.name}`;
         if (e.isSymbolicLink()) bad(`${name} is a link; sync folders never contain links`);

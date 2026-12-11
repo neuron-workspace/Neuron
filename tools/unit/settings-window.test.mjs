@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
-import { readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { parseHTML } from 'linkedom';
 
@@ -28,10 +28,11 @@ checks += 4;
 // Plugins are activated in one place only, and only by the provider.
 const sites = [];
 const walk = (dir) => {
-  for (const name of readdirSync(dir)) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const { name } = entry;
     const full = path.join(dir, name);
-    if (statSync(full).isDirectory()) walk(full);
-    else if (/\.tsx?$/.test(name)) {
+    if (entry.isDirectory()) walk(full);
+    else if (entry.isFile() && /\.tsx?$/.test(name)) {
       const text = readFileSync(full, 'utf8');
       if (/\bactivatePlugins\(/.test(text)) sites.push(path.relative(root, full).replace(/\\/g, '/'));
       if (/\.activate\(/.test(text)) sites.push(`${path.relative(root, full).replace(/\\/g, '/')} (.activate)`);

@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
@@ -17,15 +17,25 @@ const loadFake = async (): Promise<FakeS3> => {
   return (await import(url)).startFakeS3();
 };
 
+function treeEntries(dir: string): string[] {
+  try { return readdirSync(dir, { recursive: true }); }
+  catch (error) {
+    const { code, path } = error as NodeJS.ErrnoException;
+    if (code === 'ENOENT' && path === dir) return [];
+    throw error;
+  }
+}
+
 /** Every readable file under `dir` (skipping big caches and locked files), as text. */
 function treeText(dir: string): string {
-  if (!existsSync(dir)) return '';
   const out: string[] = [];
-  for (const p of readdirSync(dir, { recursive: true }) as string[]) {
+  for (const p of treeEntries(dir)) {
     try {
-      const file = join(dir, p);
-      const stat = statSync(file);
-      if (stat.isFile() && stat.size < 4 * 1024 * 1024) out.push(readFileSync(file).toString('latin1'));
+      const fd = openSync(join(dir, p), 'r');
+      try {
+        const stat = fstatSync(fd);
+        if (stat.isFile() && stat.size < 4 * 1024 * 1024) out.push(readFileSync(fd, 'latin1'));
+      } finally { closeSync(fd); }
     } catch { /* locked by Chromium: not ours */ }
   }
   return out.join('\n');
@@ -102,7 +112,7 @@ test('S3 sync from Settings: key saved write-only, test connection, set up, a pa
 
     writeFileSync(join(workspace, 's3-note.md'), '# A phrase only the S3 note has\n');
     await row.getByRole('button', { name: 'Sync now' }).click();
-    await expect.poll(() => existsSync(join(bucketDir, 'log')) ? readdirSync(join(bucketDir, 'log'), { recursive: true }).length : 0, { timeout: 30_000 }).toBeGreaterThan(1);
+    await expect.poll(() => treeEntries(join(bucketDir, 'log')).length, { timeout: 30_000 }).toBeGreaterThan(1);
     await expect(row.locator('[data-sync-status]')).toContainText('Up to date', { timeout: 30_000 });
     expect(treeText(bucketDir)).not.toContain('A phrase only the S3 note has');
 

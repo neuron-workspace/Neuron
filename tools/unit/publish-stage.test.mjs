@@ -36,7 +36,7 @@ try {
   assert.match(fs.readFileSync(path.join(preview.directory, '_headers'), 'utf8'), /X-Robots-Tag: noindex/);
   assert.match(fs.readFileSync(path.join(preview.directory, 'vercel.json'), 'utf8'), /Content-Security-Policy/);
   assert.match(bytes.toString(), /&lt;script&gt;/);
-  assert.doesNotMatch(bytes.toString(), /<script>/);
+  assert.doesNotMatch(bytes.toString(), /<script[\t\n\f\r />]/i);
   assert.throws(() => stageNotes(root, root), /outside/);
   fs.rmSync(preview.directory, { recursive: true });
   put('secret.md', '---\npublish: true\n---\napi_key = "abcdefghijk"');
