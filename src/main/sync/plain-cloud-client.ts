@@ -34,7 +34,7 @@ export const pageCursor = (cursor: unknown, seen: Set<string>): string => {
   return cursor;
 };
 
-export function cloudFiles(config: OAuthStoreConfig, folder: string, token: AccessToken, options: RestStoreOptions = {}) {
+export function cloudFiles(config: OAuthStoreConfig, folder: string, token: AccessToken, options: RestStoreOptions & { driveWrite?: true } = {}) {
   const opts = { ...options, apiOrigin: config.apiOrigin, contentOrigin: config.contentOrigin };
   if (config.kind === 'graph') return new GraphFiles(folder, token, opts);
   if (config.kind === 'dropbox') return new DropboxFiles(folder, token, opts);

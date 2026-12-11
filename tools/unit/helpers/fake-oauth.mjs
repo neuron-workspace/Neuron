@@ -10,7 +10,9 @@ export async function startFakeOAuth() {
     if (req.url === '/revoke') { fake.revoked = true; res.end('{}'); return; }
     if (fake.invalid) { res.statusCode = 400; res.end(JSON.stringify({ error: 'invalid_grant', detail: 'code-secret refresh-secret' })); return; }
     // Set `clientId` to refuse any other app, as a provider does (invalid_client).
-    if (fake.clientId && p.get('client_id') !== fake.clientId) { res.statusCode = 401; res.end(JSON.stringify({ error: 'invalid_client', detail: 'code-secret' })); return; }
+    if ((fake.clientId && p.get('client_id') !== fake.clientId) || (fake.clientSecret && p.get('client_secret') !== fake.clientSecret)) {
+      res.statusCode = 401; res.end(JSON.stringify({ error: 'invalid_client', detail: 'code-secret' })); return;
+    }
     if (p.get('grant_type') === 'authorization_code') {
       const challenge = createHash('sha256').update(p.get('code_verifier') ?? '').digest('base64url');
       if (challenge !== fake.challenge || p.get('redirect_uri') !== fake.redirect || p.get('code') !== 'code-secret') { res.statusCode = 400; res.end('{}'); return; }

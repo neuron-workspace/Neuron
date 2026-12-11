@@ -84,7 +84,7 @@ const FILE_Q = new RegExp(`^${S} in parents(?: and name = ${S})? and trashed = f
 const unquote = (s) => s?.replace(/\\(.)/g, '$1');
 const older = (a, b) => a.ms - b.ms || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-function multipart(body, type) {
+export function multipart(body, type) {
   const boundary = /boundary=([^;\s]+)/.exec(type ?? '')?.[1];
   if (!boundary || body.indexOf(`--${boundary}\r\n`) !== 0) return null;
   const delim = Buffer.from(`\r\n--${boundary}`), parts = [];

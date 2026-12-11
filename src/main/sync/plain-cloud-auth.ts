@@ -13,18 +13,18 @@ export interface PlainCloudAuth {
 }
 
 const authFor = (auth: PlainCloudAuth, connection: string, target: PlainCloudTarget) => ({
-  provider: plainCloudProvider(target.provider, auth.overrides),
+  provider: plainCloudProvider(target.provider, auth.overrides, target.driveWrite),
   store: tokenStoreFor(auth.userData, auth.codec, plainCloudTokenKey(connection), target.provider),
 });
 
 export function openPlainCloudClient(auth: PlainCloudAuth, { target, connection }: Pick<PlainCloudConfig, 'target' | 'connection'>) {
   const { provider, store } = authFor(auth, connection, target);
-  return cloudFiles(target.provider, target.folder, accessToken(provider, store));
+  return cloudFiles(target.provider, target.folder, accessToken(provider, store), { driveWrite: target.driveWrite });
 }
 
-export async function connectPlainCloud(auth: PlainCloudAuth, config: Pick<PlainCloudConfig, 'connection' | 'target'>, openExternal: (url: string) => Promise<void>): Promise<string> {
+export async function connectPlainCloud(auth: PlainCloudAuth, config: Pick<PlainCloudConfig, 'connection' | 'target'>, openExternal: (url: string) => Promise<void>, clientSecret?: string): Promise<string> {
   const { provider, store } = authFor(auth, config.connection, config.target);
-  await signIn(provider, store, openExternal);
+  await signIn({ ...provider, clientSecret }, store, openExternal);
   const client = openPlainCloudClient(auth, config);
   try {
     const folderId = await client.open();

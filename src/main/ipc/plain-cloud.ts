@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { app, ipcMain, shell } from 'electron';
 import { folderKey } from '../recentRepos';
 import { connectPlainCloud, disconnectPlainCloud } from '../sync/plain-cloud-auth';
-import { parsePlainCloudTarget, type PlainCloudConfig } from '../sync/plain-cloud-target';
+import { parsePlainCloudConnect, type PlainCloudConfig } from '../sync/plain-cloud-target';
 import type { OAuthOverrides } from '../sync/store-setup';
 import { type Sender } from './context';
 import { secretCodec } from './settings';
@@ -25,13 +25,13 @@ export function registerPlainCloudIpc(deps: {
     if (connecting.has(key) || deps.occupied(workspace.dir)) return { success: false, error: 'This workspace already has a sync setup.' };
     connecting.add(key);
     try {
-      const target = parsePlainCloudTarget(raw);
+      const { target, driveClientSecret } = parsePlainCloudConnect(raw);
       const overrides = deps.overrides();
       if (overrides?.apiOrigin) target.provider.apiOrigin = overrides.apiOrigin;
       if (overrides?.contentOrigin) target.provider.contentOrigin = overrides.contentOrigin;
       const auth = { userData: app.getPath('userData'), codec: secretCodec(), overrides };
       const connection = randomUUID();
-      const folderId = await connectPlainCloud(auth, { connection, target }, (url) => shell.openExternal(url));
+      const folderId = await connectPlainCloud(auth, { connection, target }, (url) => shell.openExternal(url), driveClientSecret);
       try {
         if (!deps.target(event, dir) || deps.occupied(workspace.dir)) throw new Error('The workspace changed while signing in.');
         if (!deps.save(workspace.dir, { kind: 'plain-cloud', target, connection, folderId, label: deps.label() })) throw new Error('Could not save cloud folder settings.');

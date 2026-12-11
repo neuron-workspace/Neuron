@@ -18,6 +18,7 @@ export default function SyncCloudFolder({ row, kind, connect, onChange }: {
 }) {
   const { name, id, folder: folderLabel, placeholder } = providerFields[kind];
   const [clientId, setClientId] = useState('');
+  const [driveClientSecret, setDriveClientSecret] = useState('');
   const [folder, setFolder] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -28,7 +29,9 @@ export default function SyncCloudFolder({ row, kind, connect, onChange }: {
     setError('');
     setBusy(true);
     try {
-      const result = await connect(row.path, { provider: { kind, clientId }, folder });
+      const result = await connect(row.path, { provider: { kind, clientId }, folder,
+        ...(kind === 'drive' && driveClientSecret.trim() ? { driveClientSecret: driveClientSecret.trim() } : {}),
+      });
       if (result.success) onChange();
       else setError(result.error ?? `Could not connect ${name}.`);
     } catch {
@@ -39,11 +42,14 @@ export default function SyncCloudFolder({ row, kind, connect, onChange }: {
   return (
     <form className="mt-3 grid gap-2 text-xs text-[var(--ink-secondary)]" onSubmit={(event) => void submit(event)}>
       <p>{kind === 'drive'
-        ? 'Import readable files from the selected Google Drive folder. Local edits stay on this computer.'
+        ? 'Sync readable files both ways. Google requests full Drive access. Neuron syncs the folder you choose and keeps concurrent edits as conflict copies.'
         : `${name} and anyone with folder access can read the synced filenames and contents.`}</p>
       <label className="grid gap-1">{id}
         <Input autoComplete="off" spellCheck={false} required disabled={busy} value={clientId} onChange={(event) => setClientId(event.target.value)} />
       </label>
+      {kind === 'drive' && <label className="grid gap-1">Google Drive Desktop app client secret (if required)
+        <Input type="password" autoComplete="off" spellCheck={false} disabled={busy} value={driveClientSecret} onChange={(event) => setDriveClientSecret(event.target.value)} />
+      </label>}
       <label className="grid gap-1">{folderLabel}
         <Input autoComplete="off" spellCheck={false} required disabled={busy} placeholder={placeholder} value={folder} onChange={(event) => setFolder(event.target.value)} />
       </label>
