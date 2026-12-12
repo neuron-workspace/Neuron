@@ -24,7 +24,8 @@ const credentials = suffix => JSON.stringify({ accessKeyId: `access-${suffix}`, 
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 function fixture(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'publish-history-'));
+  // Long-form path: CI's temp dir is an 8.3 spelling (RUNNER~1), and the app records workspaces in long form.
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'publish-history-')));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const root = path.join(dir, 'workspace'), data = path.join(dir, 'data'), logs = path.join(data, 'publish');
   fs.mkdirSync(root);

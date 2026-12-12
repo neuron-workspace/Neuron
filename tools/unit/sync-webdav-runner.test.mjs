@@ -21,7 +21,7 @@ const codec = { available: true, encrypt: s => Buffer.from(s), decrypt: b => b.t
 const target = { url: 'https://example.com/dav/' };
 const userData = path.join(temp, 'user');
 const root = path.join(temp, 'workspace'); fs.mkdirSync(root);
-const key = process.platform === 'win32' ? fs.realpathSync(root).toLowerCase() : fs.realpathSync(root);
+const key = process.platform === 'win32' ? fs.realpathSync.native(root).toLowerCase() : fs.realpathSync.native(root);
 const store = new WebDavCredentialStore(userData, codec);
 store.save(key, target, { username: 'user', password: 'password' });
 const deps = { root, userData, codec, target, label: 'device', journal: new WriteJournal(userData), queue: createSaveQueue(), trash: async () => {}, createClient: (_target, user, password) => new WebDavClient(fake.url, user, password) };
@@ -38,7 +38,7 @@ try {
   assert.equal((await new WebDavClient(fake.url, 'user', 'password').get('note.md', 100)).bytes.toString(), 'second');
   assert.deepEqual(fs.readdirSync(root), ['note.md']);
   const otherRoot = path.join(temp, 'other'); fs.mkdirSync(otherRoot);
-  const otherKey = process.platform === 'win32' ? fs.realpathSync(otherRoot).toLowerCase() : fs.realpathSync(otherRoot);
+  const otherKey = process.platform === 'win32' ? fs.realpathSync.native(otherRoot).toLowerCase() : fs.realpathSync.native(otherRoot);
   store.save(otherKey, target, { username: 'user', password: 'password' });
   await new WebDavRunner({ ...deps, root: otherRoot }).run();
   assert.equal(fs.readFileSync(path.join(otherRoot, 'note.md'), 'utf8'), 'second');
