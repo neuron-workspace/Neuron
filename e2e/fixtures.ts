@@ -237,9 +237,11 @@ export async function openNote(page: Page, path: string) {
 export async function openSettings(app: ElectronApplication, page: Page, section: string, trigger?: () => Promise<unknown>): Promise<Page> {
   return timeStep('open-settings', section, async () => {
     const ask = () => (trigger ? trigger() : page.evaluate((s) => (window as unknown as { electronAPI: any }).electronAPI.windowControls.openPage(s), section));
-    let settings = app.windows().find((w) => w.url().includes('window=settings'));
-    if (settings) await ask();
-    else [settings] = await Promise.all([app.waitForEvent('window'), ask()]);
+    // Find it by URL: the next 'window' event is not always Settings (CI once handed back the workspace window).
+    const find = () => app.windows().find((w) => w.url().includes('window=settings'));
+    await ask();
+    await expect.poll(() => find() !== undefined, { timeout: 30_000 }).toBe(true);
+    const settings = find()!;
     await settings.waitForLoadState('domcontentloaded');
     await expect(settings.locator(`[data-settings-section="${section}"]`)).toBeVisible();
     return settings;
