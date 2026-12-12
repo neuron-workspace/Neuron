@@ -120,7 +120,7 @@ try {
     assert.equal(await m.tokenStoreFor(ud, codec(), 'ws', graphConfig('99999999-2222-3333-4444-555555555555')).get(), null, 'another client id gets nothing');
     assert.equal(await m.oauthAccess(ud, codec(), 'ws', { ...graphConfig(), apiOrigin: graph.origin }), null, 'another origin gets nothing');
     assert.equal(await m.oauthAccess(ud, codec(), 'ws', { kind: 'dropbox', clientId: CLIENT }), null);
-    assert.equal(await m.oauthAccess(ud, codec(), 'ws', graphConfig()), SENTINEL);
+    assert.equal((await m.oauthAccess(ud, codec(), 'ws', graphConfig())).accessToken, SENTINEL);
     await assert.rejects(new m.OAuthTokens(ud, codec(false), 'ws3', graphConfig()).set({ accessToken: 'a', tokenType: 'Bearer' }), /keychain/i);
     await assert.rejects(new m.OAuthTokens(ud, codec(false), 'ws', graphConfig()).get(), /keychain/i);
     await tokens.delete();
@@ -189,14 +189,19 @@ try {
     const io = m.createWorkspaceIO({ root: ws, journal, queue: m.createSaveQueue(), trash: async (f) => fs.rmSync(f) });
     const config = { ...graphConfig(), apiOrigin: graph.origin };
     await m.tokenStoreFor(ud, codec(), 'gate', config).set({ accessToken: SENTINEL, refreshToken: `${SENTINEL}-refresh`, tokenType: 'Bearer' });
+    const access = (staleRef) => m.oauthAccess(ud, codec(), 'gate', config, staleRef, overrides);
+    const first = await access();
     oauth.refreshToken = `${SENTINEL}-refresh`;
     oauth.accessToken = `${SENTINEL}-2`;
     graph.drive(SENTINEL, drive);
-    const statuses = [], errors = [];
+    const statuses = [], errors = [], refusedRefs = [];
     const host = () => {
       const sync = new m.SyncHost({
         spawn: spawnWorker, io, userData: ud, codec: codec(), readIgnore: async () => '', onStatus: (s) => statuses.push(JSON.stringify(s)),
-        oauthToken: (c, stale) => m.oauthAccess(ud, codec(), 'gate', c, stale, overrides),
+        oauthToken: (c, staleRef) => {
+          if (staleRef !== undefined) refusedRefs.push(staleRef);
+          return m.oauthAccess(ud, codec(), 'gate', c, staleRef, overrides);
+        },
       });
       hosts.push(sync);
       return sync;
@@ -224,6 +229,11 @@ try {
     assert.equal(status.state, 'idle', status.reason);
     assert.equal(oauth.refreshes, refreshes + 1, 'refreshed once');
     assert.equal((await m.tokenStoreFor(ud, codec(), 'gate', config).get()).accessToken, `${SENTINEL}-2`);
+    assert.ok(refusedRefs.length > 0 && refusedRefs.every(ref => ref === first.ref), 'the worker returns the opaque ref on a 401');
+    const current = await access();
+    assert.notEqual(current.ref, first.ref);
+    assert.deepEqual(await access(first.ref), current, 'a delayed 401 gets the current token');
+    assert.equal(oauth.refreshes, refreshes + 1, 'the old ref does not refresh again');
     h.stop();
 
     const everything = [seen.join('\n'), statuses.join('\n'), errors.join('\n'), treeText(ud), treeText(drive), JSON.stringify(made),

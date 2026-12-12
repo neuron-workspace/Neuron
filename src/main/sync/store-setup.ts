@@ -6,13 +6,14 @@
 // workspace's tokens are bound to the provider, client id and origins they were
 // issued for: a store saved for anything else gets none.
 // No electron import (D40): main passes in the codec and the browser opener.
+import { randomUUID } from 'node:crypto';
 import { decodeSecret, encodeSecret, noKeychainError, type EncryptedSecret, type SecretCodec } from '../secret-storage';
-import { accessToken, authorize, revoke, type ProviderConfig, type TokenStore, type Tokens } from './oauth';
+import { authorize, refresh, revoke, type ProviderConfig, type TokenStore, type Tokens } from './oauth';
 import { driveProvider, dropboxProvider, graphProvider } from './rest-stores';
 import { credentialIdOf, credentialsFileOf, describeS3, loadCredentialFile, parseS3Target } from './s3-setup';
-import { staleTag } from './rpc';
+import type { IssuedAccessToken } from './rpc';
 import { writePrivate } from './state-store';
-import { isLoopbackAddress } from './sync-network';
+import { isLoopbackAddress, validatePinnedCertificate } from './sync-network';
 import { SyncError, type NeuronServerStoreConfig, type OAuthStoreConfig, type PeerConfig, type PeerStoreConfig } from './types';
 import { isIP } from 'node:net';
 import * as path from 'node:path';
@@ -83,10 +84,10 @@ export function parsePeerTarget(raw: unknown): PeerStoreConfig {
     || !Array.isArray(t.peers) || t.peers.length > 16) throw bad('Not a peer sync configuration.');
   const peers = t.peers.map((raw): PeerConfig => {
     const p = record(raw);
-    if (!p || !onlyKeys(p, ['host', 'port', 'deviceId', 'spki']) || typeof p.host !== 'string' || !(isIP(p.host) || /^[a-z0-9.-]{1,253}$/i.test(p.host))
+    if (!p || !onlyKeys(p, ['host', 'port', 'deviceId', 'spki', 'certificatePem']) || typeof p.host !== 'string' || !(isIP(p.host) || /^[a-z0-9.-]{1,253}$/i.test(p.host))
       || !Number.isInteger(p.port) || (p.port as number) < 1 || (p.port as number) > 65535
       || typeof p.deviceId !== 'string' || !/^[0-9a-f]{32}$/.test(p.deviceId) || typeof p.spki !== 'string' || !PIN.test(p.spki)) throw bad('Not a peer sync configuration.');
-    return { host: p.host, port: p.port as number, deviceId: p.deviceId, spki: p.spki };
+    return { host: p.host, port: p.port as number, deviceId: p.deviceId, spki: p.spki, certificatePem: validatePinnedCertificate(p.certificatePem, p.spki) };
   });
   return { kind: 'peer', replica: path.resolve(t.replica), peers };
 }
@@ -122,7 +123,7 @@ export function storeOf(saved: unknown): StoreLocation | null {
   const t = record(saved);
   try {
     if (t?.kind === 'folder') return typeof t.path === 'string' ? t.path : null;
-    if (t?.kind === 's3') return parseS3Target(t);
+    if (t?.kind === 's3') return parseS3Target(t, true);
     if (t?.kind === 'graph' || t?.kind === 'dropbox' || t?.kind === 'drive') return parseOAuthTarget(t, true);
     if (t?.kind === 'neuron') return parseNeuronTarget(t);
     if (t?.kind === 'peer') return parsePeerTarget(t);
@@ -151,6 +152,8 @@ const tokenEntries = (userData: string) => {
 };
 
 export class OAuthTokens implements TokenStore {
+  private issued: IssuedAccessToken | null = null;
+
   constructor(private readonly userData: string, private readonly codec: SecretCodec, private readonly workspaceKey: string, readonly config: OAuthStoreConfig) {}
 
   /** Which store this workspace is signed in to, read from the file alone: nothing is decrypted. */
@@ -166,7 +169,9 @@ export class OAuthTokens implements TokenStore {
   /** Refused without a keychain, before any browser opens. */
   writable(): void { if (!this.codec.available) throw new SyncError('state', noKeychainError(process.platform)); }
 
-  async get(): Promise<Tokens | null> {
+  async get(): Promise<Tokens | null> { return this.read(); }
+
+  private read(): Tokens | null {
     const { all } = tokenEntries(this.userData);
     const id = credentialIdOf(this.workspaceKey);
     const entry = Object.hasOwn(all, id) ? all[id] : null;
@@ -180,14 +185,35 @@ export class OAuthTokens implements TokenStore {
     throw new SyncError('state', 'The saved sign-in is damaged. Sign in again.');
   }
 
+  private currentAccess(): IssuedAccessToken | null {
+    const tokens = this.read();
+    if (!tokens) {
+      this.issued = null;
+      return null;
+    }
+    if (this.issued?.accessToken !== tokens.accessToken) this.issued = { accessToken: tokens.accessToken, ref: randomUUID() };
+    return this.issued;
+  }
+
+  async access(provider: ProviderConfig, staleRef?: string): Promise<IssuedAccessToken | null> {
+    const current = this.currentAccess();
+    if (current && current.ref === staleRef) {
+      await refresh(provider, this);
+      return this.currentAccess();
+    }
+    return current;
+  }
+
   async set(tokens: Tokens): Promise<void> {
     this.writable();
     const { file, all } = tokenEntries(this.userData);
     all[credentialIdOf(this.workspaceKey)] = { ...metaOf(this.config), tokens: encodeSecret(JSON.stringify(tokens), this.codec) };
     writePrivate(credentialsFileOf(this.userData), { ...file, oauth: all });
+    this.issued = null;
   }
 
   async delete(): Promise<void> {
+    this.issued = null;
     const { file, all } = tokenEntries(this.userData);
     const id = credentialIdOf(this.workspaceKey);
     if (!Object.hasOwn(all, id)) return;
@@ -240,16 +266,13 @@ export async function signOut(userData: string, codec: SecretCodec, workspaceKey
 
 /**
  * HostDeps.oauthToken for one workspace: a token only for the store it signed in to.
- * `stale` is staleTag() of the token a 401 refused: if it is still the saved one,
- * one refresh (single flight); a caller holding an older token gets the newer one.
+ * A refused ref refreshes the token only while that ref is current.
  */
-export async function oauthAccess(userData: string, codec: SecretCodec, workspaceKey: string, config: OAuthStoreConfig, stale?: string, overrides?: OAuthOverrides): Promise<string | null> {
+export async function oauthAccess(userData: string, codec: SecretCodec, workspaceKey: string, config: OAuthStoreConfig, staleRef?: string, overrides?: OAuthOverrides): Promise<IssuedAccessToken | null> {
   const signed = OAuthTokens.signedIn(userData, workspaceKey);
   if (!signed || !sameOAuthStore(signed, config)) return null;
   const store = tokenStoreFor(userData, codec, workspaceKey, signed);
-  const tokens = await store.get();
-  if (!tokens) return null;
-  return accessToken(providerFor(signed, overrides), store)(stale !== undefined && staleTag(tokens.accessToken) === stale ? tokens.accessToken : undefined);
+  return store.access(providerFor(signed, overrides), staleRef);
 }
 
 /** A short, secret-free description for the Settings list. */

@@ -10,7 +10,7 @@ import { parseIgnore } from './ignore';
 import { formatRecoveryKey, generateDeviceKeys, generateRecoveryKey, generateWorkspaceKey, parseRecoveryKey, type DeviceKeys } from './keys';
 import { cancelPairing, existingDeviceAccept, existingDeviceApprove, existingDeviceStep, newDeviceHello, newDeviceStep, pairRequests } from './pairing';
 import { createRemote, joinWithRecoveryKey, type Credentials } from './remote';
-import { staleTag, type DeviceHex, type FromWorker, type IoOp, type OpenArgs, type Port, type ToWorker } from './rpc';
+import type { DeviceHex, FromWorker, IoOp, IssuedAccessToken, OpenArgs, Port, ToWorker } from './rpc';
 import { createNeuronServerStore, deviceSigner, enrollNeuronServer } from './neuron-server-store';
 import { createS3Store, probeS3Store, type S3Store } from './s3-store';
 import { createOAuthStore, type AccessToken } from './rest-stores';
@@ -20,7 +20,7 @@ import { initSodium } from './sodium';
 import { StateStore } from './state-store';
 import { SyncError, type WorkspaceIO } from './types';
 
-/** OAuth stores ask main for their access token (memory only here); `stale` asks for a refresh. */
+/** OAuth stores ask main for their access token (memory only here); a refused ref asks for a refresh. */
 type TokenSource = (config: OAuthStoreConfig) => AccessToken;
 // The last remote store is kept, so repeated calls (pairing polls) reuse one DNS answer and its connections.
 let lastRemote: { key: string; store: ObjectStore } | null = null;
@@ -83,7 +83,7 @@ export function serve(port: Port): void {
     write: (p, bytes, label) => io('write', p, bytes, label) as ReturnType<WorkspaceIO['write']>,
     remove: (p) => io('remove', p) as ReturnType<WorkspaceIO['remove']>,
   };
-  const token: TokenSource = (config) => (stale) => io('token', config, stale === undefined ? undefined : staleTag(stale)) as Promise<string>;
+  const token: TokenSource = (config) => (staleRef) => io('token', config, staleRef) as Promise<IssuedAccessToken>;
   const openStore = (spec: StoreSpec, device?: DeviceKeys) => openStoreWith(spec, token, device);
   const setupStore = (spec: StoreSpec, device: DeviceKeys) => setupStoreWith(spec, token, device);
 

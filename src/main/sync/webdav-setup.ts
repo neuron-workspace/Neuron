@@ -1,16 +1,17 @@
-﻿import { createHash } from 'node:crypto';
-import { decodeSecret, encodeSecret, type EncryptedSecret, type SecretCodec } from '../secret-storage';
+﻿import { decodeSecret, encodeSecret, type EncryptedSecret, type SecretCodec } from '../secret-storage';
 import { credentialIdOf, credentialsFileOf, loadCredentialFile } from './s3-setup';
 import { writePrivate } from './state-store';
+import { validatePinnedCertificate } from './sync-network';
 
-export interface WebDavTarget { url: string; spkiPin?: string }
+export interface WebDavTarget { url: string; spkiPin?: string; certificatePem?: string }
 export interface WebDavCredentials { username: string; password: string }
 
 /** Validate renderer input before it can become a network destination. */
-export function parseWebDavTarget(raw: unknown): WebDavTarget {
+export function parseWebDavTarget(raw: unknown, saved = false): WebDavTarget {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid WebDAV settings.');
   const value = raw as Record<string, unknown>;
-  if (Object.keys(value).some(k => k !== 'url' && k !== 'spkiPin') || typeof value.url !== 'string' || value.url.length > 4096 || (value.spkiPin !== undefined && typeof value.spkiPin !== 'string')) throw new Error('Invalid WebDAV settings.');
+  const keys = saved ? ['url', 'spkiPin', 'certificatePem'] : ['url', 'spkiPin'];
+  if (Object.keys(value).some(k => !keys.includes(k)) || typeof value.url !== 'string' || value.url.length > 4096 || (value.spkiPin !== undefined && typeof value.spkiPin !== 'string')) throw new Error('Invalid WebDAV settings.');
   let url: URL;
   try { url = new URL(value.url); } catch { throw new Error('Enter a valid WebDAV URL.'); }
   if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && url.hostname === '127.0.0.1')) || url.username || url.password || url.search || url.hash || /%2f|%5c/i.test(url.pathname)) throw new Error('WebDAV requires an HTTPS URL without credentials, a query or a fragment.');
@@ -19,7 +20,9 @@ export function parseWebDavTarget(raw: unknown): WebDavTarget {
   if (pin !== undefined && !/^[A-Za-z0-9+/]{43}=$/.test(pin)) throw new Error('Invalid certificate pin.');
   // Plain http never checks a pin, so a pin there would be a promise nothing keeps.
   if (pin !== undefined && url.protocol !== 'https:') throw new Error('A certificate pin needs an HTTPS URL.');
-  return { url: url.href, ...(pin ? { spkiPin: pin } : {}) };
+  if (!pin && value.certificatePem !== undefined) throw new Error('A confirmed certificate pin is required.');
+  const certificatePem = saved && pin ? validatePinnedCertificate(value.certificatePem, pin) : undefined;
+  return { url: url.href, ...(pin ? { spkiPin: pin } : {}), ...(certificatePem ? { certificatePem } : {}) };
 }
 
 export function parseWebDavCredentials(raw: unknown): WebDavCredentials {
@@ -29,8 +32,8 @@ export function parseWebDavCredentials(raw: unknown): WebDavCredentials {
   return { username: value.username, password: value.password };
 }
 
-interface Entry { username: EncryptedSecret; password: EncryptedSecret; pin?: EncryptedSecret; binding: string }
-const bindingOf = (target: WebDavTarget) => createHash('sha256').update(JSON.stringify([target.url, target.spkiPin ?? ''])).digest('hex');
+interface Entry { username: EncryptedSecret; password: EncryptedSecret; binding: string }
+const bindingOf = (target: WebDavTarget) => JSON.stringify([target.url, target.spkiPin, target.certificatePem]);
 
 /** Credentials are bound to the exact endpoint and certificate pin, and never exposed to a renderer. */
 export class WebDavCredentialStore {
@@ -38,7 +41,7 @@ export class WebDavCredentialStore {
   save(key: string, target: WebDavTarget, credentials: WebDavCredentials): void {
     const file = loadCredentialFile(this.userData);
     const entries = this.entries(file.webdav);
-    entries[credentialIdOf(key)] = { username: encodeSecret(credentials.username, this.codec), password: encodeSecret(credentials.password, this.codec), ...(target.spkiPin ? { pin: encodeSecret(target.spkiPin, this.codec) } : {}), binding: bindingOf(target) };
+    entries[credentialIdOf(key)] = { username: encodeSecret(credentials.username, this.codec), password: encodeSecret(credentials.password, this.codec), binding: bindingOf(target) };
     file.webdav = entries;
     writePrivate(credentialsFileOf(this.userData), file);
   }
@@ -46,7 +49,6 @@ export class WebDavCredentialStore {
     const entry = this.entries(loadCredentialFile(this.userData).webdav)[credentialIdOf(key)];
     if (!entry) return null;
     if (entry.binding !== bindingOf(target)) throw new Error('The saved WebDAV credentials belong to a different server or certificate.');
-    if (entry.pin && (typeof entry.pin === 'string' || decodeSecret(entry.pin, this.codec) !== target.spkiPin)) throw new Error('The saved WebDAV certificate pin could not be opened or does not match.');
     if (typeof entry.username === 'string' || typeof entry.password === 'string') throw new Error('The saved WebDAV credentials are damaged.');
     const username = decodeSecret(entry.username, this.codec), password = decodeSecret(entry.password, this.codec);
     if (!username || !password) throw new Error('The saved WebDAV credentials could not be opened with this computer’s keychain.');

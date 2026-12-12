@@ -78,8 +78,11 @@ export class S3Store implements ObjectStore {
   constructor(config: S3StoreConfig, creds: S3Credentials, options: S3StoreOptions = {}) {
     checkConfig(config, creds);
     const endpoint = parseEndpoint(config.endpoint);
-    // The saved location's pin applies unless the caller (a test) gives its own.
-    const agents = pinnedAgents(endpoint, { ...options, spkiPin: options.spkiPin ?? config.spkiPin });
+    const agents = pinnedAgents(endpoint, {
+      ...options,
+      spkiPin: options.spkiPin ?? config.spkiPin,
+      certificatePem: options.certificatePem ?? config.certificatePem,
+    });
     this.bucket = config.bucket;
     this.root = config.prefix ?? '';
     this.retry = options.retry ?? {};

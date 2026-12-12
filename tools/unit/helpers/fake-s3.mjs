@@ -6,6 +6,7 @@
 // body, then cut), timeout (never answer), dropResponse (PUT: store, then cut).
 // flags.denyDelete: AccessDenied on DELETE (append-only key); flags.ignoreIfNoneMatch.
 import * as http from 'node:http';
+import * as https from 'node:https';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -14,7 +15,7 @@ const xml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 const xmlHeaders = { 'content-type': 'application/xml; charset=utf-8', 'x-content-type-options': 'nosniff' };
 const TEMP = '.fake-s3-';
 
-export async function startFakeS3({ accessKeyId = 'AKIAFAKETEST', pageSize = 2 } = {}) {
+export async function startFakeS3({ accessKeyId = 'AKIAFAKETEST', pageSize = 2, tls } = {}) {
   const buckets = new Map();
   const faults = [];
   const flags = { denyDelete: false, ignoreIfNoneMatch: false };
@@ -50,7 +51,8 @@ export async function startFakeS3({ accessKeyId = 'AKIAFAKETEST', pageSize = 2 }
     return null;
   }
 
-  const server = http.createServer((req, res) => {
+  const server = tls ? https.createServer(tls) : http.createServer();
+  server.on('request', (req, res) => {
     const chunks = [];
     req.on('data', (c) => chunks.push(c));
     req.on('end', () => {
@@ -137,8 +139,9 @@ export async function startFakeS3({ accessKeyId = 'AKIAFAKETEST', pageSize = 2 }
 
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
+  const endpoint = `${tls ? 'https' : 'http'}://127.0.0.1:${port}`;
   return {
-    endpoint: `http://127.0.0.1:${port}`,
+    endpoint,
     credentials: { accessKeyId, secretAccessKey: 'fake-secret-key-for-tests-only' },
     flags,
     log,
@@ -146,7 +149,7 @@ export async function startFakeS3({ accessKeyId = 'AKIAFAKETEST', pageSize = 2 }
     bucket(name, dir) {
       fs.mkdirSync(dir, { recursive: true });
       buckets.set(name, path.resolve(dir));
-      return { kind: 's3', endpoint: `http://127.0.0.1:${port}`, region: 'us-east-1', bucket: name };
+      return { kind: 's3', endpoint, region: 'us-east-1', bucket: name };
     },
     fault(kind, count = 1, match = {}) { faults.push({ kind, count, ...match }); },
     reset() { faults.length = 0; flags.denyDelete = false; flags.ignoreIfNoneMatch = false; log.length = 0; },

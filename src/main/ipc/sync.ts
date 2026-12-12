@@ -25,7 +25,8 @@ import { PlainCloudRunner } from '../sync/plain-cloud-runner';
 import { disconnectPlainCloud } from '../sync/plain-cloud-auth';
 import { parseWebDavTarget, parseWebDavCredentials, WebDavCredentialStore, type WebDavTarget } from '../sync/webdav-setup';
 import { WebDavClient, probeWebDav } from '../sync/webdav-client';
-import { discoverSpki } from '../sync/sync-network';
+import { confirmServerCertificate, discoverSpki } from '../sync/sync-network';
+import type { S3StoreConfig } from '../sync/types';
 import { openSafe } from '../safe-fs';
 import { listProviderConflicts, compareProviderConflict, resolveProviderConflict } from '../sync/provider-conflicts';
 import {
@@ -47,7 +48,7 @@ function webDavConfigOf(dir: string): { target: WebDavTarget; label: string } | 
   const all = readSettings().sync as { workspaces?: Record<string, unknown> } | undefined;
   const entry = all?.workspaces?.[folderKey(dir)] as Record<string, unknown> | undefined;
   if (!entry || entry.kind !== 'webdav' || typeof entry.label !== 'string' || !entry.label || entry.label.length > 48) return null;
-  try { return { target: parseWebDavTarget(entry.target), label: entry.label }; } catch { return null; }
+  try { return { target: parseWebDavTarget(entry.target, true), label: entry.label }; } catch { return null; }
 }
 
 function plainCloudConfigOf(dir: string): PlainCloudConfig | null {
@@ -139,7 +140,7 @@ function newSyncHost(dir: string, journal: WriteJournal): SyncHost {
     // In memory to the sync process only. A workspace that syncs gets them only for the store setup saved.
     s3Credentials: async (config) => s3Keys().forStore(folderKey(dir), config, syncConfigOf(dir) !== null),
     // OneDrive/Dropbox: an access token for the store this workspace signed in to, nothing else.
-    oauthToken: (config, stale) => oauthAccess(app.getPath('userData'), secretCodec(), folderKey(dir), config, stale, testOAuth()),
+    oauthToken: (config, staleRef) => oauthAccess(app.getPath('userData'), secretCodec(), folderKey(dir), config, staleRef, testOAuth()),
     // Q19: warn, do not block.
     warning: CLOUD_HINTS.some((hint) => lower.includes(hint))
       ? 'This workspace is inside a folder another service already syncs (such as OneDrive or Dropbox). Two services changing the same files can conflict; choose one.'
@@ -154,6 +155,11 @@ function newSyncHost(dir: string, journal: WriteJournal): SyncHost {
 
 /** Save or clear one workspace's sync settings in the main-only `sync` key. */
 function saveSyncConfig(dir: string, config: SyncConfig | PlainCloudConfig | null): boolean {
+  if (config && 'store' in config && typeof config.store !== 'string' && config.store.kind === 'peer') {
+    const store = storeOf(config.store);
+    if (!store) return false;
+    config = { ...config, store };
+  }
   const settings = readSettings();
   const all = settings.sync && typeof settings.sync === 'object' ? settings.sync as { workspaces?: Record<string, SyncConfig> } : {};
   const workspaces: Record<string, unknown> = { ...(all.workspaces && typeof all.workspaces === 'object' ? all.workspaces : {}) };
@@ -246,8 +252,13 @@ async function chooseStore(entry: AppWindow, dir: string, purpose: 'create' | 'j
       const signed = OAuthTokens.signedIn(app.getPath('userData'), folderKey(dir));
       if (!signed || !sameOAuthStore(signed, store)) return { error: `Sign in to ${STORE_NAMES[store.kind]} with this client ID first.` };
     }
-    return { store };
+    return { store: store.kind === 's3' ? await confirmS3Certificate(store) : store };
   } catch (error) { return { error: error instanceof Error ? error.message : String(error) }; }
+}
+
+async function confirmS3Certificate(config: S3StoreConfig): Promise<S3StoreConfig> {
+  if (!config.spkiPin) return config;
+  return { ...config, certificatePem: await confirmServerCertificate(new URL(config.endpoint), config.spkiPin) };
 }
 
 /** A running host was given the old S3 key: start it again with the new one. */
@@ -437,13 +448,15 @@ export function registerSyncIpc(): void {
     if (!workspace || extra.length) return { success: false, error: 'Not available here.' };
     if (syncConfigOf(workspace.dir) || mirrorInUse(workspace.dir) || (pendingSyncSetup.has(folderKey(workspace.dir)) || pairingHosts.has(folderKey(workspace.dir)))) return { success: false, error: 'This workspace already syncs.' };
     try {
-      // With a confirmed pin, only that key is trusted; without one, only a publicly trusted certificate.
-      const target = parseWebDavTarget(rawTarget), credentials = parseWebDavCredentials(rawCredentials);
+      const location = parseWebDavTarget(rawTarget), credentials = parseWebDavCredentials(rawCredentials);
       const keys = new WebDavCredentialStore(app.getPath('userData'), secretCodec());
       const key = folderKey(workspace.dir);
       await mirrorDrains.get(key);
+      const target = location.spkiPin
+        ? { ...location, certificatePem: await confirmServerCertificate(new URL(location.url), location.spkiPin) }
+        : location;
       if (folderKey(workspace.dir) !== key) throw new Error('The workspace folder changed while setting up WebDAV.');
-      await probeWebDav(new WebDavClient(target.url, credentials.username, credentials.password, { spkiPin: target.spkiPin }));
+      await probeWebDav(new WebDavClient(target.url, credentials.username, credentials.password, target));
       // Recheck after the network probe, which may overlap another setup.
       if (syncConfigOf(workspace.dir) || mirrorInUse(workspace.dir) || (pendingSyncSetup.has(folderKey(workspace.dir)) || pairingHosts.has(folderKey(workspace.dir)))) throw new Error('This workspace already syncs.');
       if (folderKey(workspace.dir) !== key) throw new Error('The workspace folder changed while setting up WebDAV.');
@@ -622,7 +635,7 @@ export function registerSyncIpc(): void {
     const target = syncTarget(event, dir);
     if (!target) return { success: false, error: 'Not available here.' };
     try {
-      const config = parseS3Target(s3);
+      const config = await confirmS3Certificate(parseS3Target(s3));
       await withSyncHost(target.dir, (host) => host.probe(config));
       return { success: true };
     } catch (error) {
@@ -676,7 +689,8 @@ export function registerSyncIpc(): void {
     if (!target) return { success: false, error: 'Not available here.' };
     try {
       const config = parseStoreTarget(store, testOAuth());
-      await withSyncHost(target.dir, (host) => host.probe(config));
+      const confirmed = config.kind === 's3' ? await confirmS3Certificate(config) : config;
+      await withSyncHost(target.dir, (host) => host.probe(confirmed));
       return { success: true };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : String(error) };

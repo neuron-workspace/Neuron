@@ -62,7 +62,7 @@ export class WebDavRunner {
     if (running.has(key)) throw new Error('A WebDAV pass is already running for this workspace.');
     running.add(key);
     try {
-      const target = parseWebDavTarget(this.deps.target);
+      const target = parseWebDavTarget(this.deps.target, true);
       const credentials = new WebDavCredentialStore(this.deps.userData, this.deps.codec).get(key, target);
       if (!credentials) throw new Error('The WebDAV credentials are missing.');
       const binding = digest(JSON.stringify([target.url, target.spkiPin ?? '', credentials.username]));
@@ -71,7 +71,7 @@ export class WebDavRunner {
       if (previous && previous.binding !== binding) throw new Error('WebDAV state belongs to a different server or account.');
       const client = this.deps.createClient
         ? this.deps.createClient(target, credentials.username, credentials.password)
-        : new WebDavClient(target.url, credentials.username, credentials.password, { spkiPin: target.spkiPin });
+        : new WebDavClient(target.url, credentials.username, credentials.password, target);
       const files = await mirrorWebDav(client, this.workspace, previous?.files ?? {}, this.deps.label, { signal, beforeTransfer: () => probeWebDav(client, signal) });
       signal?.throwIfAborted();
       this.pin.check();

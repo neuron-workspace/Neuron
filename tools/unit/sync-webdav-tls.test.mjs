@@ -27,6 +27,7 @@ function selfSigned(name) {
   return { tls, pem: tls.cert, pin: s.spkiPin(new X509Certificate(tls.cert).raw) };
 }
 const first = selfSigned('localhost'), second = selfSigned('rotated');
+const pinned = { spkiPin: first.pin, certificatePem: first.pem };
 assert.notEqual(first.pin, second.pin);
 const fake = await startFakeWebDav(first.tls), rotated = await startFakeWebDav(second.tls);
 const fast = { connectMs: 5_000 };
@@ -36,7 +37,9 @@ try {
   assert.match(fake.url, /^https:\/\/127\.0\.0\.1:\d+\/dav\/$/);
 
   // First connect: the key to confirm, and not publicly trusted. Only a handshake: no request reached the server.
-  assert.deepEqual(await s.discoverSpki(new URL(fake.url), fast), { pin: first.pin, trusted: false }); checks++;
+  assert.deepEqual(await s.discoverSpki(new URL(fake.url), fast), { pin: first.pin, certificatePem: first.pem, trusted: false }); checks++;
+  assert.equal(await s.confirmServerCertificate(new URL(fake.url), first.pin), first.pem); checks++;
+  await assert.rejects(s.confirmServerCertificate(new URL(rotated.url), first.pin), /pinned key/); checks++;
   assert.equal(fake.requests.length, 0); checks++;
   await assert.rejects(s.discoverSpki(new URL('http://127.0.0.1:1/dav/')), /https/); checks++;
 
@@ -45,12 +48,13 @@ try {
   assert.equal(fake.requests.length, 0, 'an untrusted server never sees the credentials'); checks++;
 
   // A mismatched pin: refused on the handshake with the hard-stop error, before any request.
-  await assert.rejects(s.probeWebDav(new s.WebDavClient(fake.url, 'user', 'password', { ...fast, spkiPin: 'A'.repeat(43) + '=' })), isChanged); checks++;
-  await assert.rejects(s.probeWebDav(new s.WebDavClient(rotated.url, 'user', 'password', { ...fast, spkiPin: first.pin })), isChanged); checks++;
+  await assert.rejects(s.probeWebDav(new s.WebDavClient(fake.url, 'user', 'password', { ...fast, ...pinned, spkiPin: second.pin })), isChanged); checks++;
+  await assert.rejects(s.probeWebDav(new s.WebDavClient(rotated.url, 'user', 'password', { ...fast, ...pinned })), isChanged); checks++;
   assert.equal(fake.requests.length + rotated.requests.length, 0, 'a changed key never sees the credentials'); checks++;
 
   // The confirmed pin: the whole probe runs over TLS with the credentials.
-  await s.probeWebDav(new s.WebDavClient(fake.url, 'user', 'password', { ...fast, spkiPin: first.pin })); checks++;
+  const alias = fake.url.replace('127.0.0.1', 'webdav.example');
+  await s.probeWebDav(new s.WebDavClient(alias, 'user', 'password', { ...fast, ...pinned, resolve: async () => [{ address: '127.0.0.1', family: 4 }] })); checks++;
   assert.ok(fake.requests.length > 0 && fake.requests.every(r => r.headers.authorization === `Basic ${Buffer.from('user:password').toString('base64')}`)); checks++;
 
   // A pin is refused with plain http (it would never be checked).
@@ -63,15 +67,16 @@ try {
   const key = process.platform === 'win32' ? fs.realpathSync(root).toLowerCase() : fs.realpathSync(root);
   const store = new s.WebDavCredentialStore(userData, codec);
   const deps = { root, userData, codec, label: 'device', journal: new WriteJournal(userData), queue: createSaveQueue(), trash: async () => {} };
-  const good = s.parseWebDavTarget({ url: fake.url, spkiPin: first.pin });
+  const good = s.parseWebDavTarget({ url: fake.url, ...pinned }, true);
   store.save(key, good, { username: 'user', password: 'password' });
   fs.writeFileSync(path.join(root, 'note.md'), 'over tls');
   await new s.WebDavRunner({ ...deps, target: good }).run();
-  assert.equal((await new s.WebDavClient(fake.url, 'user', 'password', { spkiPin: first.pin }).get('note.md', 100)).bytes.toString(), 'over tls'); checks++;
-  assert.ok(!fs.readFileSync(path.join(userData, 'sync', 'credentials.json'), 'utf8').includes(first.pin), 'the pin is stored keychain-encrypted'); checks++;
+  assert.equal((await new s.WebDavClient(fake.url, 'user', 'password', pinned).get('note.md', 100)).bytes.toString(), 'over tls'); checks++;
+  const [{ binding }] = Object.values(JSON.parse(fs.readFileSync(path.join(userData, 'sync', 'credentials.json'), 'utf8')).webdav);
+  assert.equal(binding, JSON.stringify([good.url, first.pin, first.pem]), 'credentials bind to the confirmed certificate'); checks++;
 
   // The same saved pin against a server whose key changed: a hard stop, and the scheduler stays stopped.
-  const moved = s.parseWebDavTarget({ url: rotated.url, spkiPin: first.pin });
+  const moved = s.parseWebDavTarget({ url: rotated.url, ...pinned }, true);
   store.save(key, moved, { username: 'user', password: 'password' });
   s.forgetWebDavState(userData, root);
   const runner = new s.WebDavRunner({ ...deps, target: moved });
@@ -86,15 +91,15 @@ try {
   scheduler.focus(); scheduler.touch(); await scheduler.pass();
   assert.equal(runs, 1, 'focus, edits and Sync now do not reconnect'); checks++;
   assert.equal(rotated.requests.length, 0); checks++;
-  // Settings with a pin the keychain does not hold are refused before any network.
-  await assert.rejects(new s.WebDavRunner({ ...deps, target: { url: rotated.url, spkiPin: second.pin } }).run(), /different server/); checks++;
+  // Settings that disagree with the credential binding are refused before any network.
+  await assert.rejects(new s.WebDavRunner({ ...deps, target: { url: rotated.url, spkiPin: second.pin, certificatePem: second.pem } }).run(), /different server/); checks++;
 
   // A publicly trusted certificate (here: added to the default CAs) needs no pin.
   if (typeof tls.setDefaultCACertificates === 'function') {
     const original = tls.getCACertificates('default');
     tls.setDefaultCACertificates([...original, first.pem]);
     try {
-      assert.deepEqual(await s.discoverSpki(new URL(fake.url), fast), { pin: first.pin, trusted: true }); checks++;
+      assert.deepEqual(await s.discoverSpki(new URL(fake.url), fast), { pin: first.pin, certificatePem: first.pem, trusted: true }); checks++;
       await s.probeWebDav(new s.WebDavClient(fake.url, 'user', 'password', fast)); checks++;
       // Trusted for its own name only: the rotated server's different, untrusted certificate is still refused.
       assert.equal((await s.discoverSpki(new URL(rotated.url), fast)).trusted, false); checks++;
