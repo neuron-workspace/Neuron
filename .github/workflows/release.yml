@@ -149,7 +149,7 @@ jobs:
       - name: Verify the Store package carries Neuron's tiles
         if: runner.os == 'Windows'
         shell: bash
-        run: node tools/appx-assets.test.mjs "$(ls release/*.appx | head -1)"
+        run: node tools/unit/appx-assets.test.mjs "$(ls release/*.appx | head -1)"
 
       - name: Upload the Store package
         if: runner.os == 'Windows'
@@ -251,13 +251,13 @@ jobs:
       - name: Prune superseded releases
         env:
           GH_TOKEN: ${{ github.token }}
-        # The logic lives in tools/prune-releases.mjs, covered by
-        # tools/prune-releases.test.mjs, because it deletes published releases
+        # The logic lives in tools/release/prune-releases.mjs, covered by
+        # tools/unit/prune-releases.test.mjs, because it deletes published releases
         # and their tags. As inline shell it was both untestable and wrong:
         # matching on everything before the last dot made "0.4.4-beta" a
         # different series from "0.4.4", so shipping a finished release pruned
         # none of its own betas and said it had tidied up.
-        run: node tools/prune-releases.mjs '${{ github.ref_name }}'
+        run: node tools/release/prune-releases.mjs '${{ github.ref_name }}'
 
   # Uploads the Store package to Partner Center and submits it for
   # certification, once someone approves the `store` environment -- that

@@ -1,7 +1,7 @@
 # Dependencies and generated application output
 node_modules/
 dist/
-release/
+/release/
 coverage/
 out/
 
@@ -50,6 +50,8 @@ skills-lock.json
 tools/agent-*
 tools/qa-*
 tools/tmp-*
+# Scratch folders the unit tests create and remove (left behind if a run is killed).
+tools/.*/
 
 # Local QA captures and scratch content
 *-preview.png

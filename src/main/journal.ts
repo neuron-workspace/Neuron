@@ -12,16 +12,10 @@ export interface JournalLimits {
   maxTotalBytes: number;
   maxFileBytes: number;
   /**
-   * Minimum gap between two overwrite pre-images of the same file.
-   *
-   * Neuron saves on every keystroke, so without this a single sentence produces
-   * dozens of near-identical entries, the retention budget is spent in minutes,
-   * and the history a user actually wants -- the state before this editing
-   * session -- is pruned away by the noise of the session itself. Coalescing
-   * keeps the OLDEST entry in the window, which is the one worth restoring.
-   *
-   * Deletes are never coalesced: a delete is the one operation whose pre-image
-   * has no second chance.
+   * Minimum gap between two overwrite pre-images of the same file. Saving on
+   * every keystroke would spend the retention budget in minutes and prune the
+   * state before the session; coalescing keeps the OLDEST entry in the window.
+   * Deletes are never coalesced: their pre-image has no second chance.
    */
   coalesceMs: number;
 }
@@ -102,17 +96,12 @@ export class WriteJournal {
   }
 
   /**
-   * `coalesce: false` records this pre-image even inside the coalescing
-   * window: a change Neuron makes on its own (links rewritten after a rename)
-   * has to be undoable by itself, not folded into the user's last edit.
-   *
-   * `required: true` (unattended writers, D42) reports `failed` instead of a
-   * skip marker when the pre-image cannot be kept -- store unwritable, file
-   * over the size cap or the whole budget -- so the caller can refuse to
-   * overwrite; it is never coalesced away. Typing keeps D19.4: a failure never
-   * blocks the write. `writer` (e.g. 'sync') tags the entry; tagged entries
-   * have their own budget (`writerLimits`) and are pruned apart from the
-   * user's own history, so a large pull never pushes that out.
+   * `coalesce: false` records the pre-image even inside the coalescing window,
+   * so a Neuron-made change (links rewritten) is undoable by itself.
+   * `required: true` (unattended writers, D42) reports `failed`, never a skip
+   * marker, when the pre-image cannot be kept, so the caller can refuse to
+   * overwrite; typing keeps D19.4 (never blocks the write). `writer` (e.g.
+   * 'sync') tags entries with their own budget (`writerLimits`), pruned apart.
    */
   capturePreImage(workspaceRoot: string, filePath: string, operation: JournalOperation, options: CaptureOptions = {}): CaptureResult {
     const target = this.existingWorkspaceFile(workspaceRoot, filePath);
@@ -355,9 +344,10 @@ export class WriteJournal {
    * version goes beside it as `<name> (conflict <device> <date>).<ext>`, and
    * the result says so. Sync must call this inside the per-file save queue.
    */
-  async writeUnattended(workspaceRoot: string, file: string, data: string | Buffer, device: string, writer = 'sync'):
+  async writeUnattended(workspaceRoot: string, file: string, data: string | Buffer, device: string, writer = 'sync', beforeReplace?: () => Promise<void>):
     Promise<{ path: string; conflict: boolean }> {
     checkSafePath(workspaceRoot, file, true);
+    if (beforeReplace) await beforeReplace();
     const captured = this.capturePreImage(workspaceRoot, file, 'overwrite', { required: true, coalesce: false, writer });
     const conflict = captured.status !== 'captured' && captured.status !== 'not-needed';
     let destination = file;
@@ -368,8 +358,11 @@ export class WriteJournal {
       const label = device.replace(/[^a-zA-Z0-9_-]/g, '_') || 'device';
       const date = new Date(this.now()).toISOString().replace(/[:.]/g, '-');
       const base = path.join(path.dirname(file), `${name} (conflict ${label} ${date})`);
+      const published = this.publishNew(workspaceRoot, base, ext, data);
+      if (published) return { path: published, conflict };
       destination = `${base}${ext}`;
-      // Reserve a unique name: repeated conflicts must never replace one another.
+      // No hard links on this drive (FAT/exFAT): reserve a unique name instead.
+      // ponytail: a crash here can still leave the empty reservation; only on such drives.
       for (let n = 1; ; n++) {
         try {
           fs.closeSync(openSafeSync(workspaceRoot, destination, 'create'));
@@ -382,12 +375,46 @@ export class WriteJournal {
       }
     }
     try {
-      await writeAtomically(destination, data, `${destination}.${crypto.randomBytes(8).toString('hex')}.tmp`, { root: workspaceRoot, noInPlaceFallback: true });
+      await writeAtomically(destination, data, `${destination}.${crypto.randomBytes(8).toString('hex')}.tmp`, { root: workspaceRoot, noInPlaceFallback: true, ...(conflict ? {} : { beforeReplace }) });
     } catch (error) {
       if (reserved) try { unlinkSafeSync(workspaceRoot, destination); } catch { /* the empty reservation only */ }
       throw error;
     }
     return { path: destination, conflict };
+  }
+
+  /**
+   * Write `data` under the first free `<base>[ (n)]<ext>` without ever replacing
+   * a file: a complete, fsynced temp file is hard-linked into place, so a crash
+   * leaves at most a `.tmp` (skipped by the walk and by sync), never an empty or
+   * partial copy. Null when the drive has no hard links.
+   */
+  private publishNew(workspaceRoot: string, base: string, ext: string, data: string | Buffer): string | null {
+    const temp = `${base}.${crypto.randomBytes(8).toString('hex')}.tmp`;
+    const fd = openSafeSync(workspaceRoot, temp, 'create');
+    try { fs.writeFileSync(fd, data); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    try {
+      for (let n = 0; n <= 1000; n++) {
+        const destination = n === 0 ? `${base}${ext}` : `${base} (${n})${ext}`;
+        checkSafePath(workspaceRoot, destination, true);
+        try {
+          fs.linkSync(temp, destination);
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code;
+          if (code === 'EEXIST') continue;
+          if (code === 'EPERM' || code === 'ENOTSUP' || code === 'EXDEV' || code === 'ENOSYS') return null;
+          throw error;
+        }
+        if (process.platform !== 'win32') {
+          const dir = fs.openSync(path.dirname(destination), 'r');
+          try { fs.fsyncSync(dir); } finally { fs.closeSync(dir); }
+        }
+        return destination;
+      }
+      throw Object.assign(new Error('No free conflict-copy name'), { code: 'EEXIST' });
+    } finally {
+      try { fs.unlinkSync(temp); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    }
   }
 
   /**

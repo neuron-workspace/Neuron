@@ -5,7 +5,7 @@ import { Button } from '../../components/ui/button';
 import { ScrollArea } from '../../components/ui/scroll-area';
 import { cn } from '../../lib/utils';
 import { buildActiveContext, buildContext } from '../../lib/assistant-context';
-import { searchNotes } from '../../lib/search';
+import { searchNotes } from '../../features/search/search';
 import ReplyMarkdown from './ReplyMarkdown';
 
 interface ChatMessage {

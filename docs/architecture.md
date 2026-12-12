@@ -4,7 +4,9 @@ Neuron is a two-process Electron application with a narrow preload bridge.
 
 ## Main process
 
-`src/main/main.ts` owns privileged operations: application windows, repository selection, filesystem reads and writes, file watching, settings persistence, shell access, terminal execution, and approved network requests. The renderer never receives direct Node.js access.
+The main process owns privileged operations: application windows, repository selection, filesystem reads and writes, file watching, settings persistence, shell access, terminal execution, and approved network requests. The renderer never receives direct Node.js access.
+
+`src/main/main.ts` only boots the app, creates windows, opens a workspace and binds it to its window (with that window's file watcher), applies the security guards, and holds the single-instance lock. The IPC handlers live in `src/main/ipc/`, one module per area: `notes.ts` (workspace files, history), `workspace.ts` (repositories and templates), `settings.ts` (settings and secrets), `terminal.ts`, `ai.ts` (network and AI), `window.ts` (window controls, Settings window, browser helpers) and `sync.ts`. `ipc/context.ts` holds the state they share: the window-to-workspace map, the settings store, and the sender checks.
 
 Installed builds load `dist/renderer/index.html`. Development builds load the local Vite server. The packaged demo repository and window icon resolve from `process.resourcesPath`; development resolves them from the project tree.
 
@@ -22,17 +24,17 @@ A repository is an ordinary folder. Neuron scans `.md`, `.mdx`, `.html`, `.db`, 
 
 ## File-driven surfaces
 
-`src/renderer/surfaces/` holds the registry: `getSurface(path)` maps a file extension to a surface component that replaces the Markdown editor. `.db` renders a Notion-style database, `.canvas` a JSON Canvas board, and `.html` a sandboxed view — user-authored HTML rendered in an isolated webview against a token-authenticated loopback API (see [htmx-views.md](htmx-views.md)).
+`src/renderer/shell/index.ts` holds the registry: `getSurface(path)` maps a file extension to a surface component that replaces the Markdown editor. `.db` renders a Notion-style database, `.canvas` a JSON Canvas board, and `.html` a sandboxed view — user-authored HTML rendered in an isolated webview against a token-authenticated loopback API (see [htmx-views.md](htmx-views.md)).
 
 `neuron.config` is still supported as the internal workspace shell layout. It uses the same layout parser and panel renderers, but it is not a public surface extension.
 
 ## HTMX view server
 
-`src/main/htmx/` implements the local view server: loopback-only, ephemeral port, per-view session tokens, capability manifests with default-deny permissions, and glob path policies. The server module is Electron-free and covered by `tools/htmx-views.test.mjs`.
+`src/main/htmx/` implements the local view server: loopback-only, ephemeral port, per-view session tokens, capability manifests with default-deny permissions, and glob path policies. The server module is Electron-free and covered by `tools/unit/htmx-views.test.mjs`.
 
 ## Terminal and automations
 
-The main process spawns interactive PTYs with `node-pty` (`terminal:spawn/write/resize/kill`, streamed over `terminal:data`); the renderer renders them with xterm.js (`components/XtermTerminal.tsx`). node-pty ships ABI-stable N-API prebuilds, so packaging sets `npmRebuild: false` and unpacks it from the asar. Automations are named command sequences stored in settings and run in the visible workspace terminal through `lib/terminal-bus.ts`, the same path a `<Run>` button uses; there is no hidden `child_process` runner.
+The main process spawns interactive PTYs with `node-pty` in `src/main/ipc/terminal.ts` (`terminal:spawn/write/resize/kill`, streamed over `terminal:data`); the renderer renders them with xterm.js (`features/terminal/XtermTerminal.tsx`). node-pty ships ABI-stable N-API prebuilds, so packaging sets `npmRebuild: false` and unpacks it from the asar. Automations are named command sequences stored in settings and run in the visible workspace terminal through `features/terminal/terminal-bus.ts`, the same path a `<Run>` button uses; there is no hidden `child_process` runner.
 
 ## Settings
 

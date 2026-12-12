@@ -24,15 +24,18 @@ test('the workspace switcher lists each folder once and not the open one', async
   await page.reload();
   await expect(page.locator('.note-row').first()).toBeVisible();
 
-  await page.locator('.titlebar').getByRole('button', { name: /workspace/ }).first().click();
-  const menu = page.getByRole('menu');
+  const switcher = page.getByRole('button', { name: 'Workspace menu' });
+  await expect(switcher.locator('span')).toHaveText('workspace');
+  await switcher.click();
+  const menu = page.getByRole('menu', { name: 'Workspace menu' });
   await expect(menu).toBeVisible();
   const items = menu.getByRole('menuitem');
   // Open folder, Create workspace, New workspace from template, the two distinct
-  // "notes" folders only, then Workspace settings and Manage workspaces.
-  await expect(items).toHaveCount(7);
+  // "notes" folders only, then Share, Workspace settings and Manage workspaces.
+  await expect(items).toHaveCount(8);
   await expect(items.nth(2)).toHaveText(/New workspace from template/);
-  await expect(items.nth(5)).toHaveText(/Workspace settings/);
+  await expect(items.nth(5)).toHaveText('Share…');
+  await expect(items.nth(6)).toHaveText(/Workspace settings/);
   await expect(items.last()).toHaveText(/Manage workspaces/);
   await expect(menu.getByRole('menuitem', { name: /^workspace/ })).toHaveCount(0);
   // Same name, different folders: each shows where it lives.

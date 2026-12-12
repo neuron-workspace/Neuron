@@ -1,20 +1,9 @@
-// Native crashes, captured locally.
-//
-// The diagnostic logger catches what JavaScript can catch: uncaught exceptions,
-// unhandled rejections, a renderer or child process going away. It cannot catch
-// a crash *below* that layer. A Chromium CHECK() failure calls __debugbreak(),
-// which on Windows raises EXCEPTION_BREAKPOINT (0x80000003) and terminates the
-// process before any handler runs -- the user sees Windows' own "a breakpoint
-// has been reached" dialog and nothing is written down anywhere.
-//
-// That is exactly what happened, and the log file was empty afterwards. Crashpad
-// is the only thing that can record it, because it runs out-of-process and is
-// still alive when the process it is watching is not.
-//
-// NOTHING IS UPLOADED. `uploadToServer: false` is the entire point: Neuron says
-// it has no telemetry, and a crash reporter that phones home would make that
-// untrue. Dumps land next to the diagnostic log, on the user's disk, and go
-// nowhere unless the user chooses to send one.
+// Native crashes, captured locally. The diagnostic logger cannot see a crash
+// below JavaScript (a Chromium CHECK() raises EXCEPTION_BREAKPOINT on Windows
+// and kills the process before any handler runs); only out-of-process Crashpad
+// can record it.
+// NOTHING IS UPLOADED: `uploadToServer: false` keeps the no-telemetry promise.
+// Dumps stay next to the diagnostic log unless the user sends one.
 import * as path from 'path';
 
 /** Where Crashpad writes, given the app's log directory. */
@@ -37,12 +26,9 @@ export interface CrashReporterOptions {
 }
 
 /**
- * The options Crashpad is started with.
- *
- * Separated from the wiring so the promise made above -- that nothing leaves the
- * machine -- is a thing a test can assert rather than a comment someone has to
- * believe. `uploadToServer` is typed as the literal `false`, so setting it true
- * is a compile error and not merely a review comment.
+ * The options Crashpad is started with, separate from the wiring so a test can
+ * assert that nothing leaves the machine. `uploadToServer` is the literal type
+ * `false`, so setting it true is a compile error.
  */
 export function crashReporterOptions(appVersion: string): CrashReporterOptions {
   return {

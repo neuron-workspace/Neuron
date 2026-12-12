@@ -3,13 +3,18 @@ import type { ElectronApplication, Page } from '@playwright/test';
 
 const paletteShortcut = process.platform === 'darwin' ? 'Meta+k' : 'Control+k';
 
-async function setFullScreen(app: ElectronApplication, fullScreen: boolean) {
-  await app.evaluate(({ BrowserWindow }, enabled) => new Promise<void>((resolve) => {
-    const win = BrowserWindow.getAllWindows()[0];
-    if (win.isFullScreen() === enabled) { resolve(); return; }
-    win.once(enabled ? 'enter-full-screen' : 'leave-full-screen', () => resolve());
-    win.setFullScreen(enabled);
-  }), fullScreen);
+async function setFullScreen(app: ElectronApplication, page: Page, fullScreen: boolean) {
+  // Enabling a plugin leaves Settings open alongside the workspace.
+  const window = await app.browserWindow(page);
+  try {
+    await window.evaluate((win, enabled) => new Promise<void>((resolve) => {
+      if (win.isFullScreen() === enabled) { resolve(); return; }
+      win.once(enabled ? 'enter-full-screen' : 'leave-full-screen', () => resolve());
+      win.setFullScreen(enabled);
+    }), fullScreen);
+  } finally {
+    await window.dispose();
+  }
 }
 
 // Shortcuts run through a keydown handler attached on mount; a press while the
@@ -144,7 +149,7 @@ for (const maximized of [false, true]) {
     }
 
     try {
-      await setFullScreen(app, true);
+      await setFullScreen(app, page, true);
       await expect(page.locator('body')).toHaveClass(/window-fullscreen/);
       await expect(bar).toBeHidden();
       await expect(content).toBeVisible();
@@ -169,7 +174,7 @@ for (const maximized of [false, true]) {
       await paletteCommand(page, 'Expand sidebar');
       await expect.poll(() => content.evaluate((node) => node.getBoundingClientRect().top)).toBe(0);
     } finally {
-      await setFullScreen(app, false);
+      await setFullScreen(app, page, false);
     }
 
     await expect(page.locator('body')).not.toHaveClass(/window-fullscreen/);
@@ -186,13 +191,14 @@ test('the full-screen palette works while the terminal has focus', async ({ app,
   await expect(terminal).toBeFocused();
 
   try {
-    await setFullScreen(app, true);
+    await setFullScreen(app, page, true);
     await expect(page.locator('.titlebar')).toBeHidden();
     await terminal.focus();
+    await expect(terminal).toBeFocused();
     await paletteCommand(page, 'Hide bottom dock');
     await expect(terminal).toBeHidden();
   } finally {
-    await setFullScreen(app, false);
+    await setFullScreen(app, page, false);
   }
 });
 
@@ -212,7 +218,7 @@ test('F11 enters and leaves full screen', async ({ app, page }) => {
     await expect(page.locator('body')).not.toHaveClass(/window-fullscreen/);
     await expect(page.locator('.titlebar')).toBeVisible();
   } finally {
-    await setFullScreen(app, false);
+    await setFullScreen(app, page, false);
   }
 });
 

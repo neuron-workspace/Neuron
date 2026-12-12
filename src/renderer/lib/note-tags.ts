@@ -1,4 +1,4 @@
-import { parseFrontmatter, normalizeStringList } from './frontmatter';
+import { parseFrontmatter, normalizeStringList } from '../../shared/frontmatter';
 
 /** The same body and frontmatter tags used by the workspace tag filter. */
 export function noteTags(content: string): string[] {

@@ -1,15 +1,8 @@
 /**
- * Which desktop the renderer is running on.
- *
- * The renderer used to work this out from `navigator.platform`, which the
- * platform deprecated years ago: browsers freeze or lie about its value, and it
- * says nothing about the Electron process actually hosting the window. Main
- * knows the real answer, so it says so through the preload bridge and this
- * reads it.
- *
- * The navigator fallback is kept for the one case the bridge cannot cover --
- * a renderer loaded without preload, which is how some tests and the plain
- * browser preview run. It is a guess, and it is only ever a guess.
+ * Which desktop the renderer is running on. Main knows, and says so through the
+ * preload bridge (`navigator.platform` is deprecated and frozen or faked). The
+ * navigator fallback covers a renderer without preload (some tests, the browser
+ * preview); it is only ever a guess.
  */
 export type Platform = 'darwin' | 'win32' | 'linux' | 'unknown';
 

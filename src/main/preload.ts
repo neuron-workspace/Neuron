@@ -2,6 +2,11 @@ import { contextBridge, ipcRenderer } from 'electron';
 
 interface RepositoryInfo { path: string; name: string; cloud: boolean }
 interface AiMessage { role: 'user' | 'assistant'; content: string }
+/** Where an S3 store is; main checks every field. Nothing secret. */
+interface S3Target { kind: 's3'; endpoint: string; region: string; bucket: string; prefix?: string; spkiPin?: string }
+interface OAuthTarget { kind: 'graph' | 'dropbox' | 'drive'; clientId: string }
+interface NeuronTarget { kind: 'neuron'; endpoint: string; spkiPin?: string }
+type StoreTarget = S3Target | OAuthTarget | NeuronTarget;
 let fileBase: string | undefined;
 
 contextBridge.exposeInMainWorld('electronAPI', {
@@ -11,6 +16,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // exposing that across the bridge would hand the renderer far more than the
   // one fact it needs.
   platform: process.platform,
+  exportBoardPdf: (name: string, pages: string[]) => ipcRenderer.invoke('board:export-pdf', name, pages),
+  boardImageData: (path: string) => ipcRenderer.invoke('board:image-data', path),
   // Notes
   listNotes: () => ipcRenderer.invoke('notes:list'),
   listEntries: () => ipcRenderer.invoke('workspace:entries'),
@@ -55,9 +62,74 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('notes:changed', listener);
   },
 
+  // Publish credentials only travel to main; they are never read back.
+  publish: {
+    targets: () => ipcRenderer.invoke('publish:targets'),
+    saveTarget: (target: unknown) => ipcRenderer.invoke('publish:target-save', target),
+    deleteTarget: (kind: string) => ipcRenderer.invoke('publish:target-delete', kind),
+    saveToken: (kind: string, token: string, target?: unknown) => ipcRenderer.invoke('publish:token-save', kind, token, target),
+    clearToken: (kind: string) => ipcRenderer.invoke('publish:token-clear', kind),
+    test: (kind: string) => ipcRenderer.invoke('publish:test-connection', kind),
+    preview: (dir: string, kind: string, noindex: boolean) => ipcRenderer.invoke('publish:preview', dir, kind, noindex),
+    publish: (dir: string, kind: string, hash: string) => ipcRenderer.invoke('publish:publish', dir, kind, hash),
+    unpublish: (dir: string | null, kind: string, ref: string, credential?: string) => ipcRenderer.invoke('publish:unpublish', dir === null ? 'all-deployments' : dir, kind, ref, credential),
+    deployments: (dir: string | null) => ipcRenderer.invoke('publish:deployments', dir === null ? 'all-deployments' : dir),
+    takeSelection: () => ipcRenderer.invoke('publish:selection'),
+    // Workspace windows: name the notes "Publish…" marked, for Settings to highlight.
+    select: (paths: string[]) => ipcRenderer.invoke('workspace:publish-select', paths),
+  },
+
+  // Sync (setup is restricted to Settings; workspace actions use the sender's workspace)
+  sync: {
+    connectPlainCloud: (dir: string, target: import('../shared/plain-cloud').PlainCloudForm) => ipcRenderer.invoke('plain-cloud:connect', dir, target),
+    webDavFingerprint: (dir: string, target: { url: string }) => ipcRenderer.invoke('webdav:fingerprint', dir, target),
+    webDavSetup: (dir: string, target: { url: string; spkiPin?: string }, credentials: { username: string; password: string }) => ipcRenderer.invoke('webdav:setup', dir, target, credentials),
+    webDavNow: () => ipcRenderer.invoke('webdav:now'),
+    onWebDavStatus: (callback: (status: import('../shared/sync-status').SyncStatus) => void) => {
+      const listener = (_event: unknown, status: import('../shared/sync-status').SyncStatus) => callback(status);
+      ipcRenderer.on('webdav:status', listener);
+      return () => ipcRenderer.removeListener('webdav:status', listener);
+    },
+    available: () => ipcRenderer.invoke('sync:available'),
+    status: () => ipcRenderer.invoke('sync:status'),
+    list: () => ipcRenderer.invoke('sync:list'),
+    providerList: () => ipcRenderer.invoke('sync:provider-list'),
+    providerCompare: (dir: string, copy: string) => ipcRenderer.invoke('sync:provider-compare', dir, copy),
+    providerResolve: (dir: string, copy: string, original: string, choice: 'mine' | 'theirs' | 'both', mineHash: string, theirsHash: string) => ipcRenderer.invoke('sync:provider-resolve', dir, copy, original, choice, mineHash, theirsHash),
+    setup: (dir: string, store?: StoreTarget) => ipcRenderer.invoke('sync:setup', dir, store),
+    confirm: (dir: string, typed: string) => ipcRenderer.invoke('sync:confirm', dir, typed),
+    cancel: (dir: string) => ipcRenderer.invoke('sync:cancel', dir),
+    join: (dir: string, recoveryKey: string, store?: StoreTarget) => ipcRenderer.invoke('sync:join', dir, recoveryKey, store),
+    now: (dir: string) => ipcRenderer.invoke('sync:now', dir),
+    approve: (dir: string, token: string) => ipcRenderer.invoke('sync:approve', dir, token),
+    clearAlarm: (dir: string) => ipcRenderer.invoke('sync:clear-alarm', dir),
+    disable: (dir: string) => ipcRenderer.invoke('sync:disable', dir),
+    pairNew: (dir: string, action: 'start' | 'poll' | 'confirm' | 'cancel', store?: StoreTarget) => ipcRenderer.invoke('sync:pair-new', dir, action, store),
+    // The S3 key goes one way: main keeps it, nothing reads it back.
+    s3SaveKey: (dir: string, credentials: { accessKeyId: string; secretAccessKey: string }) => ipcRenderer.invoke('sync:s3-save-key', dir, credentials),
+    s3ClearKey: (dir: string) => ipcRenderer.invoke('sync:s3-clear-key', dir),
+    s3Test: (dir: string, s3: S3Target) => ipcRenderer.invoke('sync:s3-test', dir, s3),
+    // OneDrive/Dropbox tokens and a Neuron Server's enrolment token go one way too.
+    oauthSignIn: (dir: string, oauth: OAuthTarget) => ipcRenderer.invoke('sync:oauth-sign-in', dir, oauth),
+    oauthSignOut: (dir: string) => ipcRenderer.invoke('sync:oauth-sign-out', dir),
+    neuronEnroll: (dir: string, server: NeuronTarget, token: string) => ipcRenderer.invoke('sync:neuron-enroll', dir, server, token),
+    storeTest: (dir: string, store: OAuthTarget | NeuronTarget) => ipcRenderer.invoke('sync:store-test', dir, store),
+    devices: (dir: string) => ipcRenderer.invoke('sync:devices', dir),
+    removeDevice: (dir: string, deviceId: string, recoveryKey: string) => ipcRenderer.invoke('sync:remove-device', dir, deviceId, recoveryKey),
+    pairAdd: (dir: string, action: 'list' | 'accept' | 'poll' | 'approve' | 'cancel', sid?: string) => ipcRenderer.invoke('sync:pair-add', dir, action, sid),
+    onChanged: (callback: () => void) => {
+      const listener = () => callback();
+      ipcRenderer.on('sync:changed', listener);
+      return () => ipcRenderer.removeListener('sync:changed', listener);
+    },
+  },
+
   // Repository
   repository: {
     getCurrent: () => ipcRenderer.invoke('repository:get-current'),
+    activity: () => ipcRenderer.invoke('repository:activity'),
+    setActivity: (enabled: boolean) => ipcRenderer.invoke('repository:set-activity', enabled),
+    writable: (relativeFile?: string) => ipcRenderer.invoke('repository:writable', relativeFile),
     listRecent: () => ipcRenderer.invoke('repository:list-recent'),
     create: () => ipcRenderer.invoke('repository:create'),
     open: () => ipcRenderer.invoke('repository:open'),
@@ -158,6 +230,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     close: (sessionId: string) => ipcRenderer.invoke('htmx-views:close', sessionId),
     resetApproval: (relativePath: string) => ipcRenderer.invoke('htmx-views:reset-approval', relativePath),
     listTrusted: () => ipcRenderer.invoke('htmx-views:list-trusted'),
+    onTrustChanged: (callback: (relativePath: string) => void) => {
+      const listener = (_event: unknown, relativePath: string) => callback(relativePath);
+      ipcRenderer.on('htmx-views:trust-changed', listener);
+      return () => ipcRenderer.removeListener('htmx-views:trust-changed', listener);
+    },
   },
   cookies: {
     importChrome: (domain: string) => ipcRenderer.invoke('cookies:import-chrome', domain),

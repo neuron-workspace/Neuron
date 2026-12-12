@@ -30,7 +30,7 @@ test('an edit reaches disk as plain Markdown', async ({ page, workspace }) => {
   await expect(editor).toBeVisible();
   await editor.click();
   await page.keyboard.type('e2e-marker');
-  await page.getByRole('button', { name: 'Live', exact: true }).first().focus();
+  await page.getByLabel('View mode').first().focus();
 
   // Live commits on blur; poll the file rather than
   // guessing a debounce interval.

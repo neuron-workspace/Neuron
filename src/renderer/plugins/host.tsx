@@ -3,22 +3,13 @@ import type { ComponentType } from 'react';
 import type { HostRuntime, PluginManifest, PluginModule } from './types';
 import { activatePlugins, type RegisteredCommand, type RegisteredPanel } from './activate';
 import {
-  connectorsOf, connectorStatus as statusOf, knownWorkspaceKeys, migrateConnectorValues, resolveWorkspacePlugins, secretFields,
-  workspaceKey, workspacePluginsKey,
-  type Connector, type ConnectorSecrets, type ConnectorStatus, type ConnectorValues, type LegacyPlugins, type WorkspacePlugins,
+  connectorsOf, connectorStatus as statusOf, migrateConnectorValues, secretFields,
+  type Connector, type ConnectorSecrets, type ConnectorStatus, type ConnectorValues, type LegacyPlugins,
 } from './connectors';
-import { platform } from '../lib/platform';
-
-// Plugins are opt-in, with one exception. Version history is a recovery
-// surface: a user who must discover and enable it first will do so *after*
-// losing the file, the one moment it cannot help. It stays switchable off like
-// any other plugin, and the journal keeps recording either way.
-const DEFAULT_ENABLED = new Set(['version-history', 'graph', 'terminal']);
+import { useWorkspacePlugins } from './workspace-settings';
 
 /** The global record from before plugins were per workspace. Read for migration, never deleted. */
 const LEGACY_KEY = 'plugins';
-/** The workspaces known when per-workspace plugins arrived: they start with the old global set. */
-const LEGACY_WORKSPACES_KEY = 'pluginsLegacyWorkspaces';
 /** Non-secret connector settings, by connector id. Secrets are in main's write-only store. */
 const CONNECTORS_KEY = 'connectors';
 
@@ -60,15 +51,14 @@ interface PluginContextValue {
 }
 
 const PluginContext = createContext<PluginContextValue | null>(null);
+const emptyCatalog: PluginModule[] = [];
 
-export function PluginProvider({ catalog, bridge, workspace, children }: { catalog: PluginModule[]; bridge: AppBridge; workspace: string | null; children: React.ReactNode }) {
-  const [state, setState] = useState<WorkspacePlugins>({ enabled: {}, config: {} });
-  // Which workspace's record `state` holds, and which one the registered panels
-  // were built from. The window starts with no workspace and gets one a moment
-  // later (or switches to another): until both match the current workspace,
-  // the panels belong to some other set, and anything that waits for them --
-  // .neuron/layout.json asking for the terminal, say -- must keep waiting.
-  const [loadedKey, setLoadedKey] = useState<string | null | undefined>(undefined);
+type ProviderProps = { bridge: AppBridge; children: React.ReactNode } & (
+  | { catalog: PluginModule[]; workspace: string | null; manifests?: never }
+  | { manifests: PluginManifest[]; workspace: null; catalog?: never }
+);
+
+export function PluginProvider({ catalog = emptyCatalog, manifests: manifestData, bridge, workspace, children }: ProviderProps) {
   const [panelsKey, setPanelsKey] = useState<string | null | undefined>(undefined);
   const [panels, setPanels] = useState<RegisteredPanel[]>([]);
   const [commands, setCommands] = useState<RegisteredCommand[]>([]);
@@ -82,69 +72,16 @@ export function PluginProvider({ catalog, bridge, workspace, children }: { catal
     setSucceeded((current) => (!!current[id] === ok ? current : { ...current, [id]: ok }));
   }, []);
 
-  const manifests = useMemo(() => catalog.map((p) => p.manifest), [catalog]);
+  const manifests = useMemo(() => manifestData ?? catalog.map((p) => p.manifest), [catalog, manifestData]);
   const connectors = useMemo(() => connectorsOf(manifests), [manifests]);
-  const storageKey = workspace ? workspacePluginsKey(workspace, platform) : null;
-  const ready = loadedKey === storageKey;
+  const { state, stateRef, loadedKey, storageKey, ready, isEnabled, setEnabled, getConfig, setConfig } = useWorkspacePlugins(workspace, manifests);
   const panelsReady = ready && panelsKey === storageKey;
 
   // Keep the latest app bridge in a ref so plugin runtimes always read live state.
   const bridgeRef = useRef(bridge);
   bridgeRef.current = bridge;
-  const stateRef = useRef(state);
-  stateRef.current = state;
   const valuesRef = useRef(values);
   valuesRef.current = values;
-
-  // This workspace's plugins, loaded on open and again whenever another window
-  // on the same workspace saves them. Another workspace's key is not ours: a
-  // plugin switched on over there stays off here.
-  useEffect(() => {
-    let cancelled = false;
-    let latest = 0;
-    if (!workspace || !storageKey) {
-      setState({ enabled: {}, config: {} });
-      setLoadedKey(null);
-      return;
-    }
-    const api = window.electronAPI;
-    const load = async (remote: boolean) => {
-      const run = ++latest;
-      const saved = (await api?.settings.get<WorkspacePlugins>(storageKey)) ?? null;
-      let legacy: LegacyPlugins | null = null;
-      let legacyWorkspaces: string[] | null = null;
-      if (!saved) {
-        legacy = (await api?.settings.get<LegacyPlugins>(LEGACY_KEY)) ?? null;
-        if (legacy) {
-          const known = await api?.settings.get<unknown>(LEGACY_WORKSPACES_KEY);
-          if (Array.isArray(known)) legacyWorkspaces = known.filter((k): k is string => typeof k === 'string');
-          else {
-            // Taken once, the first time any workspace opens after the change.
-            // A workspace created later is new, and starts with the defaults.
-            legacyWorkspaces = knownWorkspaceKeys(await api?.settings.get<{ current?: string | null; recent?: string[] }>('repositories') ?? null, platform);
-            await api?.settings.set(LEGACY_WORKSPACES_KEY, legacyWorkspaces);
-          }
-        }
-      }
-      if (cancelled || run !== latest) return;
-      // Defaults are applied here, not in isEnabled(): activation and the
-      // reactivation key both read state.enabled directly, so a default that
-      // lives only in the accessor is invisible to them and the plugin never
-      // starts. One source of truth, seeded once.
-      const next = resolveWorkspacePlugins(saved, legacy, legacyWorkspaces, workspaceKey(workspace, platform), DEFAULT_ENABLED);
-      // A value another window just saved is not saved back from here: that
-      // echo could overwrite a newer change made over there.
-      if (!saved && !remote) void api?.settings.set(storageKey, next);
-      setState(next);
-      setLoadedKey(storageKey);
-    };
-    void load(false);
-    const unsubscribe = api?.settings.onChanged?.((key) => { if (key === storageKey) void load(true); });
-    return () => {
-      cancelled = true;
-      unsubscribe?.();
-    };
-  }, [workspace, storageKey]);
 
   const loadSecretFlags = useCallback(async () => {
     const api = window.electronAPI;
@@ -188,29 +125,6 @@ export function PluginProvider({ catalog, bridge, workspace, children }: { catal
       unsubscribe?.();
     };
   }, [manifests, loadSecretFlags]);
-
-  const persist = useCallback((next: WorkspacePlugins) => {
-    if (!storageKey) return;
-    setState(next);
-    void window.electronAPI?.settings.set(storageKey, next);
-  }, [storageKey]);
-
-  const setEnabled = useCallback(
-    (id: string, on: boolean) => persist({ ...stateRef.current, enabled: { ...stateRef.current.enabled, [id]: on } }),
-    [persist],
-  );
-  // Per-workspace options are plain settings. A password field never belongs
-  // here: secrets are connector settings and go to main's write-only store.
-  const setConfig = useCallback(
-    (id: string, config: Record<string, string>) => {
-      const secretKeys = (manifests.find((m) => m.id === id)?.configSchema ?? []).filter((f) => f.type === 'password').map((f) => f.key);
-      const safe = Object.fromEntries(Object.entries(config).filter(([key]) => !secretKeys.includes(key)));
-      persist({ ...stateRef.current, config: { ...stateRef.current.config, [id]: safe } });
-    },
-    [persist, manifests],
-  );
-  const getConfig = useCallback((id: string) => state.config[id] ?? {}, [state.config]);
-  const isEnabled = useCallback((id: string) => state.enabled[id] ?? false, [state.enabled]);
 
   const connectorOf = useCallback(
     (pluginId: string) => {
@@ -364,4 +278,12 @@ export function usePlugins(): PluginContextValue {
   const ctx = useContext(PluginContext);
   if (!ctx) throw new Error('usePlugins must be used within a PluginProvider');
   return ctx;
+}
+
+/** Edit a workspace's plugin settings without starting its plugins in this window. */
+export function WorkspacePluginSettings({ workspace, children }: { workspace: string; children: React.ReactNode }) {
+  const parent = usePlugins();
+  const settings = useWorkspacePlugins(workspace, parent.plugins);
+  if (!settings.ready) return <p>Loading plugins?</p>;
+  return <PluginContext.Provider value={{ ...parent, workspace, isEnabled: settings.isEnabled, setEnabled: settings.setEnabled, getConfig: settings.getConfig, setConfig: settings.setConfig }}>{children}</PluginContext.Provider>;
 }

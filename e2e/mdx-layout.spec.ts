@@ -73,8 +73,8 @@ test('badges, numeric columns, cell spans and flashcard toggling preserve their 
   await expect(page.locator('.preview-prose th').nth(2)).toHaveCSS('text-align', 'left');
   await expect(page.locator('.col-span-2')).toHaveCSS('grid-column-end', 'span 2');
   await expect(page.locator('.col-span-2').locator('..')).toHaveCSS('display', 'contents');
-  for (const mode of ['Reading', 'Live']) {
-    await page.getByRole('button', { name: mode, exact: true }).first().click();
+  for (const mode of ['Read', 'Live']) {
+    await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: (mode.toLowerCase()).charAt(0).toUpperCase() + (mode.toLowerCase()).slice(1), exact: true }).click();
     await expect(page.getByText('A hidden answer.', { exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Show answer', exact: true }).click();
     await expect(page.getByText('A hidden answer.', { exact: true })).toBeVisible();
@@ -128,8 +128,8 @@ test('nested prose preserves source paragraph gaps and an even callout backgroun
     await page.evaluate((preset) => (window as any).electronAPI.settings.set('appearance', { preset, markdownOverrides: {} }), preset);
     await page.reload();
     await openNote(page, 'nested-rhythm.mdx');
-    for (const mode of ['Reading', 'Live']) {
-      await page.getByRole('button', { name: mode, exact: true }).first().click();
+    for (const mode of ['Read', 'Live']) {
+      await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: (mode.toLowerCase()).charAt(0).toUpperCase() + (mode.toLowerCase()).slice(1), exact: true }).click();
       await page.getByRole('button', { name: 'Show answer', exact: true }).click();
       const topGap = await page.locator('.preview-prose > [data-gap] + p').first().evaluate((p) => getComputedStyle(p).marginTop);
       for (const container of ['.callout-body', '.mdx-card', '.mdx-flashcard-answer']) {
@@ -146,6 +146,32 @@ test('nested prose preserves source paragraph gaps and an even callout backgroun
       await expect(first).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
       await page.getByRole('button', { name: 'Hide answer', exact: true }).click();
     }
+  }
+});
+
+test('side-by-side columns share space unless widths are specified', async ({ page, workspace, app }) => {
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1600, 1000));
+  const { writeFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  writeFileSync(join(workspace, 'column-widths.mdx'), [
+    '---', 'fullWidth: true', '---',
+    '<Row>', '<Card title="Short">', 'One', '</Card>', '<Card title="Longer title">', 'Two', '</Card>', '</Row>', '',
+    '<Columns>', '<Column>', 'Short', '</Column>', '<Column>', 'A much longer column of text', '</Column>', '</Columns>', '',
+    '<Columns>', '<Column width="30%">', 'Narrow', '</Column>', '<Column width="70%">', 'Wide', '</Column>', '</Columns>',
+  ].join('\n'));
+  await page.getByRole('button', { name: 'Refresh explorer' }).click();
+  await openNote(page, 'column-widths.mdx');
+  for (const mode of ['Read', 'Live']) {
+    await page.getByLabel('View mode').first().click();
+    await page.getByRole('menuitemcheckbox', { name: mode, exact: true }).click();
+    const rowItems = page.locator('.mdx-row > *');
+    expect(Math.abs((await rowItems.nth(0).boundingBox())!.width - (await rowItems.nth(1).boundingBox())!.width)).toBeLessThan(2);
+    const rows = page.locator('.mdx-columns-row');
+    const equal = rows.nth(0).locator(':scope > [data-column]');
+    const specified = rows.nth(1).locator(':scope > [data-column]');
+    const width = async (items: typeof equal, index: number) => (await items.nth(index).boundingBox())!.width;
+    expect(Math.abs(await width(equal, 0) - await width(equal, 1))).toBeLessThan(2);
+    expect((await width(specified, 0)) / (await width(specified, 1))).toBeCloseTo(3 / 7, 1);
   }
 });
 
@@ -170,4 +196,43 @@ test('an unknown attribute value falls back instead of reaching the DOM', async 
   expect(cls).not.toContain('inset-0');
   expect(cls).not.toContain('p-96');
   expect(cls).not.toContain('9999');
+});
+
+
+test('reading view keeps prose hierarchy, links and full-width measure consistent', async ({ page, workspace, app }) => {
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1600, 1000));
+  const { writeFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  writeFileSync(join(workspace, 'reading-polish.mdx'), [
+    '---', 'fullWidth: true', 'status: Draft', 'priority: High', '---',
+    '# Title', '', '### Section', '', 'A [[getting-started|linked note]].', '',
+    '<Callout title="A title">', 'Callout body.', '</Callout>', '', '<Divider />', '', '<Divider label="Section" />',
+  ].join('\n'));
+  await page.getByRole('button', { name: 'Refresh explorer' }).click();
+  await openNote(page, 'reading-polish.mdx');
+  const article = page.locator('article.preview-prose');
+  const heading = article.locator('h3');
+  const paragraph = article.locator(':scope > p').first();
+  const callout = article.locator(':scope > div > .callout');
+  const title = callout.locator('.callout-title');
+  await expect(title).toHaveCSS('font-size', '15px');
+  await expect(title).toHaveCSS('font-weight', '600');
+  expect(parseFloat(await heading.evaluate(el => getComputedStyle(el).fontSize))).toBeGreaterThan(parseFloat(await paragraph.evaluate(el => getComputedStyle(el).fontSize)));
+  const left = (selector: string) => article.locator(selector).first().evaluate(el => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft));
+  expect(Math.abs(await left('h3') - await left(':scope > p'))).toBeLessThan(1);
+  await expect(paragraph).toHaveCSS('max-width', '960px');
+  const articleWidth = (await article.boundingBox())!.width;
+  for (const target of [callout, article.locator('hr').first(), article.locator('.mdx-divider')]) {
+    expect((await target.boundingBox())!.width).toBeGreaterThan(articleWidth - 2);
+  }
+  const link = paragraph.getByRole('button', { name: /Open note/ });
+  await expect(link).toHaveCSS('text-decoration-line', 'underline');
+  await expect(link).toHaveCSS('border-top-width', '0px');
+  const props = page.getByRole('table', { name: 'Properties' });
+  const row = props.getByRole('row').filter({ hasText: 'Draft' });
+  await expect(row.getByRole('rowheader')).toHaveText('Status');
+  await expect(row.getByRole('cell')).toContainText('Draft');
+  await expect(row.locator('.font-sans').last()).toHaveText('Draft');
+  await row.hover();
+  await expect(row).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 });

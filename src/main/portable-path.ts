@@ -1,14 +1,10 @@
 // Can this workspace-relative path exist on every OS? (Sync Phase 0, P0-6)
 //
-// Neuron's own checks (repoPath.ts) apply Windows rules on Windows only, so a
-// Linux or macOS device can create `notes/aux.md`, `a:b.md` or `Note.md` beside
-// `note.md`, none of which a Windows device can write. Sync must notice that
-// before it applies a remote path, and the app can later warn "this name won't
-// sync to Windows". This module only answers the question: it changes nothing
-// about what Neuron allows locally.
-//
-// Pure: strings in, reasons out. Paths are workspace-relative with `/` between
-// segments, as the workspace walk reports them.
+// repoPath.ts applies Windows rules on Windows only, so Linux/macOS can create
+// `notes/aux.md`, `a:b.md` or `Note.md` beside `note.md`, which Windows cannot
+// write. Sync must notice before applying a remote path. This only answers the
+// question; it changes nothing locally. Pure: workspace-relative `/` paths in,
+// reasons out.
 
 export type PortableReasonCode =
   | 'absolute' // starts with a separator or a drive

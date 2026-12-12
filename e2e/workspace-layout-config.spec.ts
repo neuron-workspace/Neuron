@@ -15,9 +15,10 @@ test.describe('sidebar closed', () => {
   // A function-valued option has to be handed over as a fixture, or Playwright runs it as one.
   test.use({ prepareWorkspace: async ({}, use) => use(withLayout(JSON.stringify({ sidebar: 'closed' }))) });
 
-  test('opens with no sidebar, and the title bar button brings it back', async ({ page }) => {
+  test('opens with no sidebar, and the layout menu brings it back', async ({ page }) => {
     const sidebar = page.getByRole('complementary', { name: 'Workspace sidebar' });
-    const show = page.getByRole('button', { name: 'Show sidebar', exact: true });
+    await page.getByRole('button', { name: 'Customize layout' }).click();
+    const show = page.getByRole('menuitem', { name: 'Show sidebar', exact: true });
     await expect(show).toBeVisible({ timeout: 30_000 });
     await expect(sidebar).toHaveCount(0);
     await show.click();

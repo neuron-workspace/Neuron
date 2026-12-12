@@ -37,11 +37,14 @@ The following was verified in this checkout:
   unknown fields on writes, and caps database files at 2 MiB. It has the same
   renderer-only location problem and must likewise become shared rather than be
   reimplemented in the index.
-- `src/main/main.ts` keeps `activeRepoPath` in the `userData` settings store.
-  Its chokidar watcher uses `ignoreInitial: true` and currently only sends
-  `notes:changed` to the renderer. A workspace switch closes and recreates the
-  watcher. `notes:write` uses a temporary file and rename; `notes:delete` uses
-  `unlink`.
+- Each window owns its workspace (`src/main/ipc/context.ts`); the last one
+  opened is remembered in the `userData` settings store. `src/main/main.ts`
+  binds a workspace to its window and starts that window's watcher
+  (`workspace-watcher.ts`), which sends `notes:changed` and
+  `workspace:changed` to the renderer. A workspace switch closes and recreates
+  the watcher. The `notes:write` and `notes:delete` handlers live in
+  `src/main/ipc/notes.ts`: a write uses a temporary file and rename; a delete
+  uses `unlink`.
 - Current `/api/v1/search`, `/api/v1/notes`, and `/api/v1/tags` handlers walk
   and read permitted Markdown files for every request. `/api/v1/db` reads one
   path-policy-approved database and is deliberately not a query engine.

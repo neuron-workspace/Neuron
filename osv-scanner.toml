@@ -11,3 +11,18 @@ reason = """minimatch 9.x/10.x, build-only: pulled in by electron-builder (app-b
 @electron/universal pins ^9). The fix is minimatch 11, which neither allows, and no electron-builder release \
 (26.18.x, November 2026) moves to it. The DoS needs an attacker-chosen glob pattern; the patterns here come from the project's own build config. \
 Nothing of it ships in the app. Drop this when electron-builder moves to minimatch 11."""
+
+[[IgnoredVulns]]
+id = "GHSA-c859-jr93-m5j4"
+effectiveUntil = 2027-03-01
+reason = """minimatch 9.x/10.x, build-only, the same electron-builder chain as above; the fix is again minimatch 11 only. \
+The flaw is in minimatch.escape(), which neither app-builder-lib nor @electron/universal calls (checked 2026-12-02), \
+and nothing of minimatch ships in the app (npm ls --omit=dev is empty). Drop this with the entry above."""
+
+[[IgnoredVulns]]
+id = "GHSA-c6wh-w8c3-cv3g"
+effectiveUntil = 2027-03-01
+reason = """glob 7.2.3, build-only: pulled in by electron-builder (@electron/asar, and rimraf via electron-winstaller). \
+The fix is glob 14.0.6, a major version neither allows. The flaw is an absolute `ignore` pattern being skipped when \
+the root path contains braces; the patterns here come from the project's own build config, and nothing of glob ships \
+in the app (npm ls --omit=dev is empty). Drop this when electron-builder moves to glob 14."""

@@ -45,7 +45,7 @@ test.describe('search', () => {
   test('finds a note by name and by its text, shows the line, and opens with the cursor on it', async ({ page }) => {
     // Split, so there is a source editor for the cursor to be in.
     await openNote(page, 'alpha.md');
-    await page.getByRole('button', { name: 'Split', exact: true }).first().click();
+    await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('split').charAt(0).toUpperCase() + ('split').slice(1), exact: true }).click();
     await openSearch(page);
 
     await query(page, 'alpha');
@@ -163,7 +163,7 @@ test('a broken wiki link shows the missing pill', async ({ page }) => {
 // --- The graph ------------------------------------------------------------
 
 const showGraph = async (page: Page) => {
-  await page.getByRole('button', { name: 'Show graph', exact: true }).click();
+  await page.getByRole('button', { name: 'Graph', exact: true }).click();
   const graph = page.getByRole('complementary', { name: 'Workspace graph' });
   const canvas = graph.locator('[data-graph-canvas]');
   await expect(canvas.locator('canvas.sigma-nodes')).toBeVisible();

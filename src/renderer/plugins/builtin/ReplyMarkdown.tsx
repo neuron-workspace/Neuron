@@ -2,18 +2,12 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 /**
- * Model replies, rendered as Markdown.
+ * Model replies, rendered as Markdown (not a raw `<pre>`).
  *
- * They used to go into a `<pre>`, so a reply came back with its syntax still
- * showing: literal asterisks, pipe characters where a table should be, and
- * fenced code blocks as rows of backticks. Models write Markdown because they
- * are asked to; showing it raw wastes the formatting they produced.
- *
- * NOT the MDX pipeline the notes use. MDX evaluates JSX, and this is text a
- * remote service produced — the app must not be one prompt injection away from
- * running a component. `react-markdown` builds React elements from an AST and
- * never evaluates the source, and raw HTML is left off (no `rehype-raw`), so
- * anything HTML-shaped in a reply is shown as the text it is.
+ * NOT the MDX pipeline the notes use: MDX evaluates JSX, and this is remote
+ * text, so the app must not be one prompt injection from running a component.
+ * `react-markdown` never evaluates the source and raw HTML is off (no
+ * `rehype-raw`), so HTML-shaped text is shown as text.
  */
 export default function ReplyMarkdown({ source }: { source: string }) {
   return (

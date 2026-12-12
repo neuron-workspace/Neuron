@@ -1,24 +1,10 @@
 /**
- * Which shell a terminal starts, and with what arguments.
- *
- * Pure: the platform, the environment and a PATH lookup are passed in, so
- * tools/terminal-shell.test.mjs can check every platform from any machine
- * without Electron or node-pty.
- *
- * Windows: PowerShell, not cmd. Notes are written once and opened on whatever
- * machine the workspace lands on, so a `<Run />` button saying `ls` is the
- * normal case rather than a mistake. cmd.exe answers that with "'ls' is not
- * recognized"; PowerShell ships `ls`, `pwd`, `cat` and `rm` as aliases, so the
- * same note works on all three platforms without pretending Windows is Linux.
- * pwsh is preferred because it is the maintained one. COMSPEC remains the last
- * resort for a machine with neither, which is not a machine PowerShell was ever
- * removed from -- it is one where PATH is unusual. No arguments, as before.
- *
- * macOS and Linux: `$SHELL`, started as a login shell when it is one that takes
- * `-l`. Without it profile files (`~/.zprofile`, `/etc/zprofile`,
- * `~/.bash_profile`) are skipped, so a Neuron opened from the Dock gets a shell
- * without Homebrew and other PATH additions. With `$SHELL` unset: `/bin/zsh` on
- * macOS (its `/bin/bash` is Apple's old 3.2), `/bin/bash` on Linux.
+ * Which shell a terminal starts, and with what arguments. Pure (platform, env
+ * and PATH lookup passed in) so terminal-shell.test.mjs covers every platform.
+ * Windows: PowerShell, not cmd, so a note's `<Run />` of `ls` works (aliases);
+ * pwsh preferred, COMSPEC last resort, no arguments. macOS/Linux: `$SHELL` as a
+ * login shell when it takes `-l` (else a Dock-launched app lacks Homebrew on
+ * PATH); unset: `/bin/zsh` on macOS (bash is 3.2), `/bin/bash` on Linux.
  */
 const LOGIN_SHELLS = new Set(['bash', 'zsh', 'fish', 'sh', 'ksh']);
 

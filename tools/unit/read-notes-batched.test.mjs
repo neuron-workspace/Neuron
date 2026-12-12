@@ -1,0 +1,20 @@
+﻿import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { transform } from 'esbuild';
+const source = readFileSync(new URL('../../src/renderer/shell/read-notes-batched.ts', import.meta.url), 'utf8');
+const { code } = await transform(source, { loader: 'ts', format: 'esm' });
+const { readNotesBatched } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+let active = 0, peak = 0;
+const paths = Array.from({ length: 75 }, (_, i) => String(i));
+const result = await readNotesBatched(paths, async path => {
+  peak = Math.max(peak, ++active);
+  await new Promise(resolve => setTimeout(resolve, 1));
+  active--;
+  return `content ${path}`;
+}, () => true);
+assert.equal(peak, 32);
+assert.deepEqual(result, paths.map(path => ({ path, content: `content ${path}` })));
+let current = true, calls = 0;
+await readNotesBatched(paths, async path => { calls++; current = false; return path; }, () => current);
+assert.equal(calls, 32);
+console.log('batched note reads: concurrency, order and cancellation passed');
