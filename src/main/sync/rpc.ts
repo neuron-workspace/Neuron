@@ -1,17 +1,16 @@
 // Messages between main and the sync utility process (D41). Bytes travel as
 // Uint8Array (structured clone). The worker never touches the workspace: every
 // workspace operation is an `io` request that main answers.
-import { createHash } from 'node:crypto';
 import type { StoreSpec } from './types';
 
 export type WorkerMethod = 'new-device' | 'create' | 'join' | 'open' | 'sync' | 'approve' | 'clear-alarm'
   | 'pair-hello' | 'pair-new-step' | 'pair-requests' | 'pair-accept' | 'pair-add-step' | 'pair-approve' | 'pair-cancel'
   | 'devices' | 'new-key' | 'remove-device' | 'probe' | 'enroll' | 'peer-devices';
-/** `token`: an OAuth store's access token from main (args: config, and staleTag() of a token a 401 refused). */
+/** `token`: an OAuth store's access token from main (args: config and optional ref refused by a 401). */
 export type IoOp = 'list' | 'read' | 'write' | 'remove' | 'token';
 
-/** Names a refused access token without sending it back: tokens go to the worker only, never from it. */
-export const staleTag = (token: string): string => createHash('sha256').update(`neuron-stale-token:${token}`).digest('hex');
+/** Main assigns an opaque reference. The worker sends only the reference back on a 401. */
+export interface IssuedAccessToken { accessToken: string; ref: string }
 
 export type ToWorker =
   | { kind: 'call'; id: number; method: WorkerMethod; args: unknown }

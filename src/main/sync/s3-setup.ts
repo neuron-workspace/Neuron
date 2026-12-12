@@ -5,11 +5,11 @@
 // memory: never to a page, a log or settings.json. Once a workspace syncs, its
 // entry is bound to that endpoint and bucket, so a changed location never receives it.
 // No electron import and no SDK here (D40): main passes in the codec.
-import { createHash } from 'node:crypto';
+import { scryptSync } from 'node:crypto';
 import * as path from 'node:path';
 import { decodeSecret, encodeSecret, noKeychainError, type EncryptedSecret, type SecretCodec } from '../secret-storage';
 import { readPrivate, writePrivate } from './state-store';
-import { parseEndpoint } from './sync-network';
+import { parseEndpoint, validatePinnedCertificate } from './sync-network';
 import { SyncError, type S3Credentials, type S3StoreConfig } from './types';
 
 const BUCKET = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
@@ -23,11 +23,13 @@ const KEY = (v: unknown): v is string => typeof v === 'string' && v.length > 0 &
  * derived from the region the person typed: no endpoint, region or bucket is ever
  * filled in for them. Unknown members are refused, not dropped.
  */
-export function parseS3Target(raw: unknown): S3StoreConfig {
+export function parseS3Target(raw: unknown, saved = false): S3StoreConfig {
   const bad = (message: string) => new SyncError('workspace', message);
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw bad('Not an S3 store configuration.');
   const t = raw as Record<string, unknown>;
-  if (Object.keys(t).some((k) => !['kind', 'endpoint', 'region', 'bucket', 'prefix', 'spkiPin'].includes(k)) || t.kind !== 's3') throw bad('Not an S3 store configuration.');
+  const keys = ['kind', 'endpoint', 'region', 'bucket', 'prefix', 'spkiPin'];
+  if (saved) keys.push('certificatePem');
+  if (Object.keys(t).some((k) => !keys.includes(k)) || t.kind !== 's3') throw bad('Not an S3 store configuration.');
   for (const k of ['endpoint', 'region', 'bucket', 'prefix', 'spkiPin']) if (t[k] !== undefined && typeof t[k] !== 'string') throw bad('Not an S3 store configuration.');
   const text = (k: string) => ((t[k] as string | undefined) ?? '').trim();
   const region = text('region'), bucket = text('bucket'), endpointText = text('endpoint'), spkiPin = text('spkiPin');
@@ -38,7 +40,10 @@ export function parseS3Target(raw: unknown): S3StoreConfig {
   if (prefix && (!PREFIX.test(prefix) || prefix.length > 256 || prefix.split('/').some((p) => p === '.' || p === '..'))) throw bad('The S3 key prefix must be folder names ending in "/".');
   if (spkiPin && !PIN.test(spkiPin)) throw bad('The certificate pin must be a base64 SHA-256 hash.');
   const endpoint = endpointText ? parseEndpoint(endpointText).origin : `https://s3.${region}.amazonaws.com`;
-  return { kind: 's3', endpoint, region, bucket, ...(prefix ? { prefix } : {}), ...(spkiPin ? { spkiPin } : {}) };
+  if (spkiPin && !endpoint.startsWith('https:')) throw bad('A certificate pin needs an HTTPS URL.');
+  if (!spkiPin && t.certificatePem !== undefined) throw bad('A confirmed certificate pin is required.');
+  const certificatePem = saved && spkiPin ? validatePinnedCertificate(t.certificatePem, spkiPin) : undefined;
+  return { kind: 's3', endpoint, region, bucket, ...(prefix ? { prefix } : {}), ...(spkiPin ? { spkiPin } : {}), ...(certificatePem ? { certificatePem } : {}) };
 }
 
 /** A short, secret-free description for the Settings list. */
@@ -60,10 +65,18 @@ export type CredentialFile = { v: 1; entries: Record<string, Entry>; [section: s
 
 export const credentialsFileOf = (userData: string) => path.join(userData, 'sync', 'credentials.json');
 const fileOf = credentialsFileOf;
-/** Entries are named by a hash of the workspace folder's key: the file holds no paths. */
-export const credentialIdOf = (workspaceKey: string) => createHash('sha256').update(`neuron-sync-credentials:${workspaceKey}`).digest('hex').slice(0, 32);
+const credentialIds = new Map<string, string>();
+/** Derive an entry ID so the credentials file holds no workspace paths. */
+export function credentialIdOf(workspaceKey: string): string {
+  let id = credentialIds.get(workspaceKey);
+  if (id === undefined) {
+    id = scryptSync(workspaceKey, 'neuron-sync-credentials', 16).toString('hex');
+    credentialIds.set(workspaceKey, id);
+  }
+  return id;
+}
 const idOf = credentialIdOf;
-const bindingOf = (config: S3StoreConfig) => createHash('sha256').update(JSON.stringify([config.endpoint, config.bucket, config.prefix ?? ''])).digest('hex');
+const bindingOf = (config: S3StoreConfig) => JSON.stringify([config.endpoint, config.bucket, config.prefix]);
 
 export function loadCredentialFile(userData: string): CredentialFile {
   const saved = readPrivate(fileOf(userData)) as Partial<CredentialFile> | null;

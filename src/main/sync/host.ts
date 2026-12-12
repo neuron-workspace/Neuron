@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import { decodeSecret, encodeSecret, noKeychainError, type EncryptedSecret, type SecretCodec } from '../secret-storage';
 import { isConflictCopy, type SyncReport, type SyncStatus } from './status';
-import type { DeviceHex, FromWorker, IoOp, OpenArgs, Port, ToWorker, WorkerMethod } from './rpc';
+import type { DeviceHex, FromWorker, IoOp, IssuedAccessToken, OpenArgs, Port, ToWorker, WorkerMethod } from './rpc';
 import { readPrivate, writePrivate } from './state-store';
 import { SyncError, type NeuronServerStoreConfig, type OAuthStoreConfig, type PeerStoreConfig, type S3Credentials, type S3StoreConfig, type StoreSpec, type WorkspaceIO } from './types';
 
@@ -35,8 +35,8 @@ export interface HostDeps {
   timers?: Pick<typeof globalThis, 'setTimeout' | 'clearTimeout'>;
   /** The keys for an S3 store, from main's credential storage (S2b). Sent to the worker in memory only. */
   s3Credentials?: (config: S3StoreConfig) => Promise<S3Credentials | null>;
-  /** An OAuth store's access token; `stale` (rpc.ts staleTag of a refused token) asks for a refresh. Null: not signed in. */
-  oauthToken?: (config: OAuthStoreConfig, stale?: string) => Promise<string | null>;
+  /** An OAuth store's access token, or null if signed out. A refused ref asks for a refresh. */
+  oauthToken?: (config: OAuthStoreConfig, staleRef?: string) => Promise<IssuedAccessToken | null>;
 }
 
 export const SCHEDULE = { quietMs: 30_000, maxDelayMs: 5 * 60_000, rescanMs: 10 * 60_000 } as const;
@@ -129,9 +129,9 @@ export class SyncHost {
       read: (p, max) => this.deps.io.read(p, max),
       write: (p, bytes, label) => this.deps.io.write(p, bytes, label),
       remove: (p) => this.deps.io.remove(p),
-      token: async (config: OAuthStoreConfig, stale?: unknown) => {
+      token: async (config: OAuthStoreConfig, staleRef?: unknown) => {
         if (!config || (config.kind !== 'graph' && config.kind !== 'dropbox' && config.kind !== 'drive')) throw new SyncError('state', 'Unknown sync store');
-        const token = await this.deps.oauthToken?.(config, typeof stale === 'string' ? stale : undefined);
+        const token = await this.deps.oauthToken?.(config, typeof staleRef === 'string' ? staleRef : undefined);
         if (!token) throw new SyncError('state', 'Sign in to the sync store first.');
         return token;
       },

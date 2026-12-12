@@ -39,6 +39,7 @@ export interface S3StoreConfig {
   prefix?: string;
   /** Optional base64 SHA-256 of the server's SubjectPublicKeyInfo (self-hosted). */
   spkiPin?: string;
+  certificatePem?: string;
 }
 
 /** Static keys only. Passed in memory to the sync process; never logged or saved here. */
@@ -61,8 +62,8 @@ export interface NeuronServerStoreConfig {
   spkiPin?: string;
 }
 
-/** Another device on the LAN, reached directly. `spki`: its certificate pin from pairing. */
-export interface PeerConfig { host: string; port: number; deviceId: string; spki: string }
+/** Another device on the LAN, with its certificate and SPKI pin from pairing. */
+export interface PeerConfig { host: string; port: number; deviceId: string; spki: string; certificatePem: string }
 
 /** Peer-to-peer (P4a): the engine syncs against a local replica folder that devices copy between them. */
 export interface PeerStoreConfig {

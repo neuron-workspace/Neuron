@@ -15,7 +15,7 @@ export interface NeuronServerEndpoint { endpoint: string; spkiPin?: string }
 export interface NeuronDeviceSigner { deviceId: string; sign(message: Uint8Array): Uint8Array }
 export interface NeuronServerOptions extends NetworkOptions {
   retry?: RetryOptions;
-  /** Connections made elsewhere (a LAN peer's pin-only TLS, sync-network.ts peerAgents). */
+  /** Connections made elsewhere (a LAN peer's pinned TLS, sync-network.ts peerAgents). */
   agents?: PinnedAgents;
   /** A listing longer than this is refused: a hostile server could page forever. */
   maxListNames?: number;
@@ -74,7 +74,7 @@ function connect(config: NeuronServerEndpoint, options: NeuronServerOptions): Se
     req.on('socket', (socket) => {
       if (!socket.connecting) return;
       const timer = setTimeout(() => req.destroy(new Error('Could not connect to the Neuron server in time.')), agents.connectMs);
-      socket.once('connect', () => clearTimeout(timer)); socket.once('secureConnect', () => clearTimeout(timer)); socket.once('close', () => clearTimeout(timer));
+      socket.once(secure ? 'secureConnect' : 'connect', () => clearTimeout(timer)); socket.once('close', () => clearTimeout(timer));
     });
     req.on('error', reject);
     req.end(body);

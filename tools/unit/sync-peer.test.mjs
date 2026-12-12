@@ -11,7 +11,7 @@ import { performance } from 'node:perf_hooks';
 import { loadSync, root } from './sync-test-helpers.mjs';
 import { startPeerListener } from '../../server/lib/peer.mjs';
 
-const s = await loadSync('sync-peer', ['peer-replica']);
+const s = await loadSync('sync-peer', ['peer-replica', 'store-setup']);
 const enc = new TextEncoder(), text = (b) => b === null ? null : new TextDecoder().decode(b);
 const tmp = fs.mkdtempSync(path.join(root, 'tools', '.sync-peer-'));
 const closers = [];
@@ -67,7 +67,7 @@ try {
     closers.push(l); return l;
   };
   const LA = await listen(A), LB = await listen(B);
-  const peerOf = (d, l) => ({ host: '127.0.0.1', port: l.port, deviceId: d.device.deviceId, spki: d.tls.pin });
+  const peerOf = (d, l) => ({ host: '127.0.0.1', port: l.port, deviceId: d.device.deviceId, spki: d.tls.pin, certificatePem: d.tls.cert });
   A.peers = [peerOf(B, LB)]; B.peers = [peerOf(A, LA)];
   /** What the worker does around each pass. */
   const round = (d, peers = d.peers) => s.replicateWithPeers(d.store, peers, {
@@ -131,11 +131,21 @@ try {
     assert.ok(requests > 0);
   });
 
+  await test('TLS: a different certificate is refused during the handshake', async () => {
+    let requests = 0;
+    const server = await hostile(new Map(), () => { requests++; return false; });
+    const peer = { ...server, spki: A.tls.pin, certificatePem: A.tls.cert };
+    const saved = s.parsePeerTarget({ kind: 'peer', replica: A.replica, peers: [peer] });
+    assert.throws(() => s.parsePeerTarget({ ...saved, peers: [{ ...peer, certificatePem: B.tls.cert }] }), /pinned key/);
+    await assert.rejects(s.peerStore(saved.peers[0], s.deviceSigner(A.device)).list(''), { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' });
+    assert.equal(requests, 0, 'no signed request reached the peer');
+  });
+
   await test('an unknown device is refused; a device outside the registry is not replicated with', async () => {
     const stranger = s.peerStore(peerOf(A, LA), s.deviceSigner(s.generateDeviceKeys()));
     await assert.rejects(stranger.list(''), (e) => e.status === 401);
     await assert.rejects(stranger.putOnce(`blobs/aa/${'a'.repeat(64)}`, enc.encode('x')), (e) => e.status === 401);
-    const unsigned = await new Promise((resolve, reject) => https.get({ host: '127.0.0.1', port: LA.port, path: '/list?prefix=', rejectUnauthorized: false }, (res) => { res.resume(); resolve(res.statusCode); }).on('error', reject)); // nosemgrep: bypass-tls-verification -- test: an unsigned request to a loopback peer must get 401
+    const unsigned = await new Promise((resolve, reject) => https.get({ host: '127.0.0.1', port: LA.port, path: '/list?prefix=', ca: [A.tls.cert] }, (res) => { res.resume(); resolve(res.statusCode); }).on('error', reject));
     assert.equal(unsigned, 401);
     const [skipped] = await round(A, [{ ...peerOf(B, LB), deviceId: 'f'.repeat(32) }]);
     assert.equal(skipped.state, 'skipped');
@@ -168,7 +178,7 @@ try {
     });
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     closers.push({ close: () => new Promise((r) => { server.closeAllConnections(); server.close(r); }) });
-    return { host: '127.0.0.1', port: server.address().port, deviceId: B.device.deviceId, spki: B.tls.pin };
+    return peerOf(B, server.address());
   }
   const snapshot = async (d) => new Map(await Promise.all((await d.store.list('')).filter((n) => !n.startsWith('mailbox/')).map(async (n) => [n, await d.store.get(n, 64 << 20)])));
 
@@ -194,7 +204,7 @@ try {
       const n = after ? parseInt(after.slice(9, 17), 16) + 1 : 0;
       const name = `blobs/00/00${n.toString(16).padStart(6, '0')}${'0'.repeat(56)}`;
       const body = JSON.stringify({ names: [name], next: name }); res.writeHead(200, { 'content-length': Buffer.byteLength(body) }); res.end(body); return true;
-    })).port}` }, s.deviceSigner(A.device), { agents: s.peerAgents(B.tls.pin), retry: { attempts: 1 }, maxListNames: 50 });
+    })).port}` }, s.deviceSigner(A.device), { agents: s.peerAgents(B.tls.pin, B.tls.cert), retry: { attempts: 1 }, maxListNames: 50 });
     await assert.rejects(endless.list(''), /too long/);
   });
 

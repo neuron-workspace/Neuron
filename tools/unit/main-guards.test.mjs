@@ -98,7 +98,7 @@ let captures = 0;
 // The keychain the handlers see, and the AI provider stubs; swapped by the secret checks below.
 const keychain = { codec: { available: true } };
 // What the stubbed TLS handshake of webdav:fingerprint reports.
-let discovered = { pin: 'P'.repeat(43) + '=', trusted: false };
+let discovered = { pin: 'P'.repeat(43) + '=', certificatePem: 'test certificate', trusted: false };
 const ai = { generateText: effect('generateText') };
 const publishHandover = [];
 const publishCall = (name, value) => (...args) => { effects.push([name, ...args]); return value; };
@@ -362,7 +362,7 @@ for (const args of [
 const fingerprint = async (...args) => JSON.parse(JSON.stringify(await handlers.get('webdav:fingerprint')(event, ...args)));
 assert.deepEqual(await fingerprint(...contracts['webdav:fingerprint']), { success: true, fingerprint: discovered.pin });
 assert.deepEqual(effects.splice(0), [['discoverSpki', 'https://example.com/dav/']]);
-discovered = { pin: discovered.pin, trusted: true };
+discovered = { ...discovered, trusted: true };
 assert.deepEqual(await fingerprint(...contracts['webdav:fingerprint']), { success: true, fingerprint: null });
 assert.equal(effects.splice(0).length, 1);
 assert.deepEqual(await fingerprint('/recent', { url: 'http://127.0.0.1:8080/dav/' }), { success: true, fingerprint: null });
@@ -373,6 +373,7 @@ for (const args of [
   ['/unknown', ...contracts['webdav:setup'].slice(1)],
   ['/recent', { url: 'http://example.com/' }, { username: 'u', password: 'p' }],
   ['/recent', { url: 'https://example.com/', extra: true }, { username: 'u', password: 'p' }],
+  ['/recent', { url: 'https://example.com/', spkiPin: discovered.pin, certificatePem: discovered.certificatePem }, { username: 'u', password: 'p' }],
   ['/recent', { url: 'https://example.com/' }, { username: 'u:bad', password: 'p' }],
   [...contracts['webdav:setup'], 'extra'],
 ]) await rejectArgs('webdav:setup', args);

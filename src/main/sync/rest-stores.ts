@@ -1,6 +1,6 @@
 // OneDrive (Microsoft Graph, App Folder) and Dropbox (App folder) object stores and
 // their base, RestStore (Google Drive: drive-store.ts) (Phase 3). Transport only: the same object names as the folder and S3 stores.
-// Auth comes from `accessToken(stale?)`: given the token a 401 answered, it must
+// Auth comes from `accessToken(stale?)`: given the token reference a 401 answered, it must
 // return a fresh one (oauth.ts `accessToken`, single-flight refresh); a second 401
 // is a sign-in failure, never a loop. Tokens and upload URLs never reach an error.
 // All traffic follows sync-network (TLS only, pinned DNS, deadlines, retries).
@@ -9,6 +9,7 @@ import * as https from 'node:https';
 import { parseEndpoint, pinnedAgents, backoff, isLoopbackAddress, NETWORK_DEFAULTS, type NetworkOptions, type PinnedAgents, type RetryOptions } from './sync-network';
 import { checkListPrefix, checkObjectName, validObjectName, STORE_DIRS, SyncError, type OAuthStoreConfig, type ObjectStore } from './types';
 import type { ProviderConfig } from './oauth';
+import type { IssuedAccessToken } from './rpc';
 
 export const graphProvider = (clientId: string): ProviderConfig => ({
   clientId, authUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize', tokenUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/token',
@@ -23,7 +24,7 @@ export const driveProvider = (clientId: string): ProviderConfig => ({
   scopes: ['https://www.googleapis.com/auth/drive.file'], extraAuthParams: { access_type: 'offline', prompt: 'consent' },
 });
 
-export type AccessToken = (stale?: string) => Promise<string>;
+export type AccessToken = (stale?: string) => Promise<string | IssuedAccessToken>;
 export interface RestStoreOptions extends NetworkOptions { retry?: RetryOptions; apiOrigin?: string; contentOrigin?: string }
 export const SIGN_IN_FAILED = 'Signing in to the sync store failed or expired. Sign in again to resume sync.';
 const UNREACHABLE = 'Remote store could not be reached. Sync will try again.';
@@ -63,11 +64,12 @@ export class RestTransport {
   private agents = new Map<string, PinnedAgents>();
   constructor(private token: AccessToken, protected options: RestStoreOptions) {}
 
-  private async accessToken(stale?: string): Promise<string> {
-    let token: unknown;
+  private async accessToken(stale?: string): Promise<IssuedAccessToken> {
+    let token: Awaited<ReturnType<AccessToken>>;
     try { token = await this.token(stale); } catch { throw new Error(SIGN_IN_FAILED); }
-    if (typeof token !== 'string' || !token) throw new Error(SIGN_IN_FAILED);
-    return token;
+    const issued = typeof token === 'string' ? { accessToken: token, ref: token } : token;
+    if (typeof issued?.accessToken !== 'string' || !issued.accessToken || typeof issued.ref !== 'string' || !issued.ref) throw new Error(SIGN_IN_FAILED);
+    return issued;
   }
 
   /** One call: retries 429/5xx and network failures; a 401 refreshes the token once. */
@@ -81,11 +83,11 @@ export class RestTransport {
     const opts = this.options.retry ?? {};
     const attempts = Math.max(1, opts.attempts ?? NETWORK_DEFAULTS.attempts);
     const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-    let token = auth ? await this.accessToken() : '', refreshed = false, ambiguous = false;
+    let token = auth ? await this.accessToken() : null, refreshed = false, ambiguous = false;
     for (let attempt = 1; ; attempt++) {
       let reply: Reply;
       try {
-        const all = { 'Content-Length': String(body?.length ?? 0), ...headers, ...(auth ? { Authorization: `Bearer ${token}` } : {}) };
+        const all = { 'Content-Length': String(body?.length ?? 0), ...headers, ...(token ? { Authorization: `Bearer ${token.accessToken}` } : {}) };
         reply = await this.send(parsed, agent, method, all, body, limit, opts.attemptMs ?? NETWORK_DEFAULTS.attemptMs);
         if (reply.status === 429 || reply.status >= 500 || this.retryable(reply)) throw new HttpFailure(retryAfter(reply.headers['retry-after']));
       } catch (error) {
@@ -95,10 +97,10 @@ export class RestTransport {
         await sleep(Math.max(error instanceof HttpFailure ? error.delay : 0, backoff(attempt, opts)));
         continue;
       }
-      if (reply.status !== 401 || !auth) return { ...reply, ambiguous };
+      if (reply.status !== 401 || !token) return { ...reply, ambiguous };
       if (refreshed) throw new Error(SIGN_IN_FAILED);
       refreshed = true; attempt--; // a refresh is not a retry
-      token = await this.accessToken(token);
+      token = await this.accessToken(token.ref);
     }
   }
 

@@ -64,10 +64,10 @@ export function checkSpkiPin(cert: { raw?: Buffer }, pin: string): Error | undef
 }
 
 export interface NetworkOptions {
-  /** base64 SHA-256 of the server's SPKI. Checked after normal certificate validation. */
+  /** Base64 SHA-256 of the server's SPKI. */
   spkiPin?: string;
-  /** Trust the pinned key instead of the certificate chain (explicitly confirmed by the user). */
-  trustPinnedKey?: boolean;
+  /** The confirmed server certificate to use as a trust anchor. */
+  certificatePem?: string;
   connectMs?: number;
   idleMs?: number;
   /** Test seam: replaces the system resolver. */
@@ -81,12 +81,37 @@ export interface PinnedAgents {
   idleMs: number;
 }
 
+export function validatePinnedCertificate(certificatePem: unknown, pin: string): string {
+  if (typeof certificatePem !== 'string' || certificatePem.length > 64 * 1024) {
+    throw new SyncError('workspace', 'A valid PEM certificate is required for the pinned key.');
+  }
+  let certificate: X509Certificate;
+  try { certificate = new X509Certificate(certificatePem); }
+  catch { throw new SyncError('workspace', 'A valid PEM certificate is required for the pinned key.'); }
+  const error = checkSpkiPin(certificate, pin);
+  if (error) throw error;
+  return certificate.toString();
+}
+
+function pinnedTlsOptions(pin: string, certificatePem: string): https.AgentOptions {
+  if (!/^[A-Za-z0-9+/]{43}=$/.test(pin) || !certificatePem) throw new SyncError('workspace', 'A confirmed certificate and pin are required.');
+  return {
+    ca: [certificatePem],
+    allowPartialTrustChain: true,
+    rejectUnauthorized: true,
+    minVersion: 'TLSv1.2',
+    checkServerIdentity: (_hostname, cert) => checkSpkiPin(cert, pin),
+    maxCachedSessions: 0, // A resumed session skips the identity check.
+  };
+}
+
 /**
  * Agents for one endpoint. The first connection resolves the host; every later
  * one reuses that address. http is refused unless the pinned address is loopback.
  */
 export function pinnedAgents(endpoint: URL, options: NetworkOptions = {}): PinnedAgents {
   if (options.spkiPin !== undefined && !/^[A-Za-z0-9+/]{43}=$/.test(options.spkiPin)) throw new SyncError('workspace', 'The certificate pin must be a base64 SHA-256 hash.');
+  if (options.certificatePem !== undefined && endpoint.protocol !== 'https:') throw new SyncError('workspace', 'A pinned certificate needs an HTTPS URL.');
   const host = endpoint.hostname.replace(/^\[|\]$/g, '');
   // Node skips `lookup` for an IP literal, so that case is decided here.
   if (endpoint.protocol === 'http:' && isIP(host) && !isLoopbackAddress(host)) throw new SyncError('workspace', HTTPS_ONLY);
@@ -110,30 +135,17 @@ export function pinnedAgents(endpoint: URL, options: NetworkOptions = {}): Pinne
   };
   const lookup = lookupFor(false);
   const spki = options.spkiPin;
+  const tlsOptions = options.certificatePem === undefined ? {
+    minVersion: 'TLSv1.2' as const,
+    rejectUnauthorized: true,
+    checkServerIdentity: (hostname: string, cert: tls.PeerCertificate) => tls.checkServerIdentity(hostname, cert) ?? (spki ? checkSpkiPin(cert, spki) : undefined),
+  } : pinnedTlsOptions(spki ?? '', options.certificatePem);
   const httpsAgent = new https.Agent({
     keepAlive: true,
     maxSockets: 4,
     lookup,
-    minVersion: 'TLSv1.2',
-    rejectUnauthorized: true,
-    checkServerIdentity: (hostname, cert) => tls.checkServerIdentity(hostname, cert) ?? (spki ? checkSpkiPin(cert, spki) : undefined),
+    ...tlsOptions,
   });
-  // A self-signed server the user confirmed: the pin replaces the chain, as for a LAN peer.
-  // The pin is checked before the socket reaches a request; no session resumption skips it.
-  if (options.trustPinnedKey) {
-    if (!spki) throw new SyncError('workspace', 'A confirmed certificate pin is required.');
-    (httpsAgent as unknown as { createConnection: unknown }).createConnection = (opts: tls.ConnectionOptions, done: (error: Error | null, socket?: tls.TLSSocket) => void) => {
-      const socket = tls.connect({ ...opts, lookup, rejectUnauthorized: false, minVersion: 'TLSv1.2', session: undefined }); // nosemgrep: bypass-tls-verification -- user-confirmed SPKI pin is checked on secureConnect before the socket is used
-      const timer = setTimeout(() => socket.destroy(new Error('The server did not answer in time.')), options.connectMs ?? NETWORK_DEFAULTS.connectMs);
-      socket.once('secureConnect', () => {
-        clearTimeout(timer);
-        const error = checkSpkiPin(socket.getPeerCertificate(true), spki);
-        if (error) { socket.destroy(error); done(error); } else done(null, socket);
-      });
-      socket.once('error', error => { clearTimeout(timer); done(error); });
-      return undefined;
-    };
-  }
   // Plain http only ever connects to a loopback answer, whatever the endpoint says.
   const httpAgent = new http.Agent({ keepAlive: true, maxSockets: 4, lookup: lookupFor(true) });
   return { httpAgent, httpsAgent, connectMs: options.connectMs ?? NETWORK_DEFAULTS.connectMs, idleMs: options.idleMs ?? NETWORK_DEFAULTS.idleMs };
@@ -144,7 +156,7 @@ export function pinnedAgents(endpoint: URL, options: NetworkOptions = {}): Pinne
  * this host name (chain and name both check out). Only a TLS handshake: no HTTP request, no
  * credentials. Nothing here grants trust; a later connection enforces the pin the user confirms.
  */
-export function discoverSpki(endpoint: URL, options: Pick<NetworkOptions, 'connectMs'> = {}): Promise<{ pin: string; trusted: boolean }> {
+export function discoverSpki(endpoint: URL, options: Pick<NetworkOptions, 'connectMs'> = {}): Promise<{ pin: string; certificatePem: string; trusted: boolean }> {
   if (endpoint.protocol !== 'https:') return Promise.reject(new SyncError('workspace', HTTPS_ONLY));
   const host = endpoint.hostname.replace(/^\[|\]$/g, '');
   return new Promise((resolve, reject) => {
@@ -154,7 +166,7 @@ export function discoverSpki(endpoint: URL, options: Pick<NetworkOptions, 'conne
       clearTimeout(timer);
       try {
         const cert = socket.getPeerCertificate(true);
-        resolve({ pin: spkiPin(cert), trusted: socket.authorized && !tls.checkServerIdentity(host, cert) });
+        resolve({ pin: spkiPin(cert), certificatePem: new X509Certificate(cert.raw).toString(), trusted: socket.authorized && !tls.checkServerIdentity(host, cert) });
       } catch (error) { reject(error); }
       socket.destroy();
     });
@@ -162,31 +174,19 @@ export function discoverSpki(endpoint: URL, options: Pick<NetworkOptions, 'conne
   });
 }
 
-/**
- * A LAN peer (P4a). Its certificate is self-signed, so the SPKI pin from pairing is the
- * only trust: chain checks are off (Node then skips checkServerIdentity), and the pin is
- * checked on the handshake before the socket reaches the request, so nothing signed is
- * written to an unpinned peer. No session cache: a resumed session would skip the check.
- */
-export function peerAgents(pin: string, options: Pick<NetworkOptions, 'connectMs' | 'idleMs'> = {}): PinnedAgents {
-  if (!/^[A-Za-z0-9+/]{43}=$/.test(pin)) throw new SyncError('workspace', 'The certificate pin must be a base64 SHA-256 hash.');
-  const connectMs = options.connectMs ?? NETWORK_DEFAULTS.connectMs;
-  const httpsAgent = new https.Agent({ keepAlive: true, maxSockets: 4, maxCachedSessions: 0 });
-  type Done = (error: Error | null, socket?: tls.TLSSocket) => void;
-  (httpsAgent as unknown as { createConnection: unknown }).createConnection = (opts: tls.ConnectionOptions, done: Done) => {
-    const socket = tls.connect({ ...opts, rejectUnauthorized: false, minVersion: 'TLSv1.2', session: undefined }); // nosemgrep: bypass-tls-verification -- paired peer's SPKI pin is checked on secureConnect before the socket is used
-    const timer = setTimeout(() => socket.destroy(new Error('Could not connect to the peer in time.')), connectMs);
-    socket.once('secureConnect', () => {
-      clearTimeout(timer);
-      const error = checkSpkiPin(socket.getPeerCertificate(true), pin);
-      if (error) { socket.destroy(error); done(error); } else done(null, socket);
-    });
-    socket.once('error', (error) => { clearTimeout(timer); done(error); }); // the agent ignores a second answer
-    return undefined;
-  };
+/** Read the certificate for a fingerprint the user already confirmed. */
+export async function confirmServerCertificate(endpoint: URL, pin: string): Promise<string> {
+  const certificate = await discoverSpki(endpoint);
+  if (certificate.pin !== pin) throw new SyncError('workspace', 'The server certificate does not match the pinned key.');
+  return certificate.certificatePem;
+}
+
+/** A LAN peer (P4a) uses the certificate and SPKI pin recorded for that device. */
+export function peerAgents(pin: string, certificatePem: string, options: Pick<NetworkOptions, 'connectMs' | 'idleMs'> = {}): PinnedAgents {
+  const httpsAgent = new https.Agent({ keepAlive: true, maxSockets: 4, ...pinnedTlsOptions(pin, certificatePem) });
   const httpAgent = new http.Agent();
   (httpAgent as unknown as { createConnection: unknown }).createConnection = () => { throw new SyncError('workspace', HTTPS_ONLY); };
-  return { httpAgent, httpsAgent, connectMs, idleMs: options.idleMs ?? NETWORK_DEFAULTS.idleMs };
+  return { httpAgent, httpsAgent, connectMs: options.connectMs ?? NETWORK_DEFAULTS.connectMs, idleMs: options.idleMs ?? NETWORK_DEFAULTS.idleMs };
 }
 
 export interface RetryOptions {

@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { loadSync } from './sync-test-helpers.mjs';
 
-const { parseWebDavTarget, parseWebDavCredentials, WebDavCredentialStore } = await loadSync('webdav-setup', ['webdav-setup']);
+const { parseWebDavTarget, parseWebDavCredentials, spkiPin, WebDavCredentialStore } = await loadSync('webdav-setup', ['webdav-setup']);
 const target = parseWebDavTarget({ url: 'https://example.com/dav' });
 assert.deepEqual(target, { url: 'https://example.com/dav/' });
 for (const url of ['http://localhost/dav', 'http://127.0.0.2/dav', 'http://example.com/dav', 'https://user:pass@example.com/', 'https://example.com/?x=1', 'https://example.com/a%2fb']) {
@@ -30,12 +30,14 @@ try {
   assert.throws(() => store.get('workspace', { url: 'https://other.example/' }), /different server/);
   assert.throws(() => store.get('workspace', { ...target, spkiPin: 'A'.repeat(43) + '=' }), /different server/);
   assert.throws(() => new WebDavCredentialStore(dir, { ...codec, available: false }).get('workspace', target), /keychain/);
-  // A confirmed pin is saved keychain-encrypted with the credentials, bound to the URL.
-  const pin = 'Pin' + 'x'.repeat(40) + '=';
-  const pinned = parseWebDavTarget({ url: 'https://nas.example/dav', spkiPin: pin });
+  const certificatePem = JSON.parse(fs.readFileSync(new URL('./fixtures/webdav-tls.json', import.meta.url), 'utf8')).localhost.cert;
+  const pin = spkiPin(Buffer.from(certificatePem));
+  const pinned = parseWebDavTarget({ url: 'https://nas.example/dav', spkiPin: pin, certificatePem }, true);
+  assert.throws(() => parseWebDavTarget(pinned), /Invalid WebDAV settings/, 'the renderer supplies only the pin');
+  assert.throws(() => parseWebDavTarget({ ...pinned, spkiPin: 'Q'.repeat(43) + '=' }, true), /pinned key/);
   store.save('pinned', pinned, credentials);
-  assert.ok(!fs.readFileSync(path.join(dir, 'sync', 'credentials.json'), 'utf8').includes(pin));
   assert.deepEqual(store.get('pinned', pinned), credentials);
+  assert.throws(() => store.get('pinned', { ...pinned, certificatePem: undefined }), /different server/);
   assert.throws(() => store.get('pinned', { url: pinned.url }), /different server/);
   assert.throws(() => store.get('pinned', { ...pinned, spkiPin: 'Q'.repeat(43) + '=' }), /different server/);
   assert.throws(() => store.get('pinned', { ...pinned, url: 'https://other.example/dav/' }), /different server/);

@@ -107,13 +107,13 @@ export function peerAdmission(local: ObjectStore, credentials: Credentials): Acc
 }
 
 const stores = new Map<string, ObjectStore>();
-/** A peer's signed, pin-only TLS store. One try, short connect: an offline peer must not hold a pass. */
+/** A peer's signed, pinned TLS store. One try, short connect: an offline peer must not hold a pass. */
 export function peerStore(peer: PeerConfig, signer: NeuronDeviceSigner, connectMs = 3000): ObjectStore {
-  const key = JSON.stringify([peer.host, peer.port, peer.spki, signer.deviceId]);
+  const key = JSON.stringify([peer.host, peer.port, peer.spki, peer.certificatePem, signer.deviceId]);
   let store = stores.get(key);
   if (!store) {
     const host = peer.host.includes(':') ? `[${peer.host}]` : peer.host;
-    store = createNeuronServerStore({ endpoint: `https://${host}:${peer.port}` }, signer, { agents: peerAgents(peer.spki, { connectMs, idleMs: 30_000 }), retry: { attempts: 1 }, maxListNames: 1_000_000 });
+    store = createNeuronServerStore({ endpoint: `https://${host}:${peer.port}` }, signer, { agents: peerAgents(peer.spki, peer.certificatePem, { connectMs, idleMs: 30_000 }), retry: { attempts: 1 }, maxListNames: 1_000_000 });
     stores.set(key, store);
   }
   return store;

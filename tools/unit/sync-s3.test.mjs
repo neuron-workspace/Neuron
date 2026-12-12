@@ -188,6 +188,23 @@ try {
     assert.throws(() => store({ ...fast, spkiPin: 'not-a-pin' }), /pin/);
   });
 
+  await test('S3 trusts its confirmed certificate and refuses a different one before sending a request', async () => {
+    const { localhost, rotated } = JSON.parse(fs.readFileSync(new URL('./fixtures/webdav-tls.json', import.meta.url), 'utf8'));
+    const server = await startFakeS3({ tls: localhost });
+    try {
+      const config = server.bucket('tls-bucket', path.join(tmp, 'tls'));
+      const options = { retry: { ...fast.retry, attempts: 1 } };
+      const untrusted = { ...config, spkiPin: s.spkiPin(Buffer.from(rotated.cert)), certificatePem: rotated.cert };
+      await assert.rejects(s.createS3Store(untrusted, server.credentials, options).list(''), isTransport);
+      assert.equal(server.log.length, 0, 'the server saw no signed request');
+      const spkiPin = s.spkiPin(Buffer.from(localhost.cert));
+      const certificatePem = await s.confirmServerCertificate(new URL(config.endpoint), spkiPin);
+      const confirmed = s.createS3Store({ ...config, spkiPin, certificatePem }, server.credentials, options);
+      assert.deepEqual(await confirmed.list(''), []);
+      assert.equal(server.log.length, 1);
+    } finally { await server.close(); }
+  });
+
   await test('credentials: explicit static keys only; nothing from env, ~/.aws or the default chain', async () => {
     const home = path.join(tmp, 'home'); fs.mkdirSync(path.join(home, '.aws'), { recursive: true });
     fs.writeFileSync(path.join(home, '.aws', 'credentials'), '[default]\naws_access_key_id = AKIAFROMFILE\naws_secret_access_key = fromfile\n');

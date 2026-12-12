@@ -87,7 +87,7 @@ function device(name, store, options = {}) {
     timers: options.timers,
     now: options.now,
     s3Credentials: async () => fake?.credentials ?? null,
-    oauthToken: async () => TOKEN,
+    oauthToken: async () => ({ accessToken: TOKEN, ref: 'test-token-ref' }),
   });
   hosts.add(host);
   const file = (p) => join(ws, ...p.split('/'));
