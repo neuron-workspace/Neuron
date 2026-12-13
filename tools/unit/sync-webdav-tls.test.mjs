@@ -64,7 +64,7 @@ try {
   // The runner (production client, no transport override) enforces the saved pin on every pass.
   const codec = { available: true, encrypt: v => Buffer.from(v), decrypt: b => b.toString() };
   const userData = path.join(temp, 'user'), root = path.join(temp, 'workspace'); fs.mkdirSync(root);
-  const key = process.platform === 'win32' ? fs.realpathSync.native(root).toLowerCase() : fs.realpathSync.native(root);
+  const key = ['win32', 'darwin'].includes(process.platform) ? fs.realpathSync.native(root).toLowerCase() : fs.realpathSync.native(root);
   const store = new s.WebDavCredentialStore(userData, codec);
   const deps = { root, userData, codec, label: 'device', journal: new WriteJournal(userData), queue: createSaveQueue(), trash: async () => {} };
   const good = s.parseWebDavTarget({ url: fake.url, ...pinned }, true);
