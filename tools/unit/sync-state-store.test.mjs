@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { loadSync } from './sync-test-helpers.mjs';
 
 const { StateStore } = await loadSync('sync-state-store');
-const root = fs.mkdtempSync(path.join(tmpdir(), 'neuron-state-'));
+const root = fs.realpathSync.native(fs.mkdtempSync(path.join(tmpdir(), 'neuron-state-')));
 const file = path.join(root, 'state.json');
 const schema = z.object({ version: z.number() });
 const store = new StateStore(root);

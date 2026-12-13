@@ -184,7 +184,7 @@ test('legacy Drive write settings cannot create same-name revisions or hide exis
 test('a running cloud connection rejects a replaced workspace root before opening the remote', async t => {
   const fake = await startFakePlainDrive();
   t.after(() => fake.close());
-  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'neuron-cloud-root-'));
+  const scratch = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'neuron-cloud-root-')));
   t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
   const root = path.join(scratch, 'root'), alias = path.join(scratch, 'alias'), other = path.join(scratch, 'other');
   fs.mkdirSync(root); fs.mkdirSync(other);

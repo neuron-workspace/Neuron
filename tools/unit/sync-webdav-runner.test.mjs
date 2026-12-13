@@ -15,7 +15,7 @@ const modulePath = path.join(process.cwd(), 'tools', '.dav-runner-journal.cjs');
 fs.writeFileSync(modulePath, outputFiles[0].text);
 const { WriteJournal, createSaveQueue } = createRequire(import.meta.url)(modulePath);
 fs.rmSync(modulePath);
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'neuron-dav-runner-'));
+const temp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'neuron-dav-runner-')));
 const fake = await startFakeWebDav();
 const codec = { available: true, encrypt: s => Buffer.from(s), decrypt: b => b.toString() };
 const target = { url: 'https://example.com/dav/' };

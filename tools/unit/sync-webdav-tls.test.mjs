@@ -19,7 +19,7 @@ fs.writeFileSync(journalModule, outputFiles[0].text);
 const { WriteJournal, createSaveQueue } = createRequire(import.meta.url)(journalModule);
 fs.rmSync(journalModule);
 
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'neuron-dav-tls-'));
+const temp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'neuron-dav-tls-')));
 // Public test fixtures for loopback TLS, with two different keys and both localhost SANs.
 const certificates = JSON.parse(fs.readFileSync(new URL('./fixtures/webdav-tls.json', import.meta.url), 'utf8'));
 function selfSigned(name) {
