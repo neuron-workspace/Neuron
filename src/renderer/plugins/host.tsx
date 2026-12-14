@@ -108,12 +108,9 @@ export function PluginProvider({ catalog = emptyCatalog, manifests: manifestData
         if (cancelled) return;
         // Main migrates and redacts legacy secrets before any window opens.
         const { values } = migrateConnectorValues(legacy?.config, manifests);
-        if (manifestData) {
-          stored = values;
-          await api.settings.set(CONNECTORS_KEY, stored);
-        } else if (Object.keys(values).length) {
-          void api.windowControls.openPage('connectors');
-        }
+        stored = values;
+        // Only Settings may save connectors; a workspace window uses them in memory until Settings opens.
+        if (manifestData) await api.settings.set(CONNECTORS_KEY, stored);
       }
       const flags = await loadSecretFlags();
       if (cancelled) return;

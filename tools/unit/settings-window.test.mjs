@@ -149,7 +149,7 @@ async function mount(workspace, source = { catalog }) {
   const connectorWrites = () => writes.filter(([key]) => key === 'connectors');
   // A workspace window with no folder still has a catalog and cannot migrate.
   const workspaceRoot = await mount(null, { catalog: [{ manifest, activate: () => {} }] });
-  assert.deepEqual(pages, ['connectors']);
+  assert.deepEqual(pages, [], 'a workspace window uses legacy connectors in memory and opens nothing');
   assert.deepEqual(connectorWrites(), []);
   await act(async () => workspaceRoot.unmount());
   const settingsRoot = await mount(null, { manifests: [manifest] });

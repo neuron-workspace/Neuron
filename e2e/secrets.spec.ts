@@ -12,7 +12,8 @@ const NO_KEYCHAIN = "No system keychain is available, so Neuron can't store keys
   + (process.platform === 'linux' ? ' Install and unlock GNOME Keyring or KWallet, then restart Neuron.' : '');
 
 test('a stored secret is encrypted on disk and cannot be read back by renderer code', async ({ page, app }) => {
-  const probe = await page.evaluate(async () => {
+  const settings = await openSettings(app, page, 'connectors');
+  const probe = await settings.evaluate(async () => {
     const api = (window as unknown as { electronAPI: any }).electronAPI;
     const saved = await api.settings.setSecret('anthropic', 'apiKey', 'sk-test-SHOULD-NEVER-LEAK');
 
@@ -37,8 +38,9 @@ test('a stored secret is encrypted on disk and cannot be read back by renderer c
   if (probe.saved.success) expect(JSON.parse(raw).__secrets.anthropic.apiKey).toEqual({ v: 1, enc: expect.any(String) });
 });
 
-test('the reserved secret namespace cannot be overwritten from the renderer', async ({ page }) => {
-  const result = await page.evaluate(async () => {
+test('the reserved secret namespace cannot be overwritten from the renderer', async ({ app, page }) => {
+  const settings = await openSettings(app, page, 'connectors');
+  const result = await settings.evaluate(async () => {
     const api = (window as unknown as { electronAPI: any }).electronAPI;
     const saved = await api.settings.setSecret('ai-openai', 'apiKey', 'sk-original');
     // Clobbering the store through the generic setter would erase every key.
@@ -51,7 +53,8 @@ test('the reserved secret namespace cannot be overwritten from the renderer', as
 });
 
 test('a key cannot be smuggled into plain settings under any name or depth', async ({ app, page }) => {
-  const results = await page.evaluate(async () => {
+  const settings = await openSettings(app, page, 'connectors');
+  const results = await settings.evaluate(async () => {
     const api = (window as unknown as { electronAPI: any }).electronAPI;
     return Promise.all([
       api.settings.set('pluginstore:any-plugin:state', { deep: [{ apiKey: 'sk-test-SMUGGLED-1' }] }),
@@ -61,6 +64,17 @@ test('a key cannot be smuggled into plain settings under any name or depth', asy
   for (const result of results) expect(result).toEqual({ success: false, error: 'Use the secret store for keys.' });
   const userData = await app.evaluate(({ app }) => app.getPath('userData'));
   expect(readFileSync(join(userData, 'neuron-settings.json'), 'utf8')).not.toContain('SMUGGLED');
+});
+
+test('a workspace window, where plugins run, cannot change connectors or keys', async ({ page }) => {
+  const results = await page.evaluate(async () => {
+    const api = (window as unknown as { electronAPI: any }).electronAPI;
+    return Promise.all([
+      api.settings.setSecret('anthropic', 'apiKey', 'sk-from-workspace'),
+      api.settings.set('connectors', { local: { endpoint: 'http://169.254.169.254/' } }),
+    ]);
+  });
+  for (const result of results) expect(result).toEqual({ success: false, error: 'Change this in Settings.' });
 });
 
 test('Settings shows the keychain refusal and writes no plaintext key', async ({ app, page }) => {
