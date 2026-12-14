@@ -1,4 +1,4 @@
-﻿import { emptyBoard, pasteBoardSelection, type BoardDoc, type BoardObject, type BoardConnector } from './model';
+﻿import { boardVersion, emptyBoard, pasteBoardSelection, type BoardDoc, type BoardObject, type BoardConnector } from './model';
 import type { Side } from '../canvas/model';
 
 const shape = (id: string, text: string, x: number, y: number): BoardObject => ({ id, type: 'shape', x, y, width: 180, height: 80, shape: 'rectangle', text, fill: '#ffffff', stroke: '#333333' });
@@ -13,7 +13,7 @@ export function instantiateTemplate(doc: BoardDoc, name: 'mind-map' | 'retrospec
   } else {
     fragment.objects = ['Went well', 'Improve', 'Actions'].map((text, i) => ({ id: String(i), type: 'sticky', x: x + i * 220, y, width: 180, height: 140, text, fill: '#fff0a6' }));
   }
-  return pasteBoardSelection({ ...doc, version: 2 }, fragment, makeId);
+  return pasteBoardSelection(doc, fragment, makeId);
 }
 
 /** Add a child and lay out the connected tree. Existing unrelated objects stay put. */
@@ -21,11 +21,11 @@ export function addMindMapChild(doc: BoardDoc, parentId: string, makeId: () => s
   const parent = doc.objects.find(o => o.id === parentId && o.type !== 'frame');
   if (!parent) return null;
   const id = makeId();
-  const next = { ...doc, version: 2 as const, objects: [...doc.objects, shape(id, 'New idea', parent.x + 260, parent.y)], connectors: [...doc.connectors, edge(makeId(), parentId, id)] };
+  const next = { ...doc, version: boardVersion(doc), objects: [...doc.objects, shape(id, 'New idea', parent.x + 260, parent.y)], connectors: [...doc.connectors, edge(makeId(), parentId, id)] };
   return { doc: layoutMindMap(next, parentId), id };
 }
 export function layoutMindMap(doc: BoardDoc, selected: string): BoardDoc {
-  const links = doc.version === 2 ? doc.connectors.filter(c => c.mindMap === true) : [];
+  const links = doc.version >= 2 ? doc.connectors.filter(c => c.mindMap === true) : [];
   const parent = new Map<string, string>();
   const children = new Map<string, string[]>();
   for (const c of links) { if (parent.has(c.to.objectId)) return doc; parent.set(c.to.objectId, c.from.objectId); const list = children.get(c.from.objectId) ?? []; list.push(c.to.objectId); children.set(c.from.objectId, list); }

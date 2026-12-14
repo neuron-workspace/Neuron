@@ -1,5 +1,5 @@
 ﻿import type { BoardDoc, BoardObject } from './model';
-import { copyBoardSelection, isBoardImagePath } from './model';
+import { boardText, copyBoardSelection, isBoardImagePath } from './model';
 import { orderedFrames } from './export';
 import { connectorGeometry } from './structured';
 import type { DrawingPoint } from './board-drawing';
@@ -64,9 +64,9 @@ export async function renderBoard(doc: BoardDoc, bounds: Rect): Promise<string> 
   for (const c of doc.connectors) {
     const from = objects.get(c.from.objectId), to = objects.get(c.to.objectId); if (!from || !to) continue;
     const a = anchor(from, c.from.side), b = anchor(to, c.to.side);
-    const geometry = connectorGeometry(a, b, c.from.side, c.to.side, doc.version === 2 ? c.routing : undefined);
+    const geometry = connectorGeometry(a, b, c.from.side, c.to.side, doc.version >= 2 ? c.routing : undefined);
     ctx.strokeStyle = c.color; ctx.fillStyle = c.color; ctx.lineWidth = 1;
-    ctx.setLineDash(doc.version === 2 && c.dashed === true ? [8, 5] : []);
+    ctx.setLineDash(doc.version >= 2 && c.dashed === true ? [8, 5] : []);
     ctx.stroke(new Path2D(geometry.path));
     ctx.setLineDash([]);
     for (const [p, vector, arrow] of [[a, geometry.start, c.start], [b, geometry.end, c.end]] as const) {
@@ -85,7 +85,7 @@ export async function renderBoard(doc: BoardDoc, bounds: Rect): Promise<string> 
     if (o.type === 'sticky' || o.type === 'shape') { ctx.fillStyle = String(o.fill); ctx.strokeStyle = String(o.stroke ?? o.fill); ctx.beginPath(); if (o.shape === 'ellipse') ctx.ellipse(o.x + o.width/2, o.y + o.height/2, o.width/2, o.height/2, 0, 0, Math.PI*2); else if (o.shape === 'diamond') { ctx.moveTo(o.x+o.width/2,o.y); ctx.lineTo(o.x+o.width,o.y+o.height/2); ctx.lineTo(o.x+o.width/2,o.y+o.height); ctx.lineTo(o.x,o.y+o.height/2); ctx.closePath(); } else ctx.rect(o.x,o.y,o.width,o.height); ctx.fill(); if (o.type === 'shape') ctx.stroke(); }
     if (o.type === 'frame') { ctx.strokeStyle = '#777777'; ctx.strokeRect(o.x, o.y, o.width, o.height); }
     if (o.type === 'image') { const img = await loadBoardImage(o.path); if (img && img.naturalWidth && img.naturalHeight) { const scale = Math.min(o.width/img.naturalWidth, o.height/img.naturalHeight), w = img.naturalWidth*scale, h = img.naturalHeight*scale; ctx.drawImage(img, o.x+(o.width-w)/2, o.y+(o.height-h)/2, w, h); } else { ctx.fillStyle = '#eeeeee'; ctx.fillRect(o.x,o.y,o.width,o.height); ctx.fillStyle = '#333333'; drawText(ctx, 'Image unavailable: ' + String(o.path), o, 16); } }
-    else { ctx.fillStyle = o.type === 'text' ? String(o.color) : '#222222'; drawText(ctx, String(o.type === 'frame' ? o.title : o.text), o.type === 'frame' ? { ...o, height: Math.min(30,o.height) } : o, o.type === 'text' ? Number(o.fontSize) : 16); }
+    else { ctx.fillStyle = o.type === 'text' ? String(o.color) : '#222222'; drawText(ctx, boardText(o), o.type === 'frame' ? { ...o, height: Math.min(30,o.height) } : o, o.type === 'text' ? Number(o.fontSize) : 16); }
     ctx.restore();
   }
   return canvas.toDataURL('image/png');

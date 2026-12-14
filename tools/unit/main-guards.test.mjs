@@ -22,7 +22,7 @@ const bundle = await build({ stdin: { contents: `
   export { fileKind } from './src/shared/file-kinds';
   export * from './src/main/safe-fs';
   export { validPdfExport } from './src/main/ipc/board-export-validation';
-  export { boardImageData } from './src/main/ipc/board-image-data';
+  export { boardImageData, importBoardImage } from './src/main/ipc/board-image-data';
   export { workspaceWritable, isPermissionError } from './src/main/ipc/workspace-permission';
   export { activityEnabled, setActivityEnabled } from './src/main/ipc/activity';
   export { compareProviderConflict, resolveProviderConflict } from './src/main/sync/provider-conflicts';
@@ -117,7 +117,7 @@ const context = vm.createContext({
   // The only network step of webdav:fingerprint; denied senders must never reach it.
   discoverSpki: async (url) => { effects.push(['discoverSpki', url.href]); return discovered; },
   Buffer,
-  validPdfExport: policy.validPdfExport, boardImageData: policy.boardImageData, workspaceWritable: policy.workspaceWritable, isPermissionError: policy.isPermissionError,
+  validPdfExport: policy.validPdfExport, boardImageData: policy.boardImageData, importBoardImage: policy.importBoardImage, workspaceWritable: policy.workspaceWritable, isPermissionError: policy.isPermissionError,
   activityEnabled: policy.activityEnabled, setActivityEnabled: policy.setActivityEnabled, recentActivity: (dir) => { effect('activity')(dir); return []; },
   openSettingsOpener: () => '/workspace', isInstallWorkspace: () => false, isFolder: () => true,
   listedWorkspaces: (recent) => recent.map((dir) => ({ dir })), listProviderConflicts: async () => [],
@@ -208,6 +208,7 @@ const contracts = {
   'repository:get-current': [], 'repository:list-recent': [], 'repository:create': [], 'repository:open': [],
   'repository:switch': ['/workspace'], 'repository:set-name': ['/workspace', 'Name'],
   'repository:activity': [], 'repository:set-activity': [true], 'repository:writable': ['note.md'],
+  'board:import-image': ['data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aWQAAAAASUVORK5CYII='],
   'board:image-data': ['image.png'], 'board:export-pdf': ['board', ['data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB']],
   'repository:remove': ['/workspace'], 'repository:reveal': ['/workspace'],
   'templates:list': [], 'templates:create': ['starter'],
@@ -325,7 +326,7 @@ const assertFailure = (name, result) => {
   else if (name === 'journal:list') assert.equal(result.length, 0, name);
   else if (name === 'templates:create') assert.equal(typeof result.error, 'string', name);
   else if (name === 'htmx-views:open') assert.equal(result.status, 'error', name);
-  else if (name === 'board:image-data') assert.equal(result, null, name);
+  else if (name === 'board:image-data' || name === 'board:import-image') assert.equal(result, null, name);
   else if (name === 'repository:writable') assert.equal(result, false, name);
   else if (name === 'sync:provider-list') assert.equal(result.length, 0, name);
   else if (name === 'sync:list') assert.equal(result.length, 0, name);
@@ -551,12 +552,15 @@ for (const key of ['__proto__', 'constructor', 'prototype']) {
     realFs.writeFileSync(path.join(root, 'image.png'), 'image');
     realFs.writeFileSync(path.join(root, 'note.md'), 'mine');
     realFs.writeFileSync(path.join(root, 'note (1).md'), 'theirs');
+    const imported = await handlers.get('board:import-image')(event, ...contracts['board:import-image']);
+    assert.equal(await handlers.get('board:image-data')(event, imported), contracts['board:import-image'][0]);
+    await rejectArgs('board:import-image', ['data:image/svg+xml,<svg/>']);
     assert.equal(await handlers.get('board:image-data')(event, 'image.png'), 'data:image/png;base64,aW1hZ2U=');
     for (const bad of ['../image.png', '.git/config.png', 'note.md', 'https://example.com/a.png']) await rejectArgs('board:image-data', [bad]);
     assert.equal((await handlers.get('board:export-pdf')(event, ...contracts['board:export-pdf'])).success, true);
     effects.splice(0);
     for (const args of [['../board', contracts['board:export-pdf'][1]], ['board', []], ['board', ['data:image/png;base64,invalid']]]) await rejectArgs('board:export-pdf', args);
-    for (const name of ['board:image-data', 'board:export-pdf', 'repository:writable']) await rejectArgs(name, contracts[name], settingsEvent);
+    for (const name of ['board:import-image', 'board:image-data', 'board:export-pdf', 'repository:writable']) await rejectArgs(name, contracts[name], settingsEvent);
     assert.equal(await handlers.get('repository:writable')(event), true);
     assert.equal(await handlers.get('repository:writable')(event, 'note.md'), true);
     await rejectArgs('repository:writable', ['../outside']);

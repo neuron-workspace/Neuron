@@ -12,7 +12,7 @@ const board = { format: 'neuron-board', version: 1, extra: 'keep', objects: [
 
 test.use({ prepareWorkspace: async ({}, use) => use(dir => {
   writeFileSync(join(dir, 'ideas.board'), JSON.stringify(board));
-  writeFileSync(join(dir, 'future.board'), JSON.stringify({ ...board, version: 3 }));
+  writeFileSync(join(dir, 'future.board'), JSON.stringify({ ...board, version: 4 }));
 }) });
 
 test('renders, navigates, saves moves and protects future versions', async ({ page, workspace }) => {
@@ -33,7 +33,7 @@ test('renders, navigates, saves moves and protects future versions', async ({ pa
   expect(JSON.parse(readFileSync(join(workspace, 'ideas.board'), 'utf8')).extra).toBe('keep');
   await openNote(page, 'future.board');
   await expect(page.getByRole('alert').filter({ hasText: 'Unsupported board version' })).toBeVisible();
-  expect(JSON.parse(readFileSync(join(workspace, 'future.board'), 'utf8')).version).toBe(3);
+  expect(JSON.parse(readFileSync(join(workspace, 'future.board'), 'utf8')).version).toBe(4);
 });
 
 test('wheel pans and modifier wheel zooms around the cursor', async ({ page }) => {

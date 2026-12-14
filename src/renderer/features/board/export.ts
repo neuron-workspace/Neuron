@@ -1,5 +1,5 @@
 import { NEW_TABLE_DIALECT, serializeCsv } from '../../../shared/csv';
-import type { BoardDoc, BoardObject } from './model';
+import { boardText, type BoardDoc, type BoardObject } from './model';
 
 export function orderedFrames(doc: BoardDoc): BoardObject[] {
   const objects = new Map(doc.objects.map(o => [o.id, o]));
@@ -12,7 +12,7 @@ function safeCell(value: string): string {
 }
 
 export function boardTextCsv(doc: BoardDoc): string {
-  const rows = doc.objects.filter(o => o.type !== 'stroke').map(o => [o.type, String(o.type === 'frame' ? o.title : o.type === 'image' ? o.alt : o.text)]);
+  const rows = doc.objects.filter(o => o.type !== 'stroke').map(o => [o.type, boardText(o)]);
   rows.push(...doc.connectors.map(c => ['connector', c.label]));
   return serializeCsv(['type', 'text'], rows.map(row => row.map(safeCell)), NEW_TABLE_DIALECT);
 }

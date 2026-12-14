@@ -66,7 +66,7 @@ export function dragPath(path: string, folder: boolean) {
     draggable: true,
     onDragStart: (event: React.DragEvent) => {
       event.dataTransfer.setData(PATH_MIME, JSON.stringify({ path, folder }));
-      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.effectAllowed = folder ? 'move' : 'copyMove';
       event.stopPropagation();
     },
   };
