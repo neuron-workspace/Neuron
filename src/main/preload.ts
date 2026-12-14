@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // one fact it needs.
   platform: process.platform,
   exportBoardPdf: (name: string, pages: string[]) => ipcRenderer.invoke('board:export-pdf', name, pages),
+  importBoardImage: (png: string) => ipcRenderer.invoke('board:import-image', png),
   boardImageData: (path: string) => ipcRenderer.invoke('board:image-data', path),
   // Notes
   listNotes: () => ipcRenderer.invoke('notes:list'),

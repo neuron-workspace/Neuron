@@ -28,4 +28,7 @@ for (const routing of ['straight', 'elbow', 'curved']) {
   assert.ok(g.path.endsWith('100,100'));
   assert.ok(g.label.every(Number.isFinite));
 }
+const upgraded = { ...first.doc, version: 3 };
+assert.equal(m.addMindMapChild(upgraded, root, id).doc.version, 3);
+assert.equal(m.instantiateTemplate(upgraded, 'retrospective', id, 0, 0).doc.version, 3);
 console.log('board structured tests passed');

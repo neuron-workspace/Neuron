@@ -20,7 +20,7 @@ assert.deepEqual(parse(doc).doc, doc);
 assert.deepEqual(m.parseBoard(m.serializeBoard(doc)).doc, doc);
 assert.ok(m.serializeBoard(doc).endsWith('\n'));
 assert.ok(m.parseBoard('{').error);
-assert.ok(parse({ ...doc, version: 3 }).error);
+assert.ok(parse({ ...doc, version: 4 }).error);
 const v1 = { ...doc, version: 1 };
 assert.deepEqual(parse(v1).doc, v1);
 assert.equal(JSON.parse(m.serializeBoard(v1)).version, 2);
@@ -54,7 +54,7 @@ assert.deepEqual(deleted.objects[0].childIds, []);
 const deletedFrame = m.deleteBoardObjects(doc, new Set(['f']));
 assert.ok(deletedFrame.objects.some(item => item.id === 's'));
 assert.deepEqual(deletedFrame.frameOrder, []);
-console.log('board model tests passed');
+
 const reassigned = m.setFrameMembers(doc, 'f', new Set(['t']), true);
 assert.deepEqual(reassigned.objects[0].childIds, ['s', 't']);
 assert.deepEqual(m.setFrameMembers(reassigned, 'f', new Set(['s']), false).objects[0].childIds, ['t']);
@@ -87,3 +87,37 @@ for (const tool of ['pen', 'highlighter']) {
   assert.deepEqual(translated.points, drawn.points);
 }
 assert.equal(m.pasteBoardSelection(doc, { ...fragment, version: 2 }, () => `v2-${++nextId}`).doc.version, 2);
+
+const base = { x: 1, y: 2, width: 3, height: 4 };
+const file = { ...base, type: 'file', id: 'file', path: 'notes/a.md', title: 'Read me', votes: 999, extra: true };
+const video = { ...base, type: 'video', id: 'video', path: 'assets/movie.webm' };
+const code = { ...base, type: 'code', id: 'code', language: 'html', code: '<script>alert(1)</script>', votes: 0 };
+const v3 = { ...doc, version: 3, objects: [...doc.objects, stroke, file, video, code] };
+assert.deepEqual(m.parseBoard(m.serializeBoard(v3)).doc, v3);
+assert.equal(m.pasteBoardSelection(doc, m.copyBoardSelection(v3, new Set(['file'])), () => 'pasted').doc.version, 3);
+assert.equal(m.pasteBoardSelection(doc, m.copyBoardSelection(v3, new Set(['s'])), () => 'plain').doc.version, 2);
+assert.equal(m.pasteBoardSelection(v3, fragment, () => 'paste-' + nextId++).doc.version, 3);
+const withItem = (item, version = 3) => parse({ ...doc, version, objects: [...doc.objects, item] });
+for (const version of [1, 2]) {
+  for (const item of [{ ...file, votes: undefined }, video, { ...code, votes: undefined }, { ...doc.objects[1], id: 'v', votes: 1 }]) {
+    assert.ok(withItem(item, version).error, item.type);
+  }
+}
+for (const ext of ['md', 'mdx', 'db', 'csv', 'html', 'board', 'canvas']) assert.ok(withItem({ ...file, path: 'd/a.' + ext }).doc);
+for (const ext of ['mp4', 'webm', 'ogv', 'mov', 'M4V']) assert.ok(withItem({ ...video, path: 'clip.' + ext }).doc);
+for (const item of [file, video]) {
+  for (const prefix of ['../', 'a/../', 'c:/', '/', 'a//', 'a/./', 'https://a/', 'file:', 'data:', 'neuron-file:', 'a\\', 'a\0', 'x'.repeat(4096)]) {
+    assert.ok(withItem({ ...item, path: prefix + item.path }).error, prefix);
+  }
+  for (const path of [undefined, null, 42, '', 'a.png', 'a.exe', item === file ? video.path : file.path]) assert.ok(withItem({ ...item, path }).error);
+}
+for (const votes of [-1, 1000, 1.1, '2', true, null]) assert.ok(withItem({ ...video, votes }).error);
+for (const [o, field, limit] of [[file, 'title', 100000], [code, 'code', 100000], [code, 'language', 128]]) {
+  assert.ok(withItem({ ...o, [field]: 'x'.repeat(limit) }).doc);
+  for (const value of [null, undefined, [], 0, 'x'.repeat(limit + 1)]) assert.ok(withItem({ ...o, [field]: value }).error);
+}
+assert.ok(withItem({ ...code, type: 'unknown' }).error);
+for (const extra of [{ routing: 'spline' }, { mindMap: 1 }, { dashed: 'yes' }]) {
+  assert.ok(parse({ ...v3, connectors: [{ ...doc.connectors[0], ...extra }] }).error);
+}
+console.log('board model tests passed');

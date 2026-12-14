@@ -4,9 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { entryOf } from './context';
 import { validPdfExport } from './board-export-validation';
-import { boardImageData } from './board-image-data';
+import { boardImageData, importBoardImage } from './board-image-data';
 
 export function registerBoardExportIpc(): void {
+  ipcMain.handle('board:import-image', (event, png: unknown) => {
+    const entry = entryOf(event);
+    return entry?.kind === 'workspace' && entry.repo ? importBoardImage(entry.repo, png) : null;
+  });
   ipcMain.handle('board:image-data', (event, path: unknown) => {
     const entry = entryOf(event);
     return entry?.kind === 'workspace' && entry.repo ? boardImageData(entry.repo, path) : null;

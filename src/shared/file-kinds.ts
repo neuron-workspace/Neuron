@@ -47,11 +47,22 @@ export function fileKind(path: string): FileKind {
   return NAMES.get(nameOf(path)) ?? EXTENSIONS.get(extensionOf(path)) ?? 'other';
 }
 
-/** Board image paths are workspace-relative, never URLs, drives, or traversal. */
-export function isBoardImagePath(v: unknown): v is string {
+/** Board paths are workspace-relative, never URLs, drives, or traversal. */
+function isBoardPath(v: unknown): v is string {
   return typeof v === 'string' && v.length > 0 && v.length <= 4096 && !/[\\\u0000-\u001f]/.test(v)
-    && !v.startsWith('/') && !v.includes(':') && v.split('/').every(part => part !== '' && part !== '.' && part !== '..')
-    && /\.(png|jpe?g|gif|webp|svg|avif|bmp|ico)$/i.test(v);
+    && !v.startsWith('/') && !v.includes(':') && v.split('/').every(part => part !== '' && part !== '.' && part !== '..');
+}
+
+export function isBoardFilePath(v: unknown): v is string {
+  return isBoardPath(v) && ['note', 'db', 'table', 'view', 'board', 'canvas'].includes(fileKind(v));
+}
+
+export function isBoardVideoPath(v: unknown): v is string {
+  return isBoardPath(v) && fileKind(v) === 'video';
+}
+
+export function isBoardImagePath(v: unknown): v is string {
+  return isBoardPath(v) && /\.(png|jpe?g|gif|webp|svg|avif|bmp|ico)$/i.test(v);
 }
 
 /**
