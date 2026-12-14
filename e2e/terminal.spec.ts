@@ -1,4 +1,4 @@
-import { test, expect, setPluginEnabled } from './fixtures';
+import { test, expect, rememberWorkspace, setPluginEnabled } from './fixtures';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -166,6 +166,7 @@ test('switching workspace ends the old shells, and a new one starts in the new f
   // in its place -- the one way a window changes folder rather than a new
   // window opening beside it.
   const other = folder(workspace, 'second-folder-neuron');
+  await rememberWorkspace(app, other);
   await page.evaluate(async ({ from, to }) => {
     const api = (window as unknown as { electronAPI: any }).electronAPI;
     await api.repository.remove(from);
@@ -187,6 +188,7 @@ test('switching workspace ends the old shells, and a new one starts in the new f
 test('closing a window ends its shells, and only its own', async ({ app, page, workspace }) => {
   test.setTimeout(150_000);
   const other = folder(workspace, 'closing-folder-neuron');
+  await rememberWorkspace(app, other);
   const [second] = await Promise.all([
     app.waitForEvent('window'),
     page.evaluate((dir) => (window as unknown as { electronAPI: any }).electronAPI.repository.switch(dir), other),

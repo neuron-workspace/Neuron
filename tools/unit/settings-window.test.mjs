@@ -67,10 +67,13 @@ globalThis.document = document;
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const writes = [];
 const listeners = [];
+const pages = [];
+let legacy = null;
 window.electronAPI = {
   platform: process.platform === 'darwin' || process.platform === 'win32' ? process.platform : 'linux',
+  windowControls: { openPage: async (page) => { pages.push(page); } },
   settings: {
-    get: async () => null,
+    get: async (key) => key === 'plugins' ? legacy : null,
     set: async (key, value) => { writes.push([key, value]); return { success: true }; },
     hasSecret: async () => false,
     setSecret: async () => ({ success: true }),
@@ -100,12 +103,12 @@ const bridge = { activeNote: null, noteContent: '', notes: [], notesData: [], op
 let context = null;
 function Probe() { context = usePlugins(); return null; }
 
-async function mount(workspace) {
+async function mount(workspace, source = { catalog }) {
   activations.length = 0;
   const container = document.createElement('div');
   document.body.appendChild(container);
   const rootNode = createRoot(container);
-  await act(async () => { rootNode.render(React.createElement(PluginProvider, { catalog, bridge, workspace }, React.createElement(Probe))); });
+  await act(async () => { rootNode.render(React.createElement(PluginProvider, { ...source, bridge, workspace }, React.createElement(Probe))); });
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   return rootNode;
 }
@@ -136,6 +139,23 @@ async function mount(workspace) {
   assert.equal(context.panels.length, 3);
   await act(async () => workspaceRoot.unmount());
   checks += 2;
+}
+
+{
+  assert.deepEqual(pages, [], 'a fresh workspace does not open Settings');
+  const manifest = { id: 'ai-local', connector: { id: 'local' }, configSchema: [{ key: 'endpoint', type: 'text' }] };
+  const local = { endpoint: 'http://localhost:11434/v1' };
+  legacy = { config: { 'ai-local': local } };
+  const connectorWrites = () => writes.filter(([key]) => key === 'connectors');
+  // A workspace window with no folder still has a catalog and cannot migrate.
+  const workspaceRoot = await mount(null, { catalog: [{ manifest, activate: () => {} }] });
+  assert.deepEqual(pages, [], 'a workspace window uses legacy connectors in memory and opens nothing');
+  assert.deepEqual(connectorWrites(), []);
+  await act(async () => workspaceRoot.unmount());
+  const settingsRoot = await mount(null, { manifests: [manifest] });
+  assert.deepEqual(connectorWrites(), [['connectors', { local }]]);
+  await act(async () => settingsRoot.unmount());
+  checks += 4;
 }
 
 console.log(`settings-window: ${checks} checks; the Settings window hosts plugins with no workspace and activates none (workspace windows do)`);

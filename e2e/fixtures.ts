@@ -229,6 +229,17 @@ export async function openNote(page: Page, path: string) {
   });
 }
 
+/** Add a folder to Recent, as opening it once would: repository.switch only opens known folders. */
+export async function rememberWorkspace(app: ElectronApplication, dir: string) {
+  await app.evaluate(({ app: electronApp }, folder) => {
+    const fs = process.mainModule!.require('node:fs') as typeof import('node:fs');
+    const file = `${electronApp.getPath('userData')}/neuron-settings.json`;
+    const settings = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    settings.repositories = { ...settings.repositories, recent: [...(settings.repositories?.recent ?? []), folder] };
+    fs.writeFileSync(file, JSON.stringify(settings, null, 2));
+  }, dir);
+}
+
 /**
  * Open the Settings window (one window, many sections) at a section and return
  * its page. `trigger` is the click to test; by default the bridge is asked, as

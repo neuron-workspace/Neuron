@@ -1,4 +1,4 @@
-import { test, expect, keychain, openSettings, openWorkspaceSettings, setPluginEnabled } from './fixtures';
+import { test, expect, keychain, openSettings, openWorkspaceSettings, rememberWorkspace, setPluginEnabled } from './fixtures';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import type { ElectronApplication, Page } from '@playwright/test';
@@ -24,6 +24,7 @@ async function nextWindow(app: ElectronApplication, action: () => Promise<unknow
 
 test('opening another workspace gives it its own window and leaves this one alone', async ({ app, page, workspace }) => {
   const other = otherWorkspace(workspace);
+  await rememberWorkspace(app, other);
   const before = await api(page, 'api.listNotes()') as string[];
   expect(before).not.toContain('only-here.md');
 
@@ -48,6 +49,7 @@ test('opening another workspace gives it its own window and leaves this one alon
 
 test('a terminal belongs to the window that started it', async ({ app, page, workspace }) => {
   const other = otherWorkspace(workspace);
+  await rememberWorkspace(app, other);
   const second = await nextWindow(app, () => page.evaluate((dir) => (window as unknown as Api).electronAPI.repository.switch(dir), other));
 
   const first = await api(page, 'api.terminal.spawn({ key: "probe" })') as number;
@@ -144,6 +146,7 @@ test('a plugin switched on and off in Workspace settings adds and removes its pa
 
 test('the Terminal switched on in one workspace stays off in another', async ({ app, page, workspace }) => {
   const other = otherWorkspace(workspace);
+  await rememberWorkspace(app, other);
   const second = await nextWindow(app, () => page.evaluate((dir) => (window as unknown as Api).electronAPI.repository.switch(dir), other));
   const offIn = (p: Page) => p.getByRole('button', { name: 'Enable the Terminal plugin' });
   const onIn = (p: Page) => p.getByRole('button', { name: /^(Show|Hide) terminal$/ });
@@ -216,6 +219,7 @@ test('Settings shows Connectors and no plugin switches; a saved key is never sho
 
 test('a plugin switched on in one workspace is off in another', async ({ app, page, workspace }) => {
   const other = otherWorkspace(workspace);
+  await rememberWorkspace(app, other);
   const second = await nextWindow(app, () => page.evaluate((dir) => (window as unknown as Api).electronAPI.repository.switch(dir), other));
   // Daily Notes is off by default; switch it on in the first workspace only.
   await setPluginEnabled(app, page, 'Daily Notes', true);

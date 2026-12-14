@@ -72,7 +72,9 @@ export function registerSettingsIpc(): void {
     return null;
   });
   ipcMain.handle('settings:set', (event, key: string, value: unknown) => {
-    if (!entryOf(event)) return { success: false, error: 'Not available here.' };
+    const sender = entryOf(event);
+    if (key === 'connectors' && sender?.kind !== 'settings') return { success: false, error: 'Change this in Settings.' };
+    if (!sender) return { success: false, error: 'Not available here.' };
     if (!safeSettingsKey(key)) return { success: false, error: 'Invalid settings key.' };
     if (key === SECRETS_KEY) return { success: false, error: 'Reserved key.' };
     // Which HTML views are trusted is written by the trust prompt in main only
@@ -100,8 +102,8 @@ export function registerSettingsIpc(): void {
 
   // Write-only from the renderer's side: it can set a secret and ask whether one
   // exists, and it can never read the value back.
-  ipcMain.handle('settings:set-secret', (_event, scope: string, field: string, value: string) => {
-    if (!entryOf(_event)) return { success: false, error: 'Not available here.' };
+  ipcMain.handle('settings:set-secret', (event, scope: string, field: string, value: string) => {
+    if (entryOf(event)?.kind !== 'settings') return { success: false, error: 'Change this in Settings.' };
     if (!safeSettingsKey(scope) || !safeSettingsKey(field) || !scope || !field || typeof value !== 'string') {
       return { success: false, error: 'Invalid secret reference.' };
     }
