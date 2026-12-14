@@ -55,6 +55,15 @@ export function rememberRepo(dir: string): void {
   writeSettings(settings);
 }
 
+function knownWorkspace(dir: string): boolean {
+  const key = folderKey(dir);
+  const { current, recent } = readSettings().repositories;
+  if (current && folderKey(current) === key) return true;
+  if (recent.some((repo) => folderKey(repo) === key)) return true;
+  return [...appWindows.values()].some((entry) =>
+    entry.kind === 'workspace' && !entry.window.isDestroyed() && entry.repo && folderKey(entry.repo) === key);
+}
+
 function seedWelcomeNote(dir: string): void {
   try {
     const entries = fs.readdirSync(dir).filter((f) => /\.(md|mdx)$/.test(f));
@@ -182,11 +191,13 @@ export function registerWorkspaceIpc({ openWorkspace, bindRepo }: {
   });
 
   ipcMain.handle('repository:switch', (event, dir: string) => {
-    if (typeof dir !== 'string' || !entryOf(event)) return { success: false, error: 'Folder no longer exists.' };
+    const entry = entryOf(event);
+    if (typeof dir !== 'string' || !entry) return { success: false, error: 'Folder no longer exists.' };
+    if (!knownWorkspace(dir)) return { success: false, error: 'Open that folder with Open workspace first.' };
     if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
       return { success: false, error: `Folder not found: “${repoInfo(dir).name}” may have been moved, renamed or deleted, or be on a drive that is not connected.` };
     }
-    if (!openWorkspace(dir, entryOf(event))) return { success: false, error: INSTALL_FOLDER_MESSAGE };
+    if (!openWorkspace(dir, entry)) return { success: false, error: INSTALL_FOLDER_MESSAGE };
     return { success: true, repository: repoInfo(dir) };
   });
 
@@ -227,10 +238,7 @@ export function registerWorkspaceIpc({ openWorkspace, bindRepo }: {
 
   ipcMain.handle('repository:reveal', (_event, dir: string) => {
     if (!entryOf(_event) || typeof dir !== 'string') return { success: false };
-    const { current, recent } = readSettings().repositories;
-    const known = [current, ...recent, ...[...appWindows.values()]
-      .filter((entry) => entry.kind === 'workspace' && !entry.window.isDestroyed()).map((entry) => entry.repo)];
-    if (!known.some((repo) => repo && folderKey(repo) === folderKey(dir)) || !fs.existsSync(dir)) return { success: false };
+    if (!knownWorkspace(dir) || !fs.existsSync(dir)) return { success: false };
     shell.showItemInFolder(dir);
     return { success: true };
   });

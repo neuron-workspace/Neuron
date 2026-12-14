@@ -95,9 +95,8 @@ export function PluginProvider({ catalog = emptyCatalog, manifests: manifestData
     return flags;
   }, [connectors]);
 
-  // Connector settings are global. The first load after the change copies them
-  // from the old per-plugin config; any later save broadcasts the key, which is
-  // also how a secret saved in Settings shows up as configured in every window.
+  // Only Settings gets manifest data without a plugin catalog. It migrates
+  // legacy connectors and broadcasts the saved key to workspace windows.
   useEffect(() => {
     let cancelled = false;
     const api = window.electronAPI;
@@ -106,10 +105,15 @@ export function PluginProvider({ catalog = emptyCatalog, manifests: manifestData
       let stored = await api.settings.get<ConnectorValues>(CONNECTORS_KEY);
       if (stored == null && !remote) {
         const legacy = await api.settings.get<LegacyPlugins>(LEGACY_KEY);
-        const migrated = migrateConnectorValues(legacy?.config, manifests);
+        if (cancelled) return;
         // Main migrates and redacts legacy secrets before any window opens.
-        stored = migrated.values;
-        await api.settings.set(CONNECTORS_KEY, stored);
+        const { values } = migrateConnectorValues(legacy?.config, manifests);
+        if (manifestData) {
+          stored = values;
+          await api.settings.set(CONNECTORS_KEY, stored);
+        } else if (Object.keys(values).length) {
+          void api.windowControls.openPage('connectors');
+        }
       }
       const flags = await loadSecretFlags();
       if (cancelled) return;
@@ -124,7 +128,7 @@ export function PluginProvider({ catalog = emptyCatalog, manifests: manifestData
       cancelled = true;
       unsubscribe?.();
     };
-  }, [manifests, loadSecretFlags]);
+  }, [manifestData, manifests, loadSecretFlags]);
 
   const connectorOf = useCallback(
     (pluginId: string) => {

@@ -41,7 +41,7 @@ const asts = mainFiles.map((file) => ts.createSourceFile(path.basename(file.path
 const topLevel = asts.flatMap((ast) => ast.statements.map((node) => ({ node, ast })));
 const statementText = ({ node, ast }) => node.getText(ast).replace(/^export\s+/, '');
 const helpers = new Set(['entryOf', 'windowOf', 'repoOf', 'resolveInRepo', 'ownsPty', 'safeSettingsKey', 'isRecord', 'SECRETS_KEY', 'saveQueue', 'ownSaves', 'diskText',
-  'failure', 'publishWorkspace', 'publishKind', 'storedSecret', 'readSecret', 'CONNECTOR_NAMES', 'connectorValues', 'moveEntry', 'syncTarget', 'runningSync', 'syncAction', 'webDavConfigOf', 'syncConfigOf',
+  'failure', 'publishWorkspace', 'publishKind', 'knownWorkspace', 'storedSecret', 'readSecret', 'CONNECTOR_NAMES', 'connectorValues', 'moveEntry', 'syncTarget', 'runningSync', 'syncAction', 'webDavConfigOf', 'syncConfigOf',
   'plainCloudConfigOf', 'mirrorConfigOf', 'mirrorInUse', 'plainCloudConnecting', 'connecting']);
 // Walk every nesting level. A new handler cannot silently fall outside this test.
 function registrations(ast) {
@@ -163,6 +163,7 @@ const context = vm.createContext({
   ptyHistory: new Map([[7, 'history']]),
   shell: { showItemInFolder: (dir) => revealed.push(dir) },
   repoInfo: (dir) => ({ path: dir }),
+  openWorkspace: (dir, from) => { effect('openWorkspace')(dir, from); return true; },
   // Publish: the service and the selection hand-over record every call that reaches them.
   usableRepo: (dir) => dir, notePathsOf: policy.notePathsOf,
   publishSelection: { set: (workspace, paths) => { effects.push(['publishSelect', workspace, paths]); publishHandover.push({ workspace, paths }); }, take: () => publishHandover.shift() ?? null },
@@ -417,6 +418,9 @@ context.mirrorDrains.clear();
 effects.splice(0);
 context.mirrorHosts.clear(); delete settings.sync;
 entry.kind = 'workspace';
+const settingsSender = { id: 8, mainFrame: {}, send: effect('settingsChanged') };
+const settingsEvent = { sender: settingsSender, senderFrame: settingsSender.mainFrame };
+appWindows.set(8, { window: { webContents: settingsSender, isDestroyed: () => false }, kind: 'settings', repo: null });
 const wrongTypes = [null, undefined, 42, true, {}, [], ['text'], new Date(), new Uint8Array([1])];
 for (const [name, args] of Object.entries(contracts)) {
   for (let index = 0; index < args.length; index++) {
@@ -429,7 +433,7 @@ for (const [name, args] of Object.entries(contracts)) {
       if (bad === undefined && name === 'htmx-views:open' && index === 1) continue;
       if (bad === undefined && name === 'notes:write' && index === 2) continue; // no base: nothing compared (a new file)
       const invalid = [...args]; invalid[index] = bad;
-      await rejectArgs(name, invalid);
+      await rejectArgs(name, invalid, name === 'settings:set-secret' ? settingsEvent : event);
     }
     if (typeof args[index] === 'object' || typeof args[index] === 'number') {
       const invalid = [...args]; invalid[index] = 'wrong';
@@ -514,21 +518,35 @@ for (const key of ['__proto__', 'constructor', 'prototype']) {
     ['settings:set-secret', [key, 'apiKey', 'value']], ['settings:set-secret', ['provider', key, 'value']],
     ['settings:has-secret', [key, 'apiKey']], ['settings:has-secret', ['provider', key]],
     ['repository:set-name', [key, 'Name']],
-  ]) await rejectArgs(name, args);
+  ]) await rejectArgs(name, args, name === 'settings:set-secret' ? settingsEvent : event);
 }
 
 // Exercise the new contracts from their authorized windows, including the real
 // file and conflict validators, and reject other legitimate window kinds.
 {
   const root = realFs.mkdtempSync(path.join(tmpdir(), 'neuron-contract-'));
-  const frame = {}, contents = { id: 8, mainFrame: frame };
-  const settingsEntry = { window: { webContents: contents, isDestroyed: () => false }, kind: 'settings', repo: null };
-  const settingsEvent = { sender: contents, senderFrame: frame };
-  appWindows.set(8, settingsEntry);
   const previousSettings = settings;
   try {
     entry.repo = root;
     settings = { repositories: { recent: [root] } };
+    const connectors = { local: { endpoint: 'http://localhost:11434/v1' } };
+    const set = handlers.get('settings:set');
+    const secret = handlers.get('settings:set-secret');
+    assert.equal((await set(settingsEvent, 'connectors', connectors)).success, true);
+    assert.deepEqual(settings.connectors, connectors);
+    assert.equal((await secret(settingsEvent, 'provider', 'apiKey', 'value')).success, true);
+    assert.equal(settings.__secrets.provider.apiKey, 'encrypted:value');
+    const before = [JSON.stringify(settings), effects.length];
+    for (const result of [
+      await set(event, 'connectors', {}),
+      await secret(event, 'local', 'apiKey', 'other'),
+      await secret(event, 'provider', 'apiKey', ''),
+    ]) assert.deepEqual(JSON.parse(JSON.stringify(result)), { success: false, error: 'Change this in Settings.' });
+    assert.equal((await set(settingsEvent, 'connectors', { anthropic: { apiKey: 'plain' } })).error, 'Use the secret store for keys.');
+    assert.deepEqual([JSON.stringify(settings), effects.length], before, 'refused writes leave connectors and secrets untouched');
+    assert.equal((await secret(settingsEvent, 'provider', 'apiKey', '')).success, true);
+    assert.equal(Object.hasOwn(settings.__secrets.provider, 'apiKey'), false, 'Settings can clear a secret');
+
     context.openSettingsOpener = () => root;
     realFs.writeFileSync(path.join(root, 'image.png'), 'image');
     realFs.writeFileSync(path.join(root, 'note.md'), 'mine');
@@ -612,15 +630,26 @@ try {
   realFs.rmSync(temp, { recursive: true, force: true });
 }
 
-// Reveal accepts only existing current/recent/open workspaces, including aliases.
-for (const dir of ['/current', '/recent', '/workspace', '/workspace/']) {
+// Reveal and switch accept only existing current/recent/open workspaces, including aliases.
+const previousStat = stat;
+stat = { isDirectory: () => true };
+const switchRepo = handlers.get('repository:switch');
+const beforeSwitch = effects.length;
+assert.deepEqual(JSON.parse(JSON.stringify(await switchRepo(event, '/unrelated'))),
+  { success: false, error: 'Open that folder with Open workspace first.' });
+assert.equal(effects.length, beforeSwitch, 'an existing unknown folder is never opened');
+for (const dir of ['/current', '/recent', '/recent/', '/workspace', '/workspace/']) {
   assert.equal((await handlers.get('repository:reveal')(event, dir)).success, true);
   assert.equal(revealed.at(-1), dir);
+  assert.equal((await switchRepo(event, dir)).success, true);
+  assert.deepEqual(effects.pop(), ['openWorkspace', dir, entry]);
 }
 await rejectArgs('repository:reveal', ['/unrelated']);
 missing = true;
 await rejectArgs('repository:reveal', ['/recent']);
+await rejectArgs('repository:switch', ['/recent']);
 missing = false;
+stat = previousStat;
 
 // Notes and documents are statted before reading: exactly 25 MiB is read, one
 // byte over is refused unread (2A).
@@ -733,10 +762,6 @@ await rejectArgs('settings:set', ['htmxViewApprovals', { '/workspace::view.html'
   assert.match(savedLayouts, /Promise\.all\(\[api\.settings\.set\('savedLayouts', list\), api\.settings\.set\('activeLayoutId', active\)\]\)\.then\(\(results\) => \{\s*const failed = results\.find\(\(result\) => !result\.success\)/,
     'a saved layout that was not saved is taken back off the list');
 }
-assert.equal((await handlers.get('settings:set-secret')(event, 'provider', 'apiKey', 'value')).success, true);
-assert.equal(settings.__secrets.provider.apiKey, 'encrypted:value');
-assert.equal((await handlers.get('settings:set-secret')(event, 'provider', 'apiKey', '')).success, true);
-assert.equal(Object.hasOwn(settings.__secrets.provider, 'apiKey'), false, 'empty string still clears a secret');
 assert.equal((await handlers.get('repository:set-name')(event, '/workspace', '  Work  ')).success, true);
 // Kept by folder identity (3C), so another spelling of the folder finds it.
 assert.deepEqual(settings.repositories.names, { [policy.folderKey('/workspace')]: 'Work' });
@@ -896,7 +921,6 @@ for (const [key, value] of [
   ['test', { apiKey: FAKE_KEY }],
   ['test', { a: { b: [{ c: { apiKey: FAKE_KEY } }] } }],
   ['pluginstore:p:k', [{ nested: { apiKey: '' } }]],
-  ['connectors', { anthropic: { apiKey: FAKE_KEY } }],
   ['plugins:/workspace', { enabled: {}, config: { 'ai-claude': { apiKey: FAKE_KEY } } }],
 ]) {
   const before = JSON.stringify(settings);

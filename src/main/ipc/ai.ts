@@ -75,10 +75,9 @@ export function registerAiIpc(): void {
             model = createOpenRouter({ apiKey: apiKey! })(modelName || 'openai/gpt-4o');
             break;
           default: {
-            // A local endpoint is whatever the user is running -- Ollama, LM
-            // Studio, their own box -- so the URL is theirs to set and a key is
-            // usually absent. The field asks for the chat completions URL; the
-            // client wants the base it hangs that path on.
+            // Only the user in Settings can set this endpoint. Allow any HTTP(S)
+            // URL so a local model can run on localhost or another LAN machine.
+            // The field takes a chat completions URL, the client needs its base.
             if (!/^https?:\/\//i.test(endpoint)) return { success: false, error: 'The Local model endpoint must be an http(s) URL.' };
             model = createOpenAICompatible({
               name: 'local',
