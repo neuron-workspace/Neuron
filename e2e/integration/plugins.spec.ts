@@ -45,10 +45,10 @@ test('a connector key is saved to the keychain only, shown as Configured, and di
 });
 
 test('a plugin whose connector is not set up offers to set it up, in Settings at Connectors', async ({ app, page }) => {
-  const dialog = await openWorkspaceSettings(page, 'plugins');
+  const dialog = await openWorkspaceSettings(app, page, 'plugins');
   const row = dialog.locator('[data-plugin-row="ai-openai"]');
   await expect(row).toContainText('Set up OpenAI in Settings');
-  const [settings] = await Promise.all([app.waitForEvent('window'), row.getByRole('button', { name: 'Set up', exact: true }).click()]);
-  await settings.waitForLoadState('domcontentloaded');
+  const settings = dialog.page();
+  await row.getByRole('button', { name: 'Set up', exact: true }).click();
   await expect(settings.locator('[data-settings-section="connectors"]')).toBeVisible();
 });

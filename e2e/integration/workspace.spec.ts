@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ElectronApplication, Page } from '@playwright/test';
-import { test, expect, openNote, openSettings } from '../fixtures';
+import { test, expect, openNote, openSettings, rememberWorkspace } from '../fixtures';
 
 // Integration: workspace windows and the welcome page. The main flows only;
 // workspace-windows.spec.ts, workspace-explorer.spec.ts and app.spec.ts hold
@@ -47,6 +47,7 @@ test('the app opens one window on its workspace; the explorer and the palette op
 
 test('opening another workspace gives it its own window and leaves this one alone', async ({ app, page, workspace }) => {
   const other = otherWorkspace(workspace);
+  await rememberWorkspace(app, other);
   const [second] = await Promise.all([
     app.waitForEvent('window'),
     page.evaluate((dir) => (window as unknown as Api).electronAPI.repository.switch(dir), other),
@@ -77,7 +78,7 @@ test('the welcome page lists the known workspaces and opens one', async ({ app, 
 test('Settings opens in its own window, and a theme chosen there reaches the workspace', async ({ app, page }) => {
   await expect.poll(() => page.evaluate(() => document.documentElement.getAttribute('data-theme'))).toBe('light');
   const sidebar = page.getByRole('complementary', { name: 'Workspace sidebar' });
-  const settings = await openSettings(app, page, 'appearance', () => sidebar.getByRole('button', { name: 'Settings', exact: true }).click());
+  const settings = await openSettings(app, page, 'appearance', () => page.getByRole('button', { name: 'Settings', exact: true }).click());
   await expect(settings.locator('[data-utility-window="settings"]')).toBeVisible();
   await settings.getByRole('button', { name: /^Graphite$/ }).first().click();
   await expect.poll(() => page.evaluate(() => document.documentElement.getAttribute('data-theme'))).toBe('dark');

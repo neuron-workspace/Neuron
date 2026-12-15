@@ -3,13 +3,10 @@ import * as fs from 'node:fs';
 
 /**
  * True when any segment of a path is a `.git` folder, in any case, split on
- * either slash.
- *
- * Nothing in Neuron reads or writes a repository's internals, and writing
- * `.git/hooks/pre-commit` or `.git/config` is code execution the next time
- * someone runs git there. Windows also opens `.git.`, `.git ` and
- * `.git::$INDEX_ALLOCATION` as `.git`, so a segment is compared with trailing
- * dots and spaces and any stream suffix removed.
+ * either slash. Neuron never touches repository internals, and writing
+ * `.git/hooks/pre-commit` or `.git/config` is code execution on the next git
+ * run. Windows opens `.git.`, `.git ` and `.git::$INDEX_ALLOCATION` as `.git`,
+ * so trailing dots, spaces and stream suffixes are stripped first.
  */
 export function hasGitSegment(relativePath: string): boolean {
   return relativePath.split(/[\\/]/).some((segment) => segment.split(':')[0].replace(/[. ]+$/, '').toLowerCase() === '.git');

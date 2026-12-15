@@ -15,8 +15,10 @@ import { isViewPath, manifestPathFor, legacyManifestPathFor, defaultViewName } f
 interface Deps {
   /** The workspace of the window that sent the request; views are served against that root only. */
   getRepoRoot: (event: import('electron').IpcMainInvokeEvent) => string | null;
+  getSettingsRepoRoot?: (event: import('electron').IpcMainInvokeEvent) => string | null;
   getSetting: (key: string) => unknown;
   setSetting: (key: string, value: unknown) => void;
+  onApprovalReset?: (root: string, relativePath: string, senderId: number) => void;
 }
 
 /**
@@ -46,7 +48,7 @@ export function revokeAllViewSessions(): void {
 
 function htmxJsPath(): string {
   // Dev: resolve from node_modules. Packaged: copied next to the compiled main
-  // bundle by tools/copy-htmx.mjs during build.
+  // bundle by tools/scripts/copy-htmx.mjs during build.
   const bundled = path.join(__dirname, 'htmx.min.js');
   if (fs.existsSync(bundled)) return bundled;
   return require.resolve('htmx.org/dist/htmx.min.js');
@@ -226,7 +228,7 @@ export function initHtmxViews(deps: Deps): void {
   ipcMain.handle('htmx-views:approve', (_event, relativePath: string, contentHash: string) => {
     const root = deps.getRepoRoot(_event);
     if (!root) return { success: false, error: 'No workspace is open.' };
-    // Inline, not CONTENT_HASH: tools/main-guards.test.mjs runs this handler on its own.
+    // Inline, not CONTENT_HASH: tools/unit/main-guards.test.mjs runs this handler on its own.
     if (typeof contentHash !== 'string' || !/^[0-9a-f]{64}$/.test(contentHash)) return { success: false, error: 'Invalid content hash.' };
     const resolved = resolveInWorkspace(root, relativePath);
     if (!resolved || !isViewPath(resolved.rel)) return { success: false, error: 'Invalid path.' };
@@ -250,7 +252,7 @@ export function initHtmxViews(deps: Deps): void {
 
   // Take trust back: the record goes and a running session stops at once.
   ipcMain.handle('htmx-views:reset-approval', (_event, relativePath: string) => {
-    const root = deps.getRepoRoot(_event);
+    const root = (deps.getSettingsRepoRoot ?? deps.getRepoRoot)(_event);
     if (!root) return { success: false };
     const resolved = resolveInWorkspace(root, relativePath);
     if (!resolved) return { success: false };
@@ -259,12 +261,13 @@ export function initHtmxViews(deps: Deps): void {
     if (approvals[key]) { delete approvals[key]; deps.setSetting(APPROVALS_KEY, approvals); }
     const session = sessions.findByPath(root, resolved.rel);
     if (session) sessions.revoke(session.id);
+    deps.onApprovalReset?.(root, resolved.rel, _event.sender?.id ?? -1);
     return { success: true };
   });
 
   /** The views trusted in this window's workspace, for Workspace settings. */
   ipcMain.handle('htmx-views:list-trusted', (_event) => {
-    const root = deps.getRepoRoot(_event);
+    const root = (deps.getSettingsRepoRoot ?? deps.getRepoRoot)(_event);
     if (!root) return { success: false, views: [] };
     const prefix = `${root}::`;
     const views = Object.entries(readApprovals())

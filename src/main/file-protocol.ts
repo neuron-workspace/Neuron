@@ -3,19 +3,14 @@ import * as fs from 'node:fs';
 import { Readable } from 'node:stream';
 import { openSafe } from './safe-fs';
 import { resolveInside, realpathInside } from './repoPath';
-import { extensionOf, fileKind, MEDIA_KINDS } from './file-kinds';
+import { extensionOf, fileKind, MEDIA_KINDS } from '../shared/file-kinds';
 
-// neuron-file:// serves workspace images, video and audio to the app's own
-// windows, so <img>, <video> and <audio> can stream them (with seeking)
-// instead of carrying whole files over IPC.
-//
+// neuron-file:// serves workspace images, video and audio to the app's windows
+// so media can stream with seeking instead of crossing IPC whole.
 //   neuron-file://w/<windowId>/<token>/<encodeURIComponent(relative path)>
-//
-// The token is minted per window when it is created and is only ever handed
-// to that window's main frame. A request cannot say who sent it, so the token
-// is what proves it came from that window: a view or browser webview runs in
-// its own session, where this scheme is not registered at all, and could not
-// guess the token if it were.
+// The per-window token goes only to that window's main frame and is what proves
+// a request came from it (requests cannot say who sent them). Views and browser
+// webviews run in their own session, without this scheme, and could not guess it.
 
 export const FILE_SCHEME = 'neuron-file';
 

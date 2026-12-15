@@ -23,7 +23,7 @@ Notes render a `.db` inline with `<DbView path="@Planner.db" table="tasks" view=
 `notes:read` bridge as the DbSurface editor and re-reads on `notes:changed`, so
 the embed tracks external edits live. It is **read-only** — the same URL
 allowlist and the invalid/missing states apply; editing happens in the `.db`
-tab. Code: `src/renderer/components/DbView.tsx`, wired into the MDX parser in
+tab. Code: `src/renderer/features/database/DbView.tsx`, wired into the MDX parser in
 `MDXPreview.tsx` alongside `<Badge>`/`<Callout>`.
 
 > **Removed:** the earlier `.vw` block-view dashboards were replaced by HTMX
@@ -100,8 +100,8 @@ can only reach the world through the named preload methods. Within that,
 surface documents are treated as **untrusted input** — synced and shared
 workspaces mean the current user may not have written them.
 
-Enforced by `src/renderer/lib/view-security.ts` (checked by
-`node tools/view-security.test.mjs`):
+Enforced by `src/renderer/features/html-views/view-security.ts` (checked by
+`node tools/unit/view-security.test.mjs`):
 
 - **URL allowlist** — `href`/`src` in `.db` link cells and `.canvas` link
   cards render only `http:`, `https:`, or `mailto:` URLs (≤ 2048 chars).

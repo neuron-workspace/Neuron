@@ -1,0 +1,12 @@
+{
+  "rendererImportsFromMain": 0,
+  "mainLines": 462,
+  "appLines": 412,
+  "unusedUiFiles": 0,
+  "unreferencedSourceFiles": 0,
+  "filesOver600Lines": 11,
+  "toolsEntries": 5,
+  "mainEntries": 29,
+  "rendererLibEntries": 10,
+  "maxCommentBlock": 8
+}

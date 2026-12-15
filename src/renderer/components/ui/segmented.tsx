@@ -1,13 +1,9 @@
 import type { ReactNode } from 'react';
 
 /**
- * The app's one this-or-that switch.
- *
- * Before this there were three: a dropdown of checkbox items for the editor's
- * view modes, a row of bare buttons for the same three modes in a layout
- * workspace, and `.mode-switch` for surfaces and databases. Same decision, three
- * shapes, three sets of words -- the thing the product register calls out by
- * name. The styling lives in index.css so a caller cannot drift from it.
+ * The app's one this-or-that switch, replacing three shapes of the same
+ * decision (view-mode dropdown, bare buttons, `.mode-switch`). The styling
+ * lives in index.css so a caller cannot drift from it.
  */
 export interface SegmentedOption<T extends string> {
   value: T;

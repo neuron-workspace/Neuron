@@ -98,7 +98,9 @@
   font-synthesis: none;
 }
 
-* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--divider) transparent; caret-color: var(--accent); }
+* { corner-shape: squircle; box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--divider) transparent; caret-color: var(--accent); }
+
+.rounded-full { corner-shape: round; }
 
 html,
 body,
@@ -175,7 +177,7 @@ body.platform-darwin .status-bar {
 .resize-handle:focus-visible { outline-offset: -2px; }
 .resize-handle-v { width: var(--shell-gap); min-width: 6px; cursor: col-resize; }
 .resize-handle-h { height: var(--shell-gap); min-height: 6px; cursor: row-resize; }
-.shell-workspace { padding: var(--shell-gap); }
+.shell-workspace { padding: var(--shell-gap); padding-bottom: 2px; }
 .shell-workspace > nav { margin-right: var(--shell-gap); }
 .shell-card { background: var(--canvas); border: 1px solid var(--divider); border-radius: var(--card-radius); overflow: hidden; }
 .zen .shell-workspace { padding: 0; }
@@ -284,8 +286,11 @@ body.platform-darwin .status-bar {
 .field:hover { border-color: color-mix(in oklch, var(--divider) 55%, var(--ink-muted)); }
 .field:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 1px var(--accent); }
 
+.tree-children { position: relative; animation: tree-reveal 140ms var(--ease-out); }
+.tree-children::before { content: ""; position: absolute; left: var(--tree-guide-left); top: 2px; bottom: 2px; border-left: 1px solid var(--divider); pointer-events: none; }
+@keyframes tree-reveal { from { opacity: 0; transform: translateY(-2px); } to { opacity: 1; transform: none; } }
 .note-row {
-  min-height: 28px;
+  min-height: 30px;
   border: 1px solid transparent;
   border-radius: 6px;
   color: var(--ink-secondary);
@@ -336,6 +341,7 @@ body.platform-darwin .status-bar {
   width: 6px;
   height: 6px;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent) 15%, transparent);
 }
@@ -384,9 +390,9 @@ body.platform-darwin .status-bar {
 .preview-prose > p + ul,
 .preview-prose :is(.callout-body, .mdx-card, .mdx-flashcard-answer, .mdx-column) > p + :is(ul, ol),
 .preview-prose > p + ol { margin-top: 0.35rem !important; }
-.preview-prose > h1 { font-size: 1.75rem; line-height: 1.25; margin: 2rem 0 0.5rem !important; }
-.preview-prose > h2 { font-size: 1.3rem; line-height: 1.3; margin: 1.9rem 0 0.4rem !important; }
-.preview-prose > h3 { font-size: 1.05rem; line-height: 1.4; margin: 1.4rem 0 0.3rem !important; }
+.preview-prose > h1 { font-size: 1.75rem; line-height: 1.25; margin: 2rem -0.25rem 0.5rem !important; }
+.preview-prose > h2 { font-size: 1.3rem; line-height: 1.3; margin: 1.9rem -0.25rem 0.4rem !important; }
+.preview-prose > h3 { font-size: 1.15rem; line-height: 1.4; margin: 1.4rem -0.25rem 0.3rem !important; }
 .preview-prose > h1:first-child,
 .preview-prose > h2:first-child,
 .preview-prose > h3:first-child { margin-top: 0 !important; }
@@ -395,6 +401,8 @@ body.platform-darwin .status-bar {
 
 .mdx-card .mdx-card,
 .mdx-card .mdx-stat { border: 0; background: transparent; border-radius: 0; }
+
+.mdx-row > * { flex: 1 1 0; min-width: 0; }
 
 /* <Columns>. The gap is an element (the drag handle in Live), 24px wide. */
 .mdx-columns { container-type: inline-size; }
@@ -421,7 +429,7 @@ body.platform-darwin .status-bar {
 
 /* One shape for every kind; only the colour changes. Mixed in srgb over the
    card so every preset gets its tint from its own tokens. The percentages are
-   read back by tools/theme-tokens.test.mjs, which checks the contrast. */
+   read back by tools/unit/theme-tokens.test.mjs, which checks the contrast. */
 .mdx-badge,
 .callout {
   --callout-color: var(--info);
@@ -435,7 +443,7 @@ body.platform-darwin .status-bar {
 .mdx-badge[data-badge-kind="neutral"] { --callout-color: var(--ink-muted); }
 .mdx-badge { border-radius: 4px; color: color-mix(in srgb, var(--callout-color) 85%, var(--ink)); }
 .callout-icon { width: 16px; height: 16px; flex-shrink: 0; color: var(--callout-color); }
-.callout-title { font-size: 13px; line-height: 20px; font-weight: 600; color: var(--ink); }
+.callout-title { font-size: 15px; line-height: 20px; font-weight: 600; color: var(--ink); }
 .callout-body { color: var(--md-text); }
 /* Paragraph hover fills break the callout's even tint; keep Live focus feedback. */
 .preview-prose .callout-body > p:not(:focus) { background: transparent; }
@@ -474,9 +482,10 @@ body.platform-darwin .status-bar {
 .live-edit-action { display: inline-flex; align-items: center; gap: 0.25rem; border-radius: 4px; padding: 0.25rem 0.5rem; font: inherit; cursor: pointer; }
 .live-edit-action:hover { background: var(--surface-hover); }
 .live-edit-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.live-edit-button { position: absolute; top: 0.25rem; right: 0.25rem; z-index: 1; font-size: 0.75rem; line-height: 1.25rem; font-style: normal; font-weight: 400; opacity: 0; pointer-events: none; }
-.live-block:hover > .live-edit-button,
-.live-block:focus-within > .live-edit-button { opacity: 1; pointer-events: auto; }
+.live-block-toolbar { height: 28px; display: flex; justify-content: flex-end; }
+.live-edit-button { font-size: 0.75rem; line-height: 1.25rem; font-style: normal; font-weight: 400; opacity: 0; pointer-events: none; }
+.live-block-wrap:hover > .live-block-toolbar > .live-edit-button,
+.live-block-wrap:focus-within > .live-block-toolbar > .live-edit-button { opacity: 1; pointer-events: auto; }
 .live-block-editor:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
 .live-block-editor .cm-editor { height: auto; }
 .live-block-editor .cm-scroller { height: auto !important; }
@@ -507,6 +516,7 @@ body.platform-darwin .status-bar {
 ::-webkit-scrollbar-thumb {
   background: var(--divider);
   border-radius: 999px;
+  corner-shape: round;
   transition: background-color 160ms var(--ease-out);
 }
 
@@ -612,7 +622,7 @@ html[data-theme='light'] .neuron-logo {
   .vw-content .vw-db tbody tr, .vw-content .vw-icon-btn, .vw-content .vw-newrow { transition: none; }
 }
 
-/* Markdown inside canvas text cards (renderer: src/renderer/canvas/markdown.tsx).
+/* Markdown inside canvas text cards (renderer: src/renderer/features/canvas/markdown.tsx).
    Sizes are em-based so a card's neuron.style fontSize scales everything. */
 .cnv-md-h1 { font-size: 1.3em; font-weight: 600; line-height: 1.3; margin-bottom: 0.25rem; }
 .cnv-md-h2 { font-size: 1.15em; font-weight: 600; line-height: 1.3; margin-bottom: 0.2rem; }
@@ -755,3 +765,36 @@ html[data-theme='light'] .neuron-logo {
 .explorer-note-preview .preview-prose { padding: 0; font-size: 12px; }
 @container (max-width: 719px) { .explorer-preview { display: none; } }
 @container (max-width: 420px) { .explorer-list .explorer-item { grid-template-columns: 16px minmax(0, 1fr) auto; } .explorer-list .explorer-word-count { display: none; } }
+
+/* Keep note content on an opaque theme surface over the backdrop. */
+.reading-column { max-width: 720px; }
+.note-path { position: absolute; top: -24px; left: 0; max-width: 80%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; color: var(--ink-muted); opacity: 0.7; font: 12px/16px sans-serif; }
+[data-background] > .reading-column > .note-path { top: 4px; left: 24px; }
+[data-note-source] .cm-content { position: relative; padding-top: 28px; }
+[data-note-source] .note-path { top: 4px; left: 4px; }
+[data-full-width] .reading-column { max-width: none; }
+[data-full-width] .preview-prose > :is(p, ul, ol) { max-width: 960px; }
+[data-full-width] .preview-prose > hr { margin-left: 0; margin-right: 0; }
+[data-background] { background-attachment: fixed; }
+[data-background] > .reading-column { background: var(--canvas); border: 1px solid var(--divider); padding: 1.5rem; }
+.board-palette, .board-context, .board-bottom { position:absolute; z-index:10; display:flex; align-items:center; gap:4px; padding:5px; background:var(--surface); color:var(--ink); border:1px solid var(--divider); border-radius:14px; box-shadow:0 5px 18px color-mix(in srgb, var(--ink) 14%, transparent); font-size:12px; }
+.board-palette { top:50%; left:12px; transform:translateY(-50%); flex-direction:column; max-height:calc(100% - 12px); overflow-y:auto; }
+.board-palette > * { flex-shrink:0; }
+.board-context { transform:translateX(-50%); max-width:calc(100% - 90px); overflow-x:auto; white-space:nowrap; }
+.board-bottom { right:12px; bottom:12px; }
+.board-button { display:grid; place-items:center; width:34px; height:34px; flex:none; border:0; border-radius:9px; color:var(--ink-secondary); background:transparent; }
+.board-button:hover { background:var(--surface-hover); color:var(--ink); }
+.board-button:disabled { opacity:.4; }
+.board-button svg { width:17px; height:17px; }
+.board-separator { width:24px; height:1px; background:var(--divider); margin:3px 0; }
+.board-context label, .board-bottom label { display:flex; align-items:center; gap:4px; }
+.board-context input, .board-context select, .board-bottom input:not([type=checkbox]) { background:var(--canvas); color:var(--ink); border:1px solid var(--divider); border-radius:6px; padding:3px; }
+.board-context input[type=color] { width:28px; height:28px; padding:2px; }
+.board-context .board-number { width:55px; }
+.board-bottom input:not([type=checkbox]) { width:100px; }
+.board-object { position:absolute; cursor:move; display:flex; white-space:pre-wrap; padding:8px; }
+.board-object textarea { position:relative; width:100%; height:100%; resize:none; background:transparent; color:inherit; font:inherit; border:0; outline:0; text-align:inherit; }
+.board-resize, .board-handle { position:absolute; z-index:2; width:12px; height:12px; background:var(--canvas); border:2px solid var(--accent); border-radius:4px; }
+.board-resize { bottom:-6px; right:-6px; cursor:nwse-resize; }
+.board-handle { border-radius:50%; cursor:crosshair; }
+.board-handle-top { top:-6px; left:calc(50% - 6px); } .board-handle-bottom { bottom:-6px; left:calc(50% - 6px); } .board-handle-left { left:-6px; top:calc(50% - 6px); } .board-handle-right { right:-6px; top:calc(50% - 6px); }

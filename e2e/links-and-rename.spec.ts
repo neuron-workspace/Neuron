@@ -105,7 +105,7 @@ test('creating a duplicate rewrites links that would move, says so, and version 
 test('[[ autocomplete writes the path form for a duplicate name', async ({ page, workspace }) => {
   await addFile(page, workspace, 'team/Meeting Notes.md', '# Team meeting\n');
   await openNote(page, 'Draft.md');
-  await page.getByRole('button', { name: 'Split', exact: true }).first().click();
+  await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('split').charAt(0).toUpperCase() + ('split').slice(1), exact: true }).click();
   const source = page.locator('.cm-content').first();
   await source.click();
   await page.keyboard.press('Control+End');
@@ -121,7 +121,7 @@ test('[[ autocomplete writes the path form for a duplicate name', async ({ page,
 test('[[ autocomplete in Live offers both duplicates and writes the path form for the farther one', async ({ page, workspace }) => {
   await addFile(page, workspace, 'team/Meeting Notes.md', '# Team meeting\n');
   await openNote(page, 'Draft.md');
-  await page.getByRole('button', { name: 'Live', exact: true }).first().click();
+  await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('live').charAt(0).toUpperCase() + ('live').slice(1), exact: true }).click();
   // The empty paragraph after the heading, typed into in place.
   const line = page.locator('article.preview-prose [contenteditable="true"]').last();
   await line.click();
@@ -153,8 +153,9 @@ test('an alias link opens the note that declares it', async ({ page }) => {
 
 test('F2 renames the open file: the tab and its text stay, and a link in another note follows', async ({ page, workspace }) => {
   await openNote(page, 'Rename Me.md');
-  await page.getByRole('button', { name: 'Split', exact: true }).first().click();
-  await page.locator('.cm-content').first().click();
+  await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('split').charAt(0).toUpperCase() + ('split').slice(1), exact: true }).click();
+  const source = page.getByLabel('Note source', { exact: true });
+  await source.locator('.cm-content').click();
   await page.keyboard.press('Control+End');
   await page.keyboard.type('typed before the rename');
 
@@ -165,8 +166,11 @@ test('F2 renames the open file: the tab and its text stay, and a link in another
   await name.press('Enter');
   await expect(dialog).toHaveCount(0);
 
-  await expect(page.getByLabel('Note path')).toHaveAttribute('title', 'Renamed Note.md');
-  await expect(page.locator('.cm-content').first()).toContainText('typed before the rename');
+  const tabs = page.getByRole('navigation', { name: 'Open notes' });
+  await expect(tabs.getByRole('button', { name: 'Renamed Note', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(source.getByLabel('Note path')).toHaveAttribute('title', 'Renamed Note.md');
+  await expect(page.locator('.reading-column').getByLabel('Note path')).toHaveAttribute('title', 'Renamed Note.md');
+  await expect(source.locator('.cm-content')).toContainText('typed before the rename');
   await expect.poll(() => read(workspace, 'Renamed Note.md')).toContain('typed before the rename');
   expect(read(workspace, 'Rename Me.md')).toBeNull();
   await expect.poll(() => read(workspace, 'Points.md')).toBe('# Points\n\n[[Renamed Note]]\n');

@@ -1,3 +1,4 @@
+import { builtinManifestsById } from './manifests';
 import { useCallback, useEffect, useState } from 'react';
 import { History, RotateCcw, Trash2, Pencil } from 'lucide-react';
 import type { HostRuntime, PluginModule } from '../types';
@@ -172,14 +173,7 @@ function VersionHistoryPanel({ host }: { host: HostRuntime }) {
 }
 
 const versionHistory: PluginModule = {
-  manifest: {
-    id: 'version-history',
-    name: 'Version history',
-    version: '1.0.0',
-    description:
-      'Restore an earlier version of the open note. Neuron records the previous contents before every save and before any delete; the copies stay on this machine, outside your workspace.',
-    category: 'editor',
-  },
+  manifest: builtinManifestsById['version-history'],
   activate(host) {
     host.registerPanel({
       id: 'version-history',

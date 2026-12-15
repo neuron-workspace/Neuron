@@ -1,16 +1,10 @@
+import { builtinManifestsById } from './manifests';
 import { Zap } from 'lucide-react';
 import type { PluginModule } from '../types';
-import Automations from '../../components/Automations';
+import Automations from '../../shell/Automations';
 
 const automations: PluginModule = {
-  manifest: {
-    id: 'automations',
-    name: 'Automations',
-    version: '1.0.0',
-    author: 'Neuron',
-    description: 'Save and run named command sequences in the active workspace.',
-    category: 'integration',
-  },
+  manifest: builtinManifestsById['automations'],
   activate(host) {
     host.registerPanel({
       id: 'automations.panel',

@@ -87,7 +87,7 @@ test('a view with no capabilities asks first; an edit on disk stops it and asks 
   expect(await pollView<string>(app, `document.getElementById('marker')?.textContent ?? ''`, (v) => v === 'version three')).toBe('version three');
 });
 
-test('Stop trusting from the view menu asks again; Workspace settings lists the view and Remove works', async ({ page }) => {
+test('Stop trusting from the view menu asks again; Workspace settings lists the view and Remove works', async ({ app, page }) => {
   await openAndTrust(page, 'Plain');
 
   // Stop trusting confirms in place, then stops the view and shows the prompt.
@@ -109,7 +109,7 @@ test('Stop trusting from the view menu asks again; Workspace settings lists the 
   await expect(page.locator('webview')).toHaveCount(1);
 
   // The workspace's trusted views are listed, with a Remove for each.
-  const dialog = await openWorkspaceSettings(page, 'general');
+  const dialog = await openWorkspaceSettings(app, page, 'general');
   const list = dialog.locator('[data-trusted-views]');
   await expect(list).toContainText('Trusted HTML views');
   const row = list.locator('[data-trusted-view="Plain.html"]');
@@ -119,8 +119,6 @@ test('Stop trusting from the view menu asks again; Workspace settings lists the 
   await row.getByRole('button', { name: 'Remove Plain.html' }).click();
   await expect(row).toHaveCount(0);
   await expect(list).toContainText('No views are trusted yet.');
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(dialog).toHaveCount(0);
 
   // The open view stopped and asks again.
   await expect(prompt(page)).toBeVisible();

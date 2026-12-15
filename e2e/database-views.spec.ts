@@ -1,4 +1,5 @@
 import { test, expect, openNote } from './fixtures';
+import { timeStep } from './timing';
 import type { Page } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -63,35 +64,50 @@ test('a card moves between columns and within one from its context menu', async 
   await expect(card(page, 't15')).toBeFocused();
 });
 
-test('a card dragged with the pointer lands in another column', async ({ page, workspace }) => {
+test('a card dragged with the pointer lands in another column without shifting layout', async ({ page, workspace }) => {
   await openTasks(page);
   await page.getByRole('button', { name: 'Board', exact: true }).click();
 
   // "Profile the slow list screen" is In progress.
   const source = card(page, 't10');
-  // Each column scrolls on its own, and t10 is third in a short one: bring it
-  // into view, or the pointer presses on nothing.
   await source.scrollIntoViewIfNeeded();
   const box = (await source.boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  try {
-    await page.mouse.move(box.x + box.width / 2 + 15, box.y + box.height / 2 + 15, { steps: 5 });
-    // The "No Status" column opens as a drop target once the drag starts and
-    // shifts the others, so measure the target only now.
-    await expect(column(page, '')).toBeVisible();
-    const target = (await column(page, 'todo').boundingBox())!;
-    const x = target.x + target.width / 2;
-    const y = target.y + 40;
-    await page.mouse.move(x, y, { steps: 10 });
-    // A real pointer keeps sending dragover while it rests on a target; the
-    // synthetic drag sends one per move, so move again inside the column.
-    await page.mouse.move(x, y + 6, { steps: 3 });
-  } finally {
-    await page.mouse.up();
-  }
-  await expect.poll(() => rowOf(workspace, 't10').values.status).toBe('todo');
-  await expect(column(page, 'todo').locator('[data-card-id="t10"]')).toHaveCount(1);
+  const beforeTodo = (await column(page, 'todo').boundingBox())!;
+  await timeStep('database-drag', 'pointer-drag-and-save', async () => {
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    try {
+      await page.mouse.move(box.x + box.width / 2 + 15, box.y + box.height / 2 + 15, { steps: 5 });
+      // Picking up a card must not spawn "No Status" or shift columns.
+      await expect(column(page, '')).toHaveCount(0);
+      const duringTodo = (await column(page, 'todo').boundingBox())!;
+      expect(Math.abs(duringTodo.x - beforeTodo.x)).toBeLessThan(1);
+      const x = duringTodo.x + duringTodo.width / 2;
+      const y = duringTodo.y + 40;
+      await page.mouse.move(x, y, { steps: 10 });
+      await page.mouse.move(x, y + 6, { steps: 3 });
+      await expect(column(page, 'todo').locator('[data-drop-line]')).toBeVisible();
+    } finally {
+      await page.mouse.up();
+    }
+    await expect.poll(() => rowOf(workspace, 't10').values.status).toBe('todo');
+    await expect(column(page, 'todo').locator('[data-card-id="t10"]')).toHaveCount(1);
+  });
+});
+
+test('all 5 status columns show together without clipping', async ({ page, workspace }) => {
+  const file = join(workspace, 'Planner.db');
+  const data = JSON.parse(readFileSync(file, 'utf-8'));
+  data.tables.tasks.schema.properties.status.options.push({ id: 'review', name: 'In review', color: '#9c6ade' });
+  data.tables.tasks.view = { mode: 'board' };
+  writeFileSync(file, JSON.stringify(data));
+  await openTasks(page);
+  await expect(page.locator('[data-board-column]')).toHaveCount(5);
+  const last = await column(page, 'review').boundingBox();
+  const main = await page.locator('main').last().boundingBox();
+  expect(last).not.toBeNull();
+  expect(main).not.toBeNull();
+  expect(last!.x + last!.width).toBeLessThanOrEqual(main!.x + main!.width + 2);
 });
 
 test('gallery cards show a title, a preview and chips, and card properties persist', async ({ page, workspace }) => {

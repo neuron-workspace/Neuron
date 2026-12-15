@@ -10,7 +10,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import type { Session } from 'electron';
-import { cookieDomainMatches, normalizeCookieDomain } from './cookie-domain';
+import { cookieDomainMatches, normalizeCookieDomain } from '../shared/cookie-domain';
 
 // sql.js is a UMD/WASM module; require keeps it out of the type system.
 // eslint-disable-next-line @typescript-eslint/no-var-requires

@@ -166,7 +166,7 @@ npx playwright test e2e/integration/<feature>.spec.ts
 ```
 
 A pull request into `dev` runs the unit tests and the integration spec of each
-feature it touches (`e2e/integration/<feature>.spec.ts`; `tools/affected-e2e.mjs`
+feature it touches (`e2e/integration/<feature>.spec.ts`; `tools/scripts/affected-e2e.mjs`
 says which), or `npm run test:e2e:integration` for shared code. The full suite,
 `npm run test:e2e`, is for preparing `dev` → `test`. The E2E specs need a desktop
 session and use throwaway copies of the demo workspace. For visible changes, also exercise the affected flow in the running

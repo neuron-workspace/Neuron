@@ -11,7 +11,7 @@ test.setTimeout(180_000);
 // an ES module shared with the plain-Node benchmark. Wrapped in a fixture
 // function because Playwright reads a bare function in test.use as one.
 test.use({ prepareWorkspace: async ({}, use) => use(async (directory: string) => {
-  const { generateWorkspace } = await import(pathToFileURL(join(__dirname, '..', 'tools', 'scale-fixture.mjs')).href);
+  const { generateWorkspace } = await import(pathToFileURL(join(__dirname, '..', 'tools', 'scripts', 'scale-fixture.mjs')).href);
   generateWorkspace(directory, { notes: NOTES, avgBytes: 2048, linksPerNote: 4, tags: 20, dbRows: 10000, canvasNodes: 1000 });
 }) });
 

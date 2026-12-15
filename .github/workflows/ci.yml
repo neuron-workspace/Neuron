@@ -17,7 +17,7 @@ jobs:
   # - dev (pushes, and pull requests into it): typecheck, unit tests and build
   #   on all three platforms, plus only the integration specs
   #   (e2e/integration/<feature>.spec.ts) for the features the change touches,
-  #   chosen by tools/affected-e2e.mjs. Shared or unmapped code runs every
+  #   chosen by tools/scripts/affected-e2e.mjs. Shared or unmapped code runs every
   #   integration spec, never the detailed ones, and there is no packaged smoke
   #   test. A failure the full suite finds at dev -> test is fixed on a branch
   #   into dev.
@@ -92,7 +92,7 @@ jobs:
           elif [ -n "$unknown" ]; then
             echo specs=all >> "$GITHUB_OUTPUT"
           else
-            echo "specs=$(printf '%s\n' "$changed" | node tools/affected-e2e.mjs)" >> "$GITHUB_OUTPUT"
+            echo "specs=$(printf '%s\n' "$changed" | node tools/scripts/affected-e2e.mjs)" >> "$GITHUB_OUTPUT"
           fi
 
   # Security checks go first. Windows and Linux start only when both pass, so a

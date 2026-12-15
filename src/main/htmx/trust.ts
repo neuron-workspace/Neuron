@@ -1,19 +1,9 @@
-// Trust for HTML views is bound to content (7B). A view is trusted as one exact
-// version: its HTML file, its manifest, and every workspace file the view
-// server would serve to it as code or style. Change any of them and the view
-// asks again; the server refuses a changed file even under a running view.
-//
-// The set is exactly what server.ts serves from the workspace to a view:
-//   - the view document itself (GET /views/{sid}/document),
-//   - its manifest, the one loadManifest() reads (primary, else legacy),
-//   - every .neuron/styles/<name>.css (GET /views/{sid}/styles/<name>.css),
-//   - every .neuron/fragments/<name>.html (GET /api/v1/fragments/<name>);
-//     htmx runs <script> tags in a swapped fragment, so a fragment is code.
-// Not in it: htmx.js, neuron.js and neuron.css (bundled with Neuron, not
-// workspace files), .neuron/variables.json (data: every value is HTML-escaped
-// where it is interpolated), and file/API reads (JSON data the view asked for).
-//
-// Electron-free so the unit suite can run it in plain Node.
+// Trust for HTML views is bound to content (7B): one exact version of the view
+// document, its manifest (loadManifest()), every .neuron/styles/*.css and every
+// .neuron/fragments/*.html (htmx runs <script> in fragments: code). Change any
+// and the view asks again; the server refuses a changed file under a running
+// view. Not in it: bundled htmx.js/neuron.js/neuron.css, variables.json
+// (HTML-escaped data), file/API reads. Electron-free for plain-Node tests.
 
 import * as fs from 'fs';
 import { openSafeSync } from '../safe-fs';

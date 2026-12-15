@@ -28,12 +28,9 @@ export function uniqueRecents(recent: string[], current: string | null, key: (di
 }
 
 /**
- * The recent list to keep at startup.
- *
- * A folder that is not there is kept: it may be on a USB or network drive that
- * is not connected yet, and dropping it here used to forget it for good. Only
- * folders inside Neuron's installation go (updates replace them), and two
- * spellings of one folder become one entry.
+ * The recent list to keep at startup. A missing folder is kept (a USB or
+ * network drive may not be connected yet); only folders inside Neuron's
+ * installation go (updates replace them), and two spellings become one entry.
  */
 export function startupRecents(recent: unknown, isInstall: (dir: string) => boolean, key: (dir: string) => string = folderKey): string[] {
   const dirs = Array.isArray(recent) ? recent.filter((dir): dir is string => typeof dir === 'string' && dir.length > 0) : [];
@@ -43,12 +40,9 @@ export function startupRecents(recent: unknown, isInstall: (dir: string) => bool
 const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 /**
- * Custom workspace names keyed by folder identity rather than by spelling.
- *
- * Run once at startup over names saved under whatever spelling the folder had
- * when it was renamed. When two spellings of one folder both have a name, the
- * one saved later wins: names were only ever added at the end, so that is the
- * later key in the stored object.
+ * Custom workspace names keyed by folder identity, not spelling (run once at
+ * startup). When two spellings both have a name the later-saved wins: names
+ * were only appended, so that is the later key in the stored object.
  */
 export function keyNames(names: unknown, key: (dir: string) => string = folderKey): Record<string, string> {
   const keyed: Record<string, string> = {};

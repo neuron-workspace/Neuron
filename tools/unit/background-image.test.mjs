@@ -1,0 +1,14 @@
+﻿import assert from 'node:assert/strict';
+import { build } from 'esbuild';
+const result = await build({ entryPoints: ['src/renderer/features/editor/background-image.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
+const { imageUrl, imageStyle } = await import('data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].contents).toString('base64'));
+globalThis.window = { electronAPI: { fileUrl: path => `workspace:${path}` } };
+assert.equal(imageUrl('../images/scene.png', 'notes/page.mdx'), 'workspace:images/scene.png');
+assert.equal(imageUrl('scene.jpg', 'notes/page.md'), 'workspace:notes/scene.jpg');
+assert.equal(imageUrl('https://example.com/a.png', 'notes/page.md'), 'https://example.com/a.png');
+for (const url of ['http://example.com/a.png', 'javascript:alert(1)', '//example.com/a.png', '../../secret.png', 'file:///a.png', 'note.md', 'a.png?x=1']) assert.equal(imageUrl(url, 'notes/page.md'), null, url);
+assert.equal(imageStyle('workspace:image.png').backgroundImage, 'url("workspace:image.png")');
+assert.equal(imageStyle(null), undefined);
+const menu = await build({ entryPoints: ['src/renderer/features/editor/InsertMenu.tsx'], bundle: true, write: false, platform: 'node', format: 'esm', jsx: 'automatic' });
+const { snippetFor } = await import('data:text/javascript;base64,' + Buffer.from(menu.outputFiles[0].contents).toString('base64'));
+assert.deepEqual(snippetFor('image-card', null).lines, ['<Card image="" title="Image card">', 'Write here.', '</Card>']);

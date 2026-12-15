@@ -83,3 +83,14 @@ test('a Mermaid file draws its diagram', async ({ page, workspace }) => {
   await expect(page.locator('[data-mermaid-diagram] svg')).toBeVisible();
   await expect(page.locator('[data-mermaid-diagram]')).toContainText('Diagram');
 });
+
+test('a board creates and saves an editable sticky', async ({ page, workspace }) => {
+  writeFileSync(join(workspace, 'Ideas.board'), JSON.stringify({ format: 'neuron-board', version: 1, objects: [], connectors: [], frameOrder: [] }));
+  await openNote(page, 'Ideas.board');
+  const board = page.locator('[data-board-surface]');
+  await board.getByRole('button', { name: 'Add sticky' }).click();
+  await board.locator('[data-board-object]').dblclick();
+  await board.getByLabel('Text', { exact: true }).fill('Idea');
+  await board.getByLabel('Text', { exact: true }).blur();
+  await expect.poll(() => JSON.parse(readFileSync(join(workspace, 'Ideas.board'), 'utf8')).objects[0]?.text).toBe('Idea');
+});

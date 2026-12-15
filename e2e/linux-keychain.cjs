@@ -1,16 +1,9 @@
 // Preloaded (`-r`) into the end-to-end app on the Linux runner, by e2e/fixtures.ts.
 //
-// Playwright starts Electron with its own preload first, and that preload calls
-// app.commandLine.appendSwitch('password-store', 'basic') (with the rest of its
-// Chromium test switches). A later appendSwitch replaces the value, so its
-// "basic" beat the `--password-store=gnome-libsecret` that fixtures.ts passed
-// on the command line: the app came up with Chromium's plain-text store, saw no
-// keychain, and the key tests skipped while ci.yml's own probe (plain
-// `electron`, no Playwright) found gnome-libsecret on the same session bus.
-//
-// This runs after Playwright's preload and before the app, so the keychain ci.yml
-// starts is the one the app gets. It selects a real backend; it does not fake
-// encryption, and it is never loaded outside Linux CI.
+// Playwright's own preload appends `--password-store=basic`, and a later switch
+// wins over the `gnome-libsecret` fixtures.ts passes, so the key tests skipped.
+// This runs after that preload and before the app, restoring the keychain
+// ci.yml starts. A real backend, no faked encryption; Linux CI only.
 const path = require('node:path');
 const { app } = require('electron');
 

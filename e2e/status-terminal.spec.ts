@@ -1,4 +1,4 @@
-import { test, expect, openNote, setPluginEnabled } from './fixtures';
+import { test, expect, openNote, openSettings, setPluginEnabled } from './fixtures';
 import type { Page } from '@playwright/test';
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -44,14 +44,13 @@ test('with the Terminal plugin off, the button asks to enable it and opens the p
   const button = page.getByRole('button', { name: 'Enable the Terminal plugin', exact: true });
   await expect(button).toBeVisible();
   await expect(button).toHaveAttribute('aria-pressed', 'false');
-  await button.click();
-  const dialog = page.locator('[data-workspace-settings]');
-  await expect(dialog).toHaveAttribute('data-workspace-settings', 'plugins');
+  // Plugins live in the Settings window, which the button brings forward at Plugins.
+  const settings = await openSettings(app, page, 'plugins', () => button.click());
   await expect(page.locator('.xterm')).toHaveCount(0);
   // Back on, the button is a terminal toggle again.
-  await dialog.getByPlaceholder('Search plugins').fill('Workspace Terminal');
-  await dialog.getByRole('switch', { name: 'Enable Workspace Terminal' }).setChecked(true);
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  const plugins = settings.locator('[data-settings-section="plugins"]');
+  await plugins.getByPlaceholder('Search plugins').fill('Workspace Terminal');
+  await plugins.getByRole('switch', { name: 'Enable Workspace Terminal' }).setChecked(true);
   await expect(page.getByRole('button', { name: 'Show terminal', exact: true })).toBeVisible();
 });
 
@@ -65,13 +64,13 @@ test.describe('the status bar save state', () => {
     await page.locator('p[data-live-line]').filter({ hasText: 'Some text.' }).click();
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End');
     await page.keyboard.insertText(text);
-    await page.getByRole('button', { name: 'Live', exact: true }).first().focus();
+    await page.getByLabel('View mode').first().focus();
   }
 
   test('goes Saving… then Saved, and says Save failed when the write fails', async ({ page, workspace }) => {
     const file = join(workspace, 'note.md');
     await openNote(page, 'note.md');
-    await page.getByRole('button', { name: 'Live', exact: true }).first().click();
+    await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('live').charAt(0).toUpperCase() + ('live').slice(1), exact: true }).click();
     const status = page.locator('footer.status-bar');
     await expect(status).toContainText('Saved locally');
 

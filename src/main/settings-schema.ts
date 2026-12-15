@@ -1,27 +1,20 @@
 // What the renderer may write through settings:set, key by key (Sync Phase 0, P0-2).
 //
-// Renderer code is not sandboxed: plugins run in it (risk R3). Before this, any
-// renderer code could write any value under any key that was not reserved, so a
-// plugin could repoint the workspace to reopen, or -- once sync exists -- its
-// configuration. Now every key the app writes has a rule here, an unknown key is
-// refused, and a value that does not fit its key is refused before anything is
-// written. Keys main alone writes are refused outright.
-//
-// Pure: no Electron, no file system, so the table is unit-tested on its own
-// (tools/settings-schema.test.mjs).
+// Renderer code is not sandboxed: plugins run in it (risk R3), so every key has
+// a rule here, unknown keys and misfit values are refused before anything is
+// written, and keys main alone writes are refused outright (else a plugin could
+// repoint the workspace or sync configuration). Pure, so unit-tested alone
+// (tools/unit/settings-schema.test.mjs).
 
 export type SettingsVerdict = { ok: true } | { ok: false; error: string };
 
 /**
- * Keys only main writes. The renderer may read some of them (settings:get), but
- * never write them:
- * - `__secrets`: the encrypted key store (settings:set-secret writes it).
- * - `htmxViewApprovals`: which HTML views are trusted (the trust prompt in main).
- * - `sync`: sync configuration (D41). Nothing writes it yet; reserved now so a
- *   renderer write can never get there first.
- * - `repositories`, `seededDemo`, `connectorSecretsMigrated`: main's own state.
- *   A renderer that could write `repositories.current` could choose the folder
- *   the next launch opens.
+ * Keys only main writes (the renderer may read some via settings:get):
+ * - `__secrets`: encrypted key store (settings:set-secret writes it).
+ * - `htmxViewApprovals`: which HTML views are trusted (main's trust prompt).
+ * - `sync` (D41): reserved so a renderer write can never get there first.
+ * - `repositories`, `seededDemo`, `connectorSecretsMigrated`: main's state; a
+ *   writable `repositories.current` would choose the next launch's folder.
  */
 export const MAIN_ONLY_SETTINGS_KEYS: readonly string[] = [
   '__secrets', 'htmxViewApprovals', 'sync', 'repositories', 'seededDemo', 'connectorSecretsMigrated',

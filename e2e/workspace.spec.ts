@@ -46,7 +46,7 @@ test('frontmatter renders as editable properties', async ({ page, workspace }) =
   const file = join(workspace, 'properties', 'project-atlas.mdx');
   const before = readFileSync(file, 'utf8');
   await openNote(page, 'properties/project-atlas.mdx');
-  await page.getByRole('button', { name: 'Live', exact: true }).first().click();
+  await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('live').charAt(0).toUpperCase() + ('live').slice(1), exact: true }).click();
   const props = page.locator('[aria-label="Document properties"]');
   await expect(props).toBeVisible();
   // Text reads as part of the document until its control is activated.
@@ -75,7 +75,7 @@ test('properties wrap at 720px, collapse and keep typed value controls', async (
   ].join('\n'));
   await page.getByRole('button', { name: 'Refresh explorer' }).click();
   await openNote(page, 'property-states.mdx');
-  await page.getByRole('button', { name: 'Live', exact: true }).first().click();
+  await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('live').charAt(0).toUpperCase() + ('live').slice(1), exact: true }).click();
   const props = page.getByRole('region', { name: 'Document properties', exact: true });
   await props.evaluate((element) => { element.style.width = '720px'; element.style.maxWidth = '100%'; });
   await expect(props).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
@@ -96,7 +96,7 @@ test('properties wrap at 720px, collapse and keep typed value controls', async (
   await props.getByRole('button', { name: /^Properties ·/ }).click();
   await expect(props.getByLabel('Description', { exact: true })).toBeVisible();
   await expect.poll(() => readFileSync(file, 'utf8')).toContain('2026-11-19');
-  await page.getByRole('button', { name: 'Reading', exact: true }).first().click();
+  await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: 'Read', exact: true }).click();
   await expect(props.getByRole('button', { name: 'Add property', exact: true })).toHaveCount(0);
   await expect(props.getByRole('link', { name: 'example.com' })).toBeVisible();
 });
@@ -105,7 +105,7 @@ test('a note with fullWidth and one other property shows one row and no header',
   writeFileSync(join(workspace, 'one-prop.mdx'), ['---', 'fullWidth: true', 'status: Draft', '---', '', '# One prop'].join('\n'));
   await page.getByRole('button', { name: 'Refresh explorer' }).click();
   await openNote(page, 'one-prop.mdx');
-  await page.getByRole('button', { name: 'Live', exact: true }).first().click();
+  await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('live').charAt(0).toUpperCase() + ('live').slice(1), exact: true }).click();
   const props = page.getByRole('region', { name: 'Document properties', exact: true });
   await expect(props.getByLabel('Status', { exact: true })).toHaveText('Draft');
   await expect(props.getByRole('button', { name: /^Properties ·/ })).toHaveCount(0);
@@ -118,7 +118,7 @@ test('invalid YAML uses the error callout and retains its source action',async (
   const file = join(workspace, 'properties', 'invalid-yaml.md');
   const before = readFileSync(file);
   await openNote(page, 'properties/invalid-yaml.md');
-  await page.getByRole('button', { name: 'Live', exact: true }).first().click();
+  await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('live').charAt(0).toUpperCase() + ('live').slice(1), exact: true }).click();
   const error = page.getByRole('region', { name: 'Document properties (error)', exact: true });
   await expect(error).toHaveClass(/callout/);
   await expect(error).toHaveAttribute('data-callout-kind', 'error');

@@ -1,21 +1,10 @@
+import { builtinManifestsById } from './manifests';
 import { Sparkles } from 'lucide-react';
 import type { PluginModule } from '../types';
 import AssistantPanel from './AssistantPanel';
 
 const aiOpenai: PluginModule = {
-  manifest: {
-    id: 'ai-openai',
-    name: 'OpenAI Assistant',
-    version: '1.0.0',
-    author: 'Neuron',
-    description: 'Chat with OpenAI GPT models about the note you are editing. Calls the OpenAI API through the desktop app.',
-    category: 'ai',
-    connector: { id: 'openai', name: 'OpenAI', description: 'OpenAI GPT models, with your API key.' },
-    configSchema: [
-      { key: 'apiKey', label: 'OpenAI API key', type: 'password', placeholder: 'sk-proj-…', description: 'Stored in the main process. It is never readable by the app UI or by any plugin, including this one.' },
-      { key: 'model', label: 'Model', type: 'text', placeholder: 'gpt-4o', description: 'Optional. Defaults to gpt-4o.' },
-    ],
-  },
+  manifest: builtinManifestsById['ai-openai'],
   activate(host) {
     host.registerPanel({
       id: 'ai-openai.assistant',

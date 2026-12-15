@@ -44,7 +44,8 @@ test('a saved layout shows a dot once changed, and Update and Delete name it in 
   await expect(page.getByRole('button', { name: 'Delete “Drafting”', exact: true })).toBeVisible();
 
   // A change to the arrangement: the dot appears, and Update is offered by name.
-  await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
+  await page.getByRole('button', { name: 'Customize layout' }).click();
+  await page.getByRole('menuitem', { name: 'Hide sidebar', exact: true }).click();
   await expect(sidebar(page)).toHaveCount(0);
   await expect(dot).toHaveCount(1);
   // The press outside closed the menu; wait for that before opening it again.

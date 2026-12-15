@@ -20,11 +20,9 @@ type GlobToken = { kind: 'char'; ch: string } | { kind: 'one' } | { kind: 'star'
  * Compile a glob (`Projects/**`, `*.md`, `data/?.csv`) to an anchored matcher.
  * `**` matches anything, `**\/` also zero folders, `*` any run within one
  * folder name, `?` one character other than `/`; everything else is literal.
- *
- * Not a RegExp: globs also come from a view's own query string, and a
- * backtracking regex built from one (`a?a?a?...` or `*a*a*a...`) can hold the
- * main thread for minutes. This runs every possible position at once, so a
- * test costs at most pattern length x path length steps.
+ * Not a RegExp: globs also come from a view's query string, and a backtracking
+ * regex (`a?a?a?...`, `*a*a*a...`) can hold the main thread for minutes. This
+ * tracks every position at once: at most pattern x path steps.
  */
 export function compileGlob(pattern: string): GlobMatcher {
   const tokens: GlobToken[] = [];

@@ -13,7 +13,7 @@ const graph = (page: Page) => page.getByRole('complementary', { name: 'Workspace
 
 /** Open the graph and wait for Sigma to draw it, or for the no-WebGL message. Returns whether it drew. */
 async function showGraph(page: Page): Promise<{ drawn: boolean; canvas: Locator }> {
-  await page.getByRole('button', { name: 'Show graph', exact: true }).click();
+  await page.getByRole('button', { name: 'Graph', exact: true }).click();
   const canvas = graph(page).locator('[data-graph-canvas]');
   const nodes = canvas.locator('canvas.sigma-nodes');
   const alert = graph(page).getByRole('alert');
@@ -40,7 +40,7 @@ test('the toolbar opens the graph, which draws every note or says it needs WebGL
   }
   await graph(page).getByRole('button', { name: 'Hide graph' }).click();
   await expect(graph(page)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Show graph', exact: true }).click();
+  await page.getByRole('button', { name: 'Graph', exact: true }).click();
   await expect(graph(page)).toBeVisible();
 });
 
@@ -63,7 +63,7 @@ test.describe('without WebGL', () => {
   test.use({ launchArgs: ['--disable-gpu', '--disable-software-rasterizer'] });
 
   test('the graph says it needs WebGL, and notes still open beside it', async ({ page }) => {
-    await page.getByRole('button', { name: 'Show graph', exact: true }).click();
+    await page.getByRole('button', { name: 'Graph', exact: true }).click();
     await expect(graph(page).getByRole('alert')).toHaveText(NO_WEBGL);
     await expect(graph(page).locator('canvas')).toHaveCount(0);
     await openNote(page, 'alpha.md');

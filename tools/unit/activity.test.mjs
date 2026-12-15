@@ -1,0 +1,55 @@
+import { build } from 'esbuild';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { tmpdir } from 'node:os';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import assert from 'node:assert/strict';
+
+const repo = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
+const bundlePath = path.join(repo, 'tools/.activity-test.mjs');
+const bundle = await build({ entryPoints: [path.join(repo, 'src/main/ipc/activity.ts')], bundle: true, platform: 'node', format: 'esm', write: false });
+fs.writeFileSync(bundlePath, bundle.outputFiles[0].text);
+const { recordActivity, recentActivity, ACTIVITY_LIMIT, activityEnabled, setActivityEnabled } = await import(pathToFileURL(bundlePath));
+fs.rmSync(bundlePath);
+const root = fs.mkdtempSync(path.join(tmpdir(), 'neuron-activity-'));
+try {
+  assert.equal(activityEnabled(undefined, 'one'), false);
+  let settings = setActivityEnabled(undefined, 'one', true);
+  assert.equal(activityEnabled(settings, 'one'), true);
+  assert.equal(activityEnabled(settings, 'two'), false);
+  settings = setActivityEnabled(settings, 'two', true);
+  settings = setActivityEnabled(settings, 'one', false);
+  assert.deepEqual(settings, ['two']);
+  const file = path.join(root, 'note.md');
+  const log = path.join(root, '.neuron', 'activity.jsonl');
+  recordActivity(root, file);
+  recordActivity(root, path.join(root, 'nested', 'other.md'));
+  let lines = fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse);
+  assert.equal(lines.length, 2);
+  assert.deepEqual(Object.keys(lines[0]), ['time', 'device', 'path']);
+  assert.equal(lines[0].path, 'note.md');
+  assert.ok(lines[0].device && !Number.isNaN(Date.parse(lines[0].time)));
+  assert.deepEqual(recentActivity(root).map((entry) => entry.path), ['nested/other.md', 'note.md']);
+  recordActivity(root, log);
+  recordActivity(root, path.join(root, '..', 'outside.md'));
+  assert.equal(fs.readFileSync(log, 'utf8').trim().split('\n').length, 2);
+  fs.writeFileSync(log, 'x'.repeat(ACTIVITY_LIMIT));
+  recordActivity(root, file);
+  assert.equal(fs.statSync(log + '.1').size, ACTIVITY_LIMIT);
+  assert.equal(JSON.parse(fs.readFileSync(log, 'utf8')).path, 'note.md');
+  fs.appendFileSync(log, 'broken\n');
+  assert.equal(recentActivity(root).length, 1);
+  fs.writeFileSync(log, 'x'.repeat(ACTIVITY_LIMIT));
+  recordActivity(root, file);
+  assert.equal(fs.statSync(log + '.1').size, ACTIVITY_LIMIT);
+  assert.ok(fs.statSync(log).size < ACTIVITY_LIMIT);
+} finally { fs.rmSync(root, { recursive: true, force: true }); }
+console.log('activity checks passed');
+
+const statusBundle = await build({ entryPoints: [path.join(repo, 'src/main/sync/status.ts')], bundle: true, platform: 'node', format: 'esm', write: false });
+fs.writeFileSync(bundlePath, statusBundle.outputFiles[0].text);
+const { isConflictCopy } = await import(pathToFileURL(bundlePath).href + '?status');
+fs.rmSync(bundlePath);
+assert.equal(isConflictCopy('.neuron/activity (conflict, device, date).jsonl'), false);
+assert.equal(isConflictCopy('.neuron/activity.jsonl (conflict device date)'), false);
+assert.equal(isConflictCopy('notes/note (conflict, device, date).md'), true);

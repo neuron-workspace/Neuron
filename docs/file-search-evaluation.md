@@ -48,9 +48,8 @@ That leaves **SQLite FTS5** and **Tantivy**.
 
 ## 2. What is already in the tree, and why it does not work
 
-`sql.js` is already a dependency, used by the `.db` surface. "We already have
-SQLite" turned out to be false for this purpose. Measured with
-`tools/sqlite-capability-experiment.mjs`:
+`sql.js` is already a dependency, used to import Chrome cookies. "We already have
+SQLite" turned out to be false for this purpose. A capability probe measured:
 
 ```
 === sql.js (WebAssembly, already a dependency) ===
@@ -66,13 +65,13 @@ persistence            export() — whole database as bytes
 
 Four separate disqualifications for a universal index:
 
-- **No FTS5.** Only FTS3/4, which lack the BM25 ranking, prefix queries and
-  columnsize controls that make FTS5 worth using.
+- **No FTS5.** FTS3/4 support prefix queries, but lack FTS5's built-in BM25
+  ranking and columnsize controls.
 - **`OMIT_LOAD_EXTENSION`.** No extension can ever be loaded, so the
   `sqlite-vec` path for vectors is closed on this build — and vectors-later is a
   stated requirement.
-- **Single-threaded, no mmap.** Indexing would contend with the `.db` surface on
-  the same runtime.
+- **Single-threaded, no mmap.** Indexing would need its own execution context to
+  avoid blocking other work, and cannot use memory-mapped database access.
 - **`export()` returns the whole database as a byte array.** Persisting means
   serialising and rewriting the entire index on every save. For a workspace-scale
   index that is the wrong shape entirely.
@@ -239,8 +238,4 @@ Stated plainly, because the gaps matter:
 - **`sqlite-vec` itself was not tested**, only that `loadExtension` exists and
   `OMIT_LOAD_EXTENSION` is absent — which is the precondition, not the proof.
 
-Reproduce the measured parts with:
-
-```bash
-node tools/sqlite-capability-experiment.mjs
-```
+The capability probe was a one-off experiment and is no longer in the tree.

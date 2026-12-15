@@ -98,7 +98,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.workflow_run.head_branch || inputs.tag }}
-        run: node tools/release-manifests.mjs "$TAG" --out release/manifests
+        run: node tools/release/release-manifests.mjs "$TAG" --out release/manifests
 
       - name: Upload manifests
         if: steps.gate.outputs.publish == 'true'

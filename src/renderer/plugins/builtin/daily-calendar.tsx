@@ -1,3 +1,4 @@
+import { builtinManifestsById } from './manifests';
 import { CalendarDays, Plus } from 'lucide-react';
 import type { HostRuntime, PluginModule } from '../types';
 import { Button } from '../../components/ui/button';
@@ -57,14 +58,7 @@ function DailyPanel({ host }: { host: HostRuntime }) {
 }
 
 const dailyCalendar: PluginModule = {
-  manifest: {
-    id: 'daily-calendar',
-    name: 'Daily Notes',
-    version: '1.0.0',
-    author: 'Neuron',
-    description: 'A date-based journal: open or create a note for today and browse recent entries. A non-AI integration example.',
-    category: 'integration',
-  },
+  manifest: builtinManifestsById['daily-calendar'],
   activate(host) {
     host.registerPanel({
       id: 'daily-calendar.panel',

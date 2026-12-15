@@ -14,7 +14,7 @@ const strip = (page: Page, index: number) => group(page, index).getByRole('navig
 // The tab buttons themselves: the close, new-tab and website buttons are labelled.
 const tabsOf = (page: Page, index: number) => strip(page, index).locator('button:not([aria-label])');
 const tab = (page: Page, index: number, name: string) => strip(page, index).getByRole('button', { name, exact: true });
-const row = (page: Page, name: string) => page.locator('[data-sidebar-tree]').getByRole('button', { name, exact: true });
+const row = (page: Page, name: string) => page.locator('[data-sidebar-tree]').getByRole('button', { name: new RegExp(`^${name}(\\.mdx?)?$`) });
 
 async function runCommand(page: Page, name: string) {
   await page.getByRole('button', { name: /Search & commands/ }).click();
@@ -29,6 +29,39 @@ async function splitFromMenu(page: Page, index: number, name: string, item: 'Spl
   await tab(page, index, name).click({ button: 'right' });
   await page.getByRole('menuitem', { name: item, exact: true }).click();
 }
+
+test('note path sits on the canvas and scrolls with each note view', async ({ page, workspace }) => {
+  writeFileSync(join(workspace, 'alpha.md'), '---\nbackground: https://example.com/backdrop.png\n---\n# alpha\n\n' + 'A long note.\n\n'.repeat(200));
+  await row(page, 'alpha').dblclick();
+  const check = async (crumb: Locator, scroll: Locator, content: Locator) => {
+    await expect(crumb).toHaveText('alpha.md');
+    await expect(crumb).toHaveCSS('mix-blend-mode', 'normal');
+    await expect(crumb).toHaveCSS('pointer-events', 'none');
+    expect(await crumb.evaluate((el) => getComputedStyle(el).color)).toBe(await crumb.evaluate((el) => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--ink-muted)';
+      el.appendChild(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    }));
+    const box = await crumb.boundingBox();
+    const contentBox = await content.boundingBox();
+    expect(Math.abs(box!.x - contentBox!.x)).toBeLessThanOrEqual(6);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(contentBox!.y);
+    const before = box!.y;
+    await scroll.evaluate((el) => { el.scrollTop = 200; });
+    await expect.poll(() => crumb.evaluate((el) => el.getBoundingClientRect().top)).toBeLessThan(before - 100);
+  };
+  const preview = group(page, 0).locator('.reading-column');
+  await check(preview.getByLabel('Note path'), group(page, 0).locator('[data-background]'), preview.locator('article'));
+  await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('live').charAt(0).toUpperCase() + ('live').slice(1), exact: true }).click();
+  await check(preview.getByLabel('Note path'), group(page, 0).locator('[data-background]'), preview.locator('article'));
+  await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('split').charAt(0).toUpperCase() + ('split').slice(1), exact: true }).click();
+  const source = group(page, 0).locator('[data-note-source]');
+  await check(source.getByLabel('Note path'), source.locator('.cm-scroller'), source.locator('.cm-line').first());
+  await check(preview.getByLabel('Note path'), group(page, 0).locator('[data-background]'), preview.locator('article'));
+});
 
 /** An HTML5 drag driven by the mouse, with extra moves because the synthetic drag sends one dragover per move. */
 async function drag(page: Page, source: Locator, to: () => Promise<{ x: number; y: number }>) {
@@ -98,12 +131,12 @@ test('typing in a note open in two groups shows in both and saves once', async (
   await splitFromMenu(page, 0, 'alpha', 'Split right');
   await expect(groups(page)).toHaveCount(2);
 
-  await group(page, 0).getByRole('button', { name: 'Live', exact: true }).click();
+  await group(page, 0).getByLabel('View mode').click(); await page.getByRole('menuitemcheckbox', { name: ('live').charAt(0).toUpperCase() + ('live').slice(1), exact: true }).click();
   await expect(group(page, 0).locator('[data-live-preview]')).toBeVisible();
   await group(page, 0).locator('p[data-live-line]').filter({ hasText: 'A paragraph' }).click();
   await page.keyboard.press('End');
   await page.keyboard.insertText(' Edited.');
-  await group(page, 0).getByRole('button', { name: 'Live', exact: true }).focus();
+  await group(page, 0).getByLabel('View mode').focus();
 
   await expect(group(page, 1).locator('p').filter({ hasText: 'A paragraph in alpha. Edited.' })).toHaveCount(1);
   await expect.poll(() => readFileSync(join(workspace, 'alpha.md'), 'utf8')).toContain('Edited.');
@@ -218,18 +251,18 @@ test('the view mode belongs to the file: switching it in one group switches it i
   await tab(page, 0, 'alpha').click();
   await splitFromMenu(page, 0, 'alpha', 'Split right');
   await expect(groups(page)).toHaveCount(2);
-  const mode = (index: number, name: string) => group(page, index).getByRole('button', { name, exact: true });
+  const mode = (index: number) => group(page, index).getByLabel('View mode');
 
-  await expect(mode(0, 'Reading')).toHaveAttribute('aria-pressed', 'true');
-  await mode(0, 'Live').click();
-  await expect(mode(0, 'Live')).toHaveAttribute('aria-pressed', 'true');
-  await expect(mode(1, 'Live')).toHaveAttribute('aria-pressed', 'true');
+  await expect(mode(0)).toHaveText('Read');
+  await mode(0).click(); await page.getByRole('menuitemcheckbox', { name: ('live').charAt(0).toUpperCase() + ('live').slice(1), exact: true }).click();
+  await expect(mode(0)).toHaveText('Live');
+  await expect(mode(1)).toHaveText('Live');
   await expect(group(page, 1).locator('[data-live-preview]')).toBeVisible();
 
   // Another file keeps its own mode.
   await tab(page, 0, 'beta').click();
-  await expect(mode(0, 'Reading')).toHaveAttribute('aria-pressed', 'true');
-  await expect(mode(1, 'Live')).toHaveAttribute('aria-pressed', 'true');
+  await expect(mode(0)).toHaveText('Read');
+  await expect(mode(1)).toHaveText('Live');
 });
 
 test('the old side pane setting becomes a second group, once', async ({ page }) => {
@@ -332,11 +365,15 @@ test.describe('a table in two groups', () => {
       await expect(title(1)).toHaveValue('Edited in the first group');
       await expect(group(page, 0).getByRole('alert').filter({ hasText: "Couldn't save Planner.db:" })).toBeVisible();
       expect(readFileSync(file, 'utf8')).toBe(before);
+      // A refused save locks the workspace read-only (the surfaces go inert)
+      // until the file can be written again.
+      await expect(page.getByRole('status').filter({ hasText: 'This workspace is read-only' })).toBeVisible();
     } finally {
       unblock();
     }
-    await group(page, 0).getByRole('alert').filter({ hasText: "Couldn't save Planner.db:" }).getByRole('button', { name: 'Retry' }).click();
-    await expect.poll(() => readFileSync(file, 'utf8').split('Edited in the first group').length - 1).toBe(1);
+    // Write permission back: the next re-check (every 5 s) unlocks it and the kept edit is retried.
+    await expect.poll(() => readFileSync(file, 'utf8').split('Edited in the first group').length - 1, { timeout: 20_000 }).toBe(1);
+    await expect(page.getByRole('status').filter({ hasText: 'This workspace is read-only' })).toHaveCount(0);
     await expect(page.getByRole('alert').filter({ hasText: "Couldn't save Planner.db:" })).toHaveCount(0);
 
     // An edit in the second group builds on the first: neither write loses the other.
@@ -350,7 +387,7 @@ test.describe('a table in two groups', () => {
       return [text.split('Edited in the first group').length - 1, text.split('Edited in the second group').length - 1];
     }).toEqual([1, 1]);
     // One save state for the file, in both groups' headers.
-    for (const index of [0, 1]) await expect(group(page, index).getByRole('status').filter({ hasText: 'Saved locally' })).toBeVisible();
+    await expect(page.locator('footer.status-bar')).toContainText('Saved locally');
   });
 
   test('a managed CSV: a cell edited in one group shows in the other, and the file has it once', async ({ page, workspace }) => {

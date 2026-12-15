@@ -7,16 +7,10 @@ import type { Locator } from '@playwright/test';
 // the toolbar's graph button opens it, so it is one visible click away.
 
 /**
- * Wait until Sigma has actually painted a frame.
- *
- * Sigma hit-tests a pointer against what it has DRAWN, not against the graph
- * model. `data-layout-running="false"` says the physics finished; it says
- * nothing about the renderer having caught up. On a machine with a GPU the two
- * are close enough that the difference never shows, but CI has no GPU and runs
- * on SwiftShader, where the paint lands later -- so a mouse press computed from
- * `graphToViewport` arrived before the renderer knew where anything was, and
- * `downNode` never fired. The node was exactly where the test thought; Sigma
- * had simply not drawn it yet.
+ * Wait until Sigma has actually painted a frame. It hit-tests against what it
+ * has DRAWN, and `data-layout-running="false"` only means physics finished. On
+ * CI's SwiftShader the paint lands later, so a press from `graphToViewport`
+ * arrived before Sigma knew where anything was and `downNode` never fired.
  */
 const painted = (canvas: Locator) => canvas.evaluate((el: any) => new Promise<void>((resolve) => {
   if (!el.sigma) { resolve(); return; }
@@ -26,7 +20,7 @@ const painted = (canvas: Locator) => canvas.evaluate((el: any) => new Promise<vo
 
 test.beforeEach(async ({ page }) => {
   // Every test here starts from an open graph, reached the way a user reaches it.
-  await page.getByRole('button', { name: 'Show graph', exact: true }).click();
+  await page.getByRole('button', { name: 'Graph', exact: true }).click();
 });
 
 test('the toolbar opens the graph without touching a shortcut', async ({ page }) => {
@@ -137,7 +131,7 @@ test('the graph can be closed and reopened from the title bar', async ({ page })
   // through a global keydown with no focus scopes, so neither fires while the
   // terminal or a webview holds focus -- a persistent control is the only way
   // back that always works.
-  await page.getByRole('button', { name: 'Show graph' }).click();
+  await page.getByRole('button', { name: 'Graph' }).click();
   await expect(graph).toBeVisible();
 });
 
@@ -173,7 +167,7 @@ test('opening notes preserves layout coordinates; reopening restores positions',
   await openNote(page, 'guides/markdown-basics');
   expect(await snapshot()).toEqual(before);
   await graph.getByRole('button', { name: 'Hide graph' }).click();
-  await page.getByRole('button', { name: 'Show graph' }).click();
+  await page.getByRole('button', { name: 'Graph' }).click();
   await expect(canvas.locator('canvas.sigma-nodes')).toBeVisible();
   await expect.poll(() => canvas.evaluate((el: any) => el.sigma?.getGraph().order ?? 0)).toBeGreaterThan(5);
   await expect.poll(snapshot).toEqual(before);
@@ -195,7 +189,7 @@ test('local depth and display settings persist without moving shared nodes', asy
   await settings.getByRole('button', { name: 'Close connection settings' }).click();
   expect(await canvas.evaluate((el: any) => el.sigma.getGraph().export())).toEqual(before);
   await graph.getByRole('button', { name: 'Hide graph' }).click();
-  await page.getByRole('button', { name: 'Show graph' }).click();
+  await page.getByRole('button', { name: 'Graph' }).click();
   await expect(canvas.locator('canvas.sigma-nodes')).toBeVisible();
   await expect.poll(() => canvas.evaluate((el: any) => el.sigma?.getGraph().order ?? 0)).toBeGreaterThan(5);
   await graph.getByRole('button', { name: 'Connection settings' }).click();
@@ -235,7 +229,7 @@ test('Reset to defaults restores every setting and the restored values are saved
   await settings.getByRole('button', { name: 'Close connection settings' }).click();
   await expect(graph.locator('[data-graph-root]')).toHaveAttribute('data-layout-running', 'false');
   await graph.getByRole('button', { name: 'Hide graph' }).click();
-  await page.getByRole('button', { name: 'Show graph' }).click();
+  await page.getByRole('button', { name: 'Graph' }).click();
   await expect(canvas.locator('canvas.sigma-nodes')).toBeVisible();
   await graph.getByRole('button', { name: 'Connection settings' }).click();
   await defaults();
@@ -347,14 +341,14 @@ test.describe('without WebGL', () => {
     // Notes still open and render, in Reading and in Split, with the graph open.
     await openNote(page, 'guides/markdown-basics');
     await expect(page.locator('article.preview-prose h1').first()).toBeVisible();
-    await page.getByRole('button', { name: 'Split', exact: true }).click();
+    await page.getByLabel('View mode').click(); await page.getByRole('menuitemcheckbox', { name: ('split').charAt(0).toUpperCase() + ('split').slice(1), exact: true }).click();
     await expect(page.locator('.cm-content')).toBeVisible();
     await expect(graph.getByRole('alert')).toBeVisible();
 
     // And the graph still closes and comes back, still saying why it is empty.
     await graph.getByRole('button', { name: 'Hide graph' }).click();
     await expect(graph).toHaveCount(0);
-    await page.getByRole('button', { name: 'Show graph', exact: true }).click();
+    await page.getByRole('button', { name: 'Graph', exact: true }).click();
     await expect(graph.getByRole('alert')).toHaveText("The graph needs WebGL, which isn't available on this computer.");
   });
 });

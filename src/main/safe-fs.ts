@@ -1,24 +1,11 @@
-// ponytail: residual race, accepted by the P0-1 reviewer decision. Bytes are
-// read and written only through handles whose identity (dev/ino) is matched to
-// the checked path after opening, so a swapped link is never read or written
-// through. What is left is path-based, in the instant between the last
-// re-check and the call, because Node's rename/unlink and Electron's
-// shell.trashItem take names, not handles:
-//   - rename, unlink, trash: a parent or the target swapped for a link in that
-//     instant is followed. After a rename the destination is verified (inside
-//     the workspace, no link on the way, the same file) and a failure is thrown
-//     loudly; nothing is undone through the link. unlink and trash cannot be
-//     verified afterwards.
-//   - create (O_EXCL) and mkdir: a parent swapped in that instant can leave an
-//     empty file or folder outside the workspace. The handle is then refused,
-//     so no byte is written there.
-//   - Windows: Node has no O_NOFOLLOW there, so the open itself may follow a
-//     link; the post-open identity check refuses the handle before any byte
-//     moves.
-// Ceiling: path-based rename/unlink between the last check and the call.
-// Upgrade path: a native openat/renameat/unlinkat helper (POSIX), or a Windows
-// handle-based rename via SetFileInformationByHandle(FileRenameInfo), under its
-// own D8 decision (a native module is a new dependency).
+// ponytail: residual race, accepted (P0-1). Bytes move only through handles
+// whose dev/ino is matched to the checked path after opening; what is left is
+// path-based, between the last re-check and the call (rename, link, unlink,
+// shell.trashItem take names): a link swapped in then is followed (renames are
+// verified after; unlink/trash cannot be), create/mkdir may leave an empty entry
+// outside the workspace (handle refused, no byte written). Windows has no
+// O_NOFOLLOW; the post-open identity check refuses first. Upgrade: native
+// openat/renameat or a handle-based rename, under its own D8 decision.
 import * as fs from 'fs';
 import * as path from 'path';
 import { randomBytes } from 'crypto';
@@ -51,12 +38,11 @@ interface Snapshot {
 
 /**
  * Where the file names the workspace root. Callers hold the root as given or
- * its real path (resolveInside is lexical, resolveInWorkspace is real), and a
- * file may also reach the root through another spelling of a folder above it:
- * macOS /var is a link to /private/var, and Windows temp folders are often
- * 8.3 names (RUNNER~1). Links and aliases above the root are legitimate; the
- * shallowest ancestor of the file whose real path is the real root is taken,
- * so every segment below the root is still checked (and a link is refused).
+ * real (resolveInside is lexical, resolveInWorkspace real), and the file may
+ * reach it through another spelling above it (macOS /var is a link to
+ * /private/var; Windows 8.3 names like RUNNER~1). Aliases above the root are
+ * legitimate: the shallowest ancestor whose real path is the real root is
+ * taken, so every segment below it is still checked (a link is refused).
  */
 function baseCandidates(root: string, realRoot: string, file: string): { base?: string; ancestors: string[] } {
   if (inside(root, file)) return { base: root, ancestors: [] };
@@ -160,6 +146,9 @@ function compare(before: Snapshot, after: Snapshot): Snapshot {
 }
 const recheckSync = (root: string, file: string, before: Snapshot, missing = false) => compare(before, snapshotSync(root, file, missing));
 const recheck = async (root: string, file: string, before: Snapshot, missing = false) => compare(before, await snapshot(root, file, missing));
+function checkRootIdentity(snapshot: Snapshot, expected?: fs.BigIntStats): void {
+  if (expected && !same(expected, snapshot.chain.values().next().value!)) refusal();
+}
 
 /** Throws unless `file` (which may be missing) is inside `root` with no link on the way. */
 export function checkSafePath(root: string, file: string, missing = false): void { snapshotSync(root, file, missing); }
@@ -180,8 +169,9 @@ function verifyHandle(before: Snapshot, after: Snapshot, handleStat: fs.BigIntSt
  * (the identity check refuses whatever was opened); create re-checks before
  * opening too, to keep an O_EXCL create from landing outside the workspace.
  */
-export async function openSafe(root: string, file: string, mode: OpenMode = 'read'): Promise<fs.promises.FileHandle> {
+export async function openSafe(root: string, file: string, mode: OpenMode = 'read', rootIdentity?: fs.BigIntStats): Promise<fs.promises.FileHandle> {
   const before = await snapshot(root, file, mode === 'create');
+  checkRootIdentity(before, rootIdentity);
   testHook?.('before-open', file);
   if (mode === 'create') await recheck(root, file, before, true);
   const handle = await fs.promises.open(file, flags(mode), 0o666);
@@ -213,14 +203,16 @@ export function readSafeSync(root: string, file: string, limit = Infinity): Buff
   } finally { fs.closeSync(fd); }
 }
 
-export function mkdirSafeSync(root: string, directory: string): void {
+export function mkdirSafeSync(root: string, directory: string, rootIdentity?: fs.BigIntStats): void {
   const before = snapshotSync(root, directory, true);
+  checkRootIdentity(before, rootIdentity);
   fs.mkdirSync(directory, { recursive: true });
   recheckSync(root, directory, before);
 }
 
-export function unlinkSafeSync(root: string, file: string): void {
+export function unlinkSafeSync(root: string, file: string, rootIdentity?: fs.BigIntStats): void {
   const before = snapshotSync(root, file, false);
+  checkRootIdentity(before, rootIdentity);
   testHook?.('before-path-check', file);
   recheckSync(root, file, before);
   testHook?.('after-path-check', file);
@@ -236,15 +228,15 @@ export async function trashSafe(root: string, file: string, trash: (file: string
   await trash(file);
 }
 
-function verifyRename(root: string, to: string, source: Snapshot): void {
-  testHook?.('after-rename', to);
+function verifyDestination(root: string, to: string, source: Snapshot, operation: 'Rename' | 'Link'): void {
+  if (operation === 'Rename') testHook?.('after-rename', to);
   try {
     const destination = snapshotSync(root, to, false);
     if (path.relative(source.realRoot, destination.realRoot) !== '' || !destination.final || !same(source.final!, destination.final)) refusal();
   } catch (error) {
-    const failure = new Error(`Rename completed but destination verification FAILED for ${to}; inspect the workspace before continuing.`, { cause: error });
+    const failure = new Error(`${operation} completed but destination verification FAILED for ${to}; inspect the workspace before continuing.`, { cause: error });
     console.error(failure.message, error instanceof Error ? error.message : error);
-    throw Object.assign(failure, { code: 'EUNSAFERENAME' });
+    throw Object.assign(failure, { code: operation === 'Rename' ? 'EUNSAFERENAME' : 'EUNSAFELINK' });
   }
 }
 
@@ -257,7 +249,20 @@ export async function renameSafe(root: string, from: string, to: string): Promis
   compare(target, await snapshot(root, to, true));
   testHook?.('after-path-check', to);
   await fs.promises.rename(from, to);
-  verifyRename(root, to, source);
+  verifyDestination(root, to, source, 'Rename');
+}
+
+/** Publish an already fsynced sibling without replacing anything at its destination. */
+export function linkNewSafe(root: string, from: string, to: string, check?: () => void): void {
+  const source = snapshotSync(root, from, false);
+  const target = snapshotSync(root, to, true);
+  testHook?.('before-path-check', to);
+  recheckSync(root, from, source);
+  recheckSync(root, to, target, true);
+  testHook?.('after-path-check', to);
+  check?.();
+  fs.linkSync(from, to);
+  verifyDestination(root, to, source, 'Link');
 }
 
 export function renameSafeSync(root: string, from: string, to: string): void {
@@ -268,7 +273,7 @@ export function renameSafeSync(root: string, from: string, to: string): void {
   recheckSync(root, to, target, true);
   testHook?.('after-path-check', to);
   fs.renameSync(from, to);
-  verifyRename(root, to, source);
+  verifyDestination(root, to, source, 'Rename');
 }
 
 /** Synchronous atomic write: temp file beside the target, written and fsynced by handle, then renamed. */

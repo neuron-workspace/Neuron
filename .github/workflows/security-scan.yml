@@ -87,7 +87,11 @@ jobs:
           semgrep scan --metrics=off
           --config p/javascript --config p/typescript --config p/nodejs
           --config p/react --config p/secrets
+          --config tools/scripts/semgrep/neuron-sync.yml
+          --exclude tools/scripts/semgrep/neuron-sync.js
           --error
+      - name: Test sync rules
+        run: semgrep --test tools/scripts/semgrep
 
   electronegativity:
     name: Electronegativity (report only)

@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { createHash } from 'crypto';
-import { openSafe, renameSafe, unlinkSafeSync, checkSafePath } from './safe-fs';
+import { openSafe, renameSafe, linkNewSafe, unlinkSafeSync, checkSafePath } from './safe-fs';
 
 // How notes:write puts text (and, for sync, bytes) on disk: through a temporary
 // file fsynced and renamed over the target, one save of a file at a time, never
@@ -17,6 +17,8 @@ export interface SaveFs {
 export interface SaveOptions {
   root?: string;
   noInPlaceFallback?: boolean;
+  /** Publish a new file atomically, with an optional guard at the commit boundary. */
+  createOnly?: { check?: () => void; rootIdentity?: fs.BigIntStats };
   /**
    * Runs immediately before the file is replaced: before each rename attempt
    * and before the in-place fallback. Throwing stops the save; the temp file
@@ -52,17 +54,17 @@ export function isOutsideChange(disk: string | null, base: string, ownLast: stri
   return hash !== base && hash !== ownLast;
 }
 
-function nodeSaveFs(root: string): SaveFs {
+function nodeSaveFs(root: string, rootIdentity?: fs.BigIntStats): SaveFs {
   return {
     open: async (file, exclusive) => {
-      try { return await openSafe(root, file, exclusive ? 'create' : 'write'); }
+      try { return await openSafe(root, file, exclusive ? 'create' : 'write', rootIdentity); }
       catch (error) {
         if (exclusive || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-        return openSafe(root, file, 'create');
+        return openSafe(root, file, 'create', rootIdentity);
       }
     },
     rename: (from, to) => renameSafe(root, from, to),
-    unlink: async (file) => unlinkSafeSync(root, file),
+    unlink: async (file) => unlinkSafeSync(root, file, rootIdentity),
     syncDirectory: async (directory) => {
       if (process.platform === 'win32') return;
       checkSafePath(root, directory);
@@ -85,31 +87,17 @@ export const RENAME_ATTEMPTS = 6;
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
- * Write `content` to `fullPath` through `tmp`.
- *
- * Atomic: a crash mid-write never leaves a half-written note or database. On
- * Windows a rename over a file another process holds open (the file watcher,
- * an indexer, antivirus) fails with EPERM/EBUSY/EACCES for a few milliseconds,
- * so it is retried with an awaited timer -- the old Atomics.wait froze the
- * whole main process, which is also the browser's UI thread, for up to 225 ms.
- * Still held after that, the file is written in place rather than the edit
- * lost -- unless noInPlaceFallback is set (sync): then the save fails, the temp
- * file is removed and the old file is left as it was.
- *
- * Durable: the temp file is fsynced before the rename and, on POSIX, its folder
- * after it (best effort: EINVAL/EPERM, where a folder cannot be synced, are
- * ignored). Cleanup never follows a swapped path.
- *
- * Checked: `beforeReplace` (notes:write's outside-change check) runs after the
- * temp file is written and synced, just before each rename attempt. What it
- * cannot see is a change landing in the instant between it and the rename
- * itself, which takes names, not handles (the same residual window as
- * safe-fs.ts).
+ * Write `content` to `fullPath` through `tmp`, atomically. On Windows a rename
+ * over a file another process holds fails briefly (EPERM/EBUSY/EACCES), so it
+ * is retried with an awaited timer (Atomics.wait froze the main process); still
+ * held, it is written in place unless noInPlaceFallback (sync) fails the save.
+ * Durable: temp fsynced before the rename, its folder after (POSIX).
+ * `beforeReplace` runs before each rename; its residual window is in safe-fs.ts.
  */
 export async function writeAtomically(fullPath: string, content: string | Buffer, tmp: string, options: SaveOptions | SaveFs = {}, delay: (ms: number) => Promise<void> = wait): Promise<void> {
   const config = 'open' in options ? { io: options } : options;
   const root = config.root ?? path.dirname(path.resolve(fullPath));
-  const io = config.io ?? nodeSaveFs(root);
+  const io = config.io ?? nodeSaveFs(root, config.createOnly?.rootIdentity);
   // The temp file is created (by handle, O_EXCL) in the checked folder, and the
   // rename re-checks both ends: see safe-fs.ts.
   if (!config.io && path.dirname(path.resolve(tmp)) !== path.dirname(path.resolve(fullPath))) throw new Error('Temporary file must be beside its destination.');
@@ -128,6 +116,11 @@ export async function writeAtomically(fullPath: string, content: string | Buffer
     const handle = await io.open(tmp, true);
     created = true;
     try { await handle.writeFile(content); await handle.sync(); } finally { await handle.close(); }
+    if (config.createOnly) {
+      linkNewSafe(root, tmp, fullPath, config.createOnly.check);
+      await io.syncDirectory(path.dirname(fullPath));
+      return;
+    }
     for (let attempt = 1; ; attempt++) {
       // Checked again on every attempt: the file may change while a rename is held.
       await config.beforeReplace?.();

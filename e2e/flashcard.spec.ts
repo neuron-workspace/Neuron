@@ -54,7 +54,7 @@ test('the answer stays hidden in the live editor too', async ({ page }) => {
   // the answer, so a card left as plain text would show it permanently.
   await page.getByRole('button', { name: 'Refresh explorer' }).click();
   await openNote(page, 'cards.mdx');
-  await page.getByRole('button', { name: 'Live', exact: true }).first().click();
+  await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('live').charAt(0).toUpperCase() + ('live').slice(1), exact: true }).click();
   await expect(page.locator('[data-live-preview]')).toBeVisible();
   await expect(page.locator('.cm-editor')).toHaveCount(0);
 

@@ -31,16 +31,11 @@ test('a focused wiki-link is keyboard reachable and opens on Enter', async ({ pa
 
 test('a resolved wiki-link opens from the live editor', async ({ page }) => {
   await openNote(page, 'Dashboard.mdx');
-  // The three view modes are one segmented control now, in the pane header or
-  // in the layout's editor panel, rather than a "View options" dropdown here
-  // and a row of plain buttons there.
-  //
-  // This test used to drive that dropdown, which set App's own editor mode --
-  // and in a workspace with a layout.json the editor is a panel that owns its
-  // mode, so the click changed nothing and the assertion below passed against
-  // the reading view. It only reaches the live editor now that both spellings
-  // of the control are the same control.
-  await page.getByRole('button', { name: 'Live', exact: true }).first().click();
+  // The three view modes are one segmented control (pane header or layout editor
+  // panel). The old dropdown set App's own mode, but with a layout.json the
+  // editor panel owns its mode, so the click changed nothing and the assertion
+  // below passed against the reading view.
+  await page.getByLabel('View mode').first().click(); await page.getByRole('menuitemcheckbox', { name: ('live').charAt(0).toUpperCase() + ('live').slice(1), exact: true }).click();
   await expect(page.locator('[data-live-preview]')).toBeVisible();
   await expect(page.locator('.cm-editor')).toHaveCount(0);
 
