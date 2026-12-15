@@ -57,6 +57,7 @@ export const mainAreas = [
 // runs that feature's integration spec. Benchmarks are never selected.
 export const detailedSpecs = {
   board: ['surfaces'], 'board-export': ['surfaces'], 'board-v3': ['surfaces'], 'board-v4-layers': ['surfaces'],
+  'board-v4-ai': ['surfaces'],
   'all-files': ['surfaces'], app: ['workspace'], 'crash-reporter': ['workspace'],
   'csv-tables': ['tables'], 'database-views': ['tables'], database: ['tables'], 'db-virtualization': ['tables'],
   'dock-groups': ['layout'], layout: ['layout'], panels: ['layout'], 'saved-layouts': ['layout'], sidebar: ['layout'], 'workspace-layout-config': ['layout'],

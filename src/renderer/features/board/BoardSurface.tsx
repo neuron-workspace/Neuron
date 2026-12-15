@@ -7,6 +7,8 @@ import { isBoardVideoPath } from '../../../shared/file-kinds';
 import { PATH_MIME } from '../../shell/Sidebar';
 import { BulkStickies, Inspector } from './BoardForms';
 import { BoardLayers } from './BoardLayers';
+import { BoardTours } from './BoardTour';
+import { SummarizeBoard } from './BoardAiAction';
 import { assignLayer, connectorStyle, keepPositions, protectedObjects, resizeGeometry, visibleBoard, type ResizeHandle, clearVotes, inspectObject, layoutSelection, stickiesFromText, vote } from './actions';
 import { explorerDrop, importImage, workspaceObject } from './transfer';
 import { boardText, boardVersion, needsBoardV3, copyBoardSelection, deleteBoardObjects, isBoardImagePath, moveBoardObjects, parseBoard, pasteBoardSelection, serializeBoard, setFrameMembers, type BoardDoc, type BoardObject } from './model';
@@ -326,6 +328,8 @@ export function BoardSurface({ path, content, onSelectNote, onChangeNote, saveSt
       {slide === null ? <>
         {doc && <>
           {!readOnly && <BoardLayers doc={doc} onChange={changeLayers} />}
+          <BoardTours key={path + '-tours'} doc={doc} save={readOnly ? undefined : save} viewport={view} view={{ pan, zoom }} show={v => { setPan(v.pan); setZoom(v.zoom); }} />
+          {!readOnly && visible && <SummarizeBoard key={path + '-summary'} path={path} visible={visible} />}
           <BulkStickies key={path} add={text => insert(stickiesFromText(text, center(), uid))} />
           <button className={HEADER_BUTTON} aria-pressed={privateMode} onClick={() => { setEditing(null); setPrivateMode(!privateMode); }}>{privateMode ? 'Reveal' : 'Private mode'}</button>
           <button className={HEADER_BUTTON} aria-pressed={tool === 'vote'} title="Click to add a dot. Shift+click to remove one." onClick={() => {
