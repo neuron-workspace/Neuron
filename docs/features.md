@@ -250,6 +250,31 @@ stay untouched behind an error state. Documents over 2 MB are refused. For the
 complete interaction and compatibility contract, see
 [File surfaces: JSON Canvas](custom-views.md#json-canvas-canvas).
 
+## Run a workshop on a board
+
+A `.board` file is a whiteboard for workshops and planning. Use it when a plain
+`.canvas` is not enough; `.canvas` stays compatible with other JSON Canvas apps.
+
+- **Objects:** stickies, text, shapes (including flowchart shapes), frames,
+  images, pen and highlighter strokes, code blocks, workspace videos, links to
+  workspace files with a short preview, charts drawn from a `.csv` or `.db`
+  column, and cards that show one row of a `.csv` or `.db`.
+- **Structure:** layers you can hide or lock, connectors with arrows, labels,
+  width and dash style, grid/stack/tidy layout, mind maps, org-chart layout,
+  Timeline and Story map templates, and Mermaid flowchart import. With
+  **Shape** on, a rough pen drawing becomes a rectangle, ellipse, diamond or
+  triangle.
+- **Workshops:** present frames as slides, a countdown timer, private mode that
+  hides sticky text, local dot voting, comments, and recorded tours that replay
+  saved views.
+- **AI, only when you ask:** *Summarize board* and *Stickies → diagram* show the
+  provider and the exact text before anything is sent; nothing leaves your
+  computer until you confirm.
+- **Export:** PNG, PDF (one page per frame) and CSV.
+
+Boards are plain JSON files that work offline. Newer features raise the file
+version only when you use them. See [board format v4](board-format-v4.md).
+
 ## Track structured work in a database
 
 Open a `.db` file to use a database stored as one JSON document. **Table** mode
