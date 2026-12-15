@@ -12,7 +12,9 @@ import { SummarizeBoard } from './BoardAiAction';
 import { assignLayer, connectorStyle, keepPositions, protectedObjects, resizeGeometry, visibleBoard, type ResizeHandle, clearVotes, inspectObject, layoutSelection, stickiesFromText, vote } from './actions';
 import { explorerDrop, importImage, workspaceObject } from './transfer';
 import { boardText, boardVersion, needsBoardV3, copyBoardSelection, deleteBoardObjects, isBoardImagePath, moveBoardObjects, parseBoard, pasteBoardSelection, serializeBoard, setFrameMembers, type BoardDoc, type BoardObject } from './model';
-import { addMindMapChild, connectorGeometry, instantiateTemplate, layoutMindMap } from './structured';
+import { addMindMapChild, connectorGeometry, instantiateTemplate, layoutMindMap, layoutOrgChart } from './structured';
+import { importMermaid } from './mermaid-import';
+import { recognizedShapeObject } from './shape-recognize';
 import type { Side } from '../canvas/model';
 import { BoardPalette, BoardContextToolbar, BoardObjectView, type BoardTool, type InsertTool } from './BoardControls';
 import { newBoardDataObject } from './board-data';
@@ -30,6 +32,7 @@ type Gesture = { handle?: ResizeHandle; x: number; y: number; panX: number; panY
 
 export function BoardSurface({ path, content, onSelectNote, onChangeNote, saveState, readOnly }: SurfaceProps) {
   const [tool, setTool] = useState<BoardTool>('select');
+  const [shapeMode, setShapeMode] = useState(false); const [mermaidText, setMermaidText] = useState<string | null>(null);
   const drawing = useRef<{ pointerId: number; initial: BoardDoc; points: DrawingPoint[]; erased: Set<string> } | null>(null);
   const [doc, setDoc] = useState<BoardDoc | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -166,7 +169,7 @@ export function BoardSurface({ path, content, onSelectNote, onChangeNote, saveSt
       if (item) insert([item]);
     } else void importImages(Array.from(data.files), position);
   };
-  const patch = (id: string, fields: Record<string, unknown>) => { if (doc) save({ ...doc, objects: doc.objects.map(o => o.id === id ? { ...o, ...fields } : o) }); };
+  const patch = (id: string, fields: Record<string, unknown>) => { if (doc) { const next = { ...doc, objects: doc.objects.map(o => o.id === id ? { ...o, ...fields } : o) }; save({ ...next, version: boardVersion(next) }); } };
   const patchConnector = (id: string, fields: Record<string, unknown>) => { if (doc) save({ ...doc, version: boardVersion(doc), connectors: doc.connectors.map(c => c.id === id ? { ...c, ...fields } : c) }); };
   const remove = () => { if (doc && selected.size) { const parents = doc.version >= 2 ? doc.connectors.filter(c => c.mindMap === true && (selected.has(c.id) || selected.has(c.to.objectId)) && !selected.has(c.from.objectId)).map(c => c.from.objectId) : []; let next = deleteBoardObjects(doc, selected); for (const id of parents) next = layoutMindMap(next, id); save(next); setSelected(new Set()); } };
   const copy = () => { if (doc && selected.size) setClipboard(copyBoardSelection({ ...doc, objects: editable }, selected)); };
@@ -272,7 +275,7 @@ export function BoardSurface({ path, content, onSelectNote, onChangeNote, saveSt
     drawing.current = null;
     if (cancel) { stage(d.initial); return; }
     if (tool === 'eraser') save(deleteBoardObjects(d.initial, d.erased), d.initial);
-    else if ((tool === 'pen' || tool === 'highlighter') && d.points.length) save({ ...d.initial, version: boardVersion(d.initial), objects: [...d.initial.objects, makeStroke(uid(), tool, d.points)] }, d.initial);
+    else if ((tool === 'pen' || tool === 'highlighter') && d.points.length) { const item = tool === 'pen' && shapeMode ? recognizedShapeObject(uid(), d.points) ?? makeStroke(uid(), tool, d.points) : makeStroke(uid(), tool, d.points); const next = { ...d.initial, objects: [...d.initial.objects, item] }; save({ ...next, version: boardVersion(next) }, d.initial); }
   };
   // Mask only the view. All edits, history and writes use the original document.
   const masked = useMemo(() => privateMode && doc ? { ...doc, objects: doc.objects.map(o => o.type === 'sticky' ? { ...o, text: 'Hidden' } : o) } : doc, [privateMode, doc]);
@@ -311,6 +314,7 @@ export function BoardSurface({ path, content, onSelectNote, onChangeNote, saveSt
     {error && <div role="alert" className="border-b border-[var(--divider)] p-3 text-sm">Read-only board: {error} The original file has not been changed.</div>}
     {exportError && <div role="alert" className="p-2">Export failed: {exportError}</div>}
     {actionError && <div role="alert" className="p-2 text-sm">{actionError} <button onClick={() => setActionError('')}>Dismiss</button></div>}
+    {mermaidText !== null && doc && <form className="flex items-center gap-2 border-b border-[var(--divider)] p-2 text-sm" onSubmit={e => { e.preventDefault(); const r = importMermaid(doc, mermaidText, center(), uid); if (r.doc) { save(r.doc); setSelected(r.ids); setMermaidText(null); } if (r.message) setActionError(r.message); }}><textarea autoFocus aria-label="Mermaid input" className="field min-h-20 flex-1" value={mermaidText} onChange={e => setMermaidText(e.target.value)} placeholder="flowchart TD" /><button className={HEADER_BUTTON} type="submit">Import</button><button className={HEADER_BUTTON} type="button" onClick={() => setMermaidText(null)}>Cancel</button></form>}
     {picker && <div className="border-b border-[var(--divider)] p-2 text-sm">
       <label>Workspace {picker} <select aria-label={'Workspace ' + picker} defaultValue="" onChange={e => {
         if (!mediaPaths.includes(e.target.value)) return;
@@ -333,6 +337,7 @@ export function BoardSurface({ path, content, onSelectNote, onChangeNote, saveSt
           <BoardTours key={path + '-tours'} doc={doc} save={readOnly ? undefined : save} viewport={view} view={{ pan, zoom }} show={v => { setPan(v.pan); setZoom(v.zoom); }} />
           {!readOnly && visible && <SummarizeBoard key={path + '-summary'} path={path} visible={visible} />}
           <BulkStickies key={path} add={text => insert(stickiesFromText(text, center(), uid))} />
+          <button className={HEADER_BUTTON} data-board-action="Import Mermaid" onClick={() => setMermaidText('')}>Import Mermaid</button>
           <button className={HEADER_BUTTON} aria-pressed={privateMode} onClick={() => { setEditing(null); setPrivateMode(!privateMode); }}>{privateMode ? 'Reveal' : 'Private mode'}</button>
           <button className={HEADER_BUTTON} aria-pressed={tool === 'vote'} title="Click to add a dot. Shift+click to remove one." onClick={() => {
             setEditing(null); setConnectFrom(null); setSelected(new Set()); setTool(tool === 'vote' ? 'select' : 'vote');
@@ -377,9 +382,9 @@ export function BoardSurface({ path, content, onSelectNote, onChangeNote, saveSt
         if (files.length) void importImages(files, center());
         else paste();
       }} aria-label="Board canvas" className="relative min-h-0 flex-1 overflow-hidden bg-[var(--canvas)] touch-none" style={{ backgroundImage: 'radial-gradient(var(--divider) 1px, transparent 1px)', backgroundSize: `${16 * zoom}px ${16 * zoom}px`, backgroundPosition: `${pan.x}px ${pan.y}px` }} onPointerDownCapture={drawStart} onPointerDown={e => start(e)} onPointerMove={e => { if (drawing.current) drawMove(e); else move(e); }} onPointerUp={e => { if (drawing.current) drawEnd(e); else end(); }} onPointerCancel={e => { if (drawing.current) drawEnd(e, true); else end(); }}>
-      {slide === null && <BoardPalette tool={tool} setTool={value => { setTool(value); setConnectFrom(null); setEditing(null); }} disabled={!doc} add={add} media={type => setPicker(type === picker ? null : type)} undo={() => travel(false)} redo={() => travel(true)} fit={fit} zoom={zoom} setZoom={setZoom} search={search} setSearch={setSearch} snap={snap} setSnap={setSnap} paste={paste} canPaste={!!clipboard} template={name => { if (!doc || !view.current) return; const result = instantiateTemplate(doc, name, uid, (view.current.clientWidth / 2 - pan.x) / zoom - 90, (view.current.clientHeight / 2 - pan.y) / zoom - 60); save(result.doc); setSelected(result.ids); }} />}
+      {slide === null && <BoardPalette tool={tool} setTool={value => { setTool(value); setConnectFrom(null); setEditing(null); }} shapeMode={shapeMode} setShapeMode={setShapeMode} disabled={!doc} add={add} media={type => setPicker(type === picker ? null : type)} undo={() => travel(false)} redo={() => travel(true)} fit={fit} zoom={zoom} setZoom={setZoom} search={search} setSearch={setSearch} snap={snap} setSnap={setSnap} paste={paste} canPaste={!!clipboard} template={name => { if (!doc || !view.current) return; const result = instantiateTemplate(doc, name, uid, (view.current.clientWidth / 2 - pan.x) / zoom - 90, (view.current.clientHeight / 2 - pan.y) / zoom - 60); save(result.doc); setSelected(result.ids); }} />}
       {slide === null && doc && (single || connector || chosen.length > 1) && <BoardContextToolbar doc={doc} moveToLayer={id => changeLayers(assignLayer(doc, selected, id))}
-        arrange={layout => save(layoutSelection(doc, selected, layout))} single={single} addChild={() => { if (!doc || !single) return; const result = addMindMapChild(doc, single.id, uid); if (result) { save(result.doc); setSelected(new Set([result.id])); } }} layout={() => { if (doc && single) save(layoutMindMap(doc, single.id)); }} connector={connector} chosen={chosen} frames={frames} pan={pan} zoom={zoom} objects={objects} patch={patch} patchConnector={patchConnector} remove={remove} copy={copy} order={order} align={align} addFrame={id => save(setFrameMembers(doc, id, selected, true))} connect={() => setConnectFrom(single?.id ?? null)} removeFrames={() => { let next = doc; for (const f of frames) next = setFrameMembers(next, f.id, selected, false); save(next); }} />}
+        arrange={layout => save(layoutSelection(doc, selected, layout))} single={single} addChild={() => { if (!doc || !single) return; const result = addMindMapChild(doc, single.id, uid); if (result) { save(result.doc); setSelected(new Set([result.id])); } }} layout={() => { if (doc && single) save(layoutMindMap(doc, single.id)); }} orgChart={() => { if (doc && single) save(layoutOrgChart(doc, single.id)); }} connector={connector} chosen={chosen} frames={frames} pan={pan} zoom={zoom} objects={objects} patch={patch} patchConnector={patchConnector} remove={remove} copy={copy} order={order} align={align} addFrame={id => save(setFrameMembers(doc, id, selected, true))} connect={() => setConnectFrom(single?.id ?? null)} removeFrames={() => { let next = doc; for (const f of frames) next = setFrameMembers(next, f.id, selected, false); save(next); }} />}
       {slide === null && doc && single?.type === 'frame' && <div className="absolute right-2 top-12 z-10 flex gap-1" onPointerDown={e => e.stopPropagation()}>{([-1, 1] as const).map(delta => { const index = doc.frameOrder.indexOf(single.id), target = index + delta; return <button key={delta} className={HEADER_BUTTON} disabled={target < 0 || target >= doc.frameOrder.length} onClick={() => { const order = [...doc.frameOrder]; [order[index], order[target]] = [order[target], order[index]]; save({ ...doc, frameOrder: order }); }}>{delta < 0 ? 'Earlier frame' : 'Later frame'}</button>; })}</div>}
       {doc && <div style={{ position: 'absolute', transformOrigin: '0 0', transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, pointerEvents: slide === null ? undefined : 'none', clipPath: activeFrame ? `polygon(${activeFrame.x}px ${activeFrame.y}px, ${activeFrame.x + activeFrame.width}px ${activeFrame.y}px, ${activeFrame.x + activeFrame.width}px ${activeFrame.y + activeFrame.height}px, ${activeFrame.x}px ${activeFrame.y + activeFrame.height}px)` : undefined }}>
         <svg style={{ position: 'absolute', overflow: 'visible', pointerEvents: 'none' }} aria-label="Connectors">
