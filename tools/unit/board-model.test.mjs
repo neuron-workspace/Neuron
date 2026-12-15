@@ -20,7 +20,7 @@ assert.deepEqual(parse(doc).doc, doc);
 assert.deepEqual(m.parseBoard(m.serializeBoard(doc)).doc, doc);
 assert.ok(m.serializeBoard(doc).endsWith('\n'));
 assert.ok(m.parseBoard('{').error);
-assert.ok(parse({ ...doc, version: 4 }).error);
+assert.ok(parse({ ...doc, version: 5 }).error);
 const v1 = { ...doc, version: 1 };
 assert.deepEqual(parse(v1).doc, v1);
 assert.equal(JSON.parse(m.serializeBoard(v1)).version, 2);
@@ -119,5 +119,85 @@ for (const [o, field, limit] of [[file, 'title', 100000], [code, 'code', 100000]
 assert.ok(withItem({ ...code, type: 'unknown' }).error);
 for (const extra of [{ routing: 'spline' }, { mindMap: 1 }, { dashed: 'yes' }]) {
   assert.ok(parse({ ...v3, connectors: [{ ...doc.connectors[0], ...extra }] }).error);
+}
+const layer = { id: 'work', name: 'Work', visible: false, locked: true, extra: 1 };
+const layered = { ...doc.objects[1], id: 'layered', layerId: layer.id };
+const step = { x: -1_000_000, y: 1_000_000, zoom: 0.05, note: '', extra: true };
+const tour = { id: 'walk', name: 'Walkthrough', steps: [step, { ...step, zoom: 4, note: 'End' }] };
+const chart = { ...base, id: 'chart', type: 'chart', path: 'data/sales.db', chart: 'bar', xColumn: 'day', yColumn: 'total', table: 'sales' };
+const card = { ...base, id: 'card', type: 'card', path: 'data/people.csv', rowKey: '42', fields: ['name', 'email'] };
+const shapes = ['terminator', 'parallelogram', 'triangle', 'cylinder'].map(shape =>
+  ({ ...base, type: 'shape', shape, id: shape, text: '', fill: '#ffffff', stroke: '#000000' }));
+const edge = { ...doc.connectors[0], dashed: true };
+const v4 = { ...v3, version: 4, layers: [layer], tours: [tour], objects: [...v3.objects, layered, chart, card, ...shapes],
+  connectors: [{ ...edge, width: 1.5, dash: 'dotted' }] };
+for (const board of [v3, v4, { ...doc, version: 4 }]) {
+  const text = JSON.stringify(board, null, 2) + '\n';
+  const parsed = m.parseBoard(text);
+  assert.deepEqual(parsed.doc, board);
+  assert.equal(m.serializeBoard(parsed.doc), text);
+}
+assert.equal(m.needsBoardV4(v3), false);
+assert.equal(m.needsBoardV4({ ...doc, connectors: [edge] }), false);
+assert.equal(m.needsBoardV4(file), false);
+for (const item of [layered, chart, card, ...shapes]) assert.equal(m.needsBoardV4(item), true);
+for (const [ids, version] of [[['s'], 2], [['file'], 3], [['chart'], 4], [['s', 't'], 4]]) {
+  const selection = m.copyBoardSelection(v4, new Set(ids));
+  const result = m.pasteBoardSelection(doc, selection, () => 'copy-' + nextId++).doc;
+  assert.equal(result.version, version);
+  assert.deepEqual(parse(result).doc, result);
+}
+
+// Each feature independently requires v4, even an empty document-level list.
+for (const change of [
+  { layers: [] }, { tours: [] }, { layers: [layer], objects: [...doc.objects, layered] },
+  ...[chart, card, ...shapes].map(item => ({ objects: [...doc.objects, item] })),
+  ...[{ width: 1 }, { width: 12 }, { dash: 'solid' }, { dash: 'dashed' }, { dash: 'dotted' }]
+    .map(style => ({ connectors: [{ ...edge, ...style }] })),
+]) {
+  const older = { ...doc, version: 3, ...change };
+  for (const version of [1, 2, 3]) assert.ok(parse({ ...older, version }).error);
+  assert.equal(m.needsBoardV4(older), true);
+  assert.equal(m.boardVersion(older), 4);
+  assert.deepEqual(m.parseBoard(m.serializeBoard(older)).doc, { ...older, version: 4 });
+}
+assert.ok(withItem(layered, 4).error);
+for (const layerId of ['missing', '', null, 1]) assert.ok(parse({ ...v4, objects: [...v3.objects, { ...layered, layerId }] }).error);
+const layers = Array.from({ length: 50 }, (_, i) => ({ ...layer, id: String(i), name: 'x'.repeat(200) }));
+assert.ok(parse({ ...doc, version: 4, layers }).doc);
+for (const invalid of [null, [layer, layer], [...layers, layer], ...[{ id: '' }, { name: '' }, { name: 'x'.repeat(201) },
+  { visible: 'yes' }, { locked: undefined }].map(patch => [{ ...layer, ...patch }])]) {
+  assert.ok(parse({ ...doc, version: 4, layers: invalid }).error);
+}
+for (const style of [{ width: 0 }, { width: 13 }, { width: '1' }, { width: null }, { dash: 'dots' }, { dash: ['solid'] }, { dash: null }]) {
+  assert.ok(parse({ ...v4, connectors: [{ ...edge, ...style }] }).error);
+}
+for (const shape of ['star', ['triangle'], null]) assert.ok(withItem({ ...shapes[0], shape }, 4).error);
+
+for (const item of [chart, card]) {
+  for (const path of ['data/a.CSV', 'data/a.DB']) assert.ok(withItem({ ...item, path }, 4).doc);
+  for (const path of ['../a.csv', 'data/../a.db', '/a.csv', 'C:/a.db', 'a.md', 'https://host/a.csv', 'data\\a.db', null]) {
+    assert.ok(withItem({ ...item, path }, 4).error);
+  }
+}
+for (const kind of ['bar', 'line', 'pie']) assert.ok(withItem({ ...chart, chart: kind, table: undefined }, 4).doc);
+for (const kind of ['scatter', undefined, ['bar']]) assert.ok(withItem({ ...chart, chart: kind }, 4).error);
+for (const [item, key] of [[chart, 'xColumn'], [chart, 'yColumn'], [chart, 'table'], [card, 'rowKey']]) {
+  assert.ok(withItem({ ...item, [key]: 'x'.repeat(256) }, 4).doc);
+  for (const value of ['', null, 1, 'x'.repeat(257)]) assert.ok(withItem({ ...item, [key]: value }, 4).error);
+  if (key !== 'table') assert.ok(withItem({ ...item, [key]: undefined }, 4).error);
+}
+for (const fields of [undefined, [], Array(20).fill('x'.repeat(256))]) assert.ok(withItem({ ...card, fields }, 4).doc);
+for (const fields of [null, 'name', [''], [1], ['x'.repeat(257)], Array(21).fill('x')]) assert.ok(withItem({ ...card, fields }, 4).error);
+
+const tours = Array.from({ length: 50 }, (_, i) => ({ ...tour, id: String(i), steps: [] }));
+assert.ok(parse({ ...v4, tours }).doc);
+assert.ok(parse({ ...v4, tours: [{ ...tour, name: 'x'.repeat(200), steps: Array(200).fill({ ...step, note: 'x'.repeat(2000) }) }] }).doc);
+for (const invalid of [null, [...tours, tour], ...[{ id: '' }, { name: '' }, { name: 'x'.repeat(201) }, { steps: null },
+  { steps: Array(201).fill(step) }].map(patch => [{ ...tour, ...patch }])]) {
+  assert.ok(parse({ ...v4, tours: invalid }).error);
+}
+for (const patch of [{ x: -1_000_001 }, { y: '2' }, { zoom: 0.049 }, { zoom: 5 }, { zoom: '1' }, { note: undefined }, { note: 'x'.repeat(2001) }]) {
+  assert.ok(parse({ ...v4, tours: [{ ...tour, steps: [{ ...step, ...patch }] }] }).error);
 }
 console.log('board model tests passed');

@@ -4,8 +4,11 @@ import type { Side } from '../canvas/model';
 
 // V2 strokes use normalized local points so moving and resizing use ordinary object geometry.
 export type BoardObject = {
-  id: string; type: 'sticky' | 'text' | 'shape' | 'image' | 'frame' | 'stroke' | 'file' | 'code' | 'video';
+  id: string; type: 'sticky' | 'text' | 'shape' | 'image' | 'frame' | 'stroke' | 'file' | 'code' | 'video' | 'chart' | 'card';
   votes?: number;
+  layerId?: string;
+  path?: string; chart?: 'bar' | 'line' | 'pie'; xColumn?: string; yColumn?: string; table?: string;
+  rowKey?: string; fields?: string[];
   x: number; y: number; width: number; height: number;
   [key: string]: unknown;
 };
@@ -13,6 +16,7 @@ export type BoardConnector = {
   id: string; from: { objectId: string; side: Side; [key: string]: unknown };
   to: { objectId: string; side: Side; [key: string]: unknown };
   start: 'none' | 'arrow'; end: 'none' | 'arrow'; label: string; color: string;
+  width?: number; dash?: 'solid' | 'dashed' | 'dotted';
   [key: string]: unknown;
 };
 export type BoardComment = { text: string; createdAt: number };
@@ -22,10 +26,15 @@ export type BoardCommentThread = {
   resolved: boolean;
   comments: BoardComment[];
 };
+export type BoardLayer = { id: string; name: string; visible: boolean; locked: boolean };
+export type BoardTourStep = { x: number; y: number; zoom: number; note: string };
+export type BoardTour = { id: string; name: string; steps: BoardTourStep[] };
 export type BoardDoc = {
-  format: 'neuron-board'; version: 1 | 2 | 3; objects: BoardObject[];
+  format: 'neuron-board'; version: 1 | 2 | 3 | 4; objects: BoardObject[];
   connectors: BoardConnector[]; frameOrder: string[];
   commentThreads?: BoardCommentThread[];
+  layers?: BoardLayer[];
+  tours?: BoardTour[];
   [key: string]: unknown;
 };
 
@@ -35,11 +44,23 @@ export const MAX_COMMENT_LENGTH = 4_000;
 
 const object = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 const string = (v: unknown): v is string => typeof v === 'string' && v.length <= 100_000;
-const id = (v: unknown): v is string => string(v) && v.length > 0 && v.length <= 256;
+const shortString = (v: unknown): v is string => string(v) && v.length > 0 && v.length <= 256;
+const id = shortString;
+const validName = (v: unknown) => shortString(v) && v.length <= 200;
+const dataPath = (v: unknown) => isBoardFilePath(v) && /\.(csv|db)$/i.test(v);
+const v4Shape = (v: unknown) => v === 'terminator' || v === 'parallelogram' || v === 'triangle' || v === 'cylinder';
 const color = (v: unknown) => typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v);
 const number = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1_000_000;
 const side = (v: unknown) => v === 'top' || v === 'right' || v === 'bottom' || v === 'left';
 const end = (v: unknown) => v === 'none' || v === 'arrow';
+
+function validTour(tour: unknown): boolean {
+  return object(tour) && id(tour.id) && validName(tour.name)
+    && Array.isArray(tour.steps) && tour.steps.length <= 200
+    && tour.steps.every(step => object(step) && number(step.x) && number(step.y)
+      && number(step.zoom) && step.zoom >= 0.05 && step.zoom <= 4
+      && string(step.note) && step.note.length <= 2000);
+}
 
 /** Reject invalid input without repairing it; the caller must retain the original bytes. */
 export function parseBoard(text: string): { doc: BoardDoc | null; error: string | null } {
@@ -48,9 +69,19 @@ export function parseBoard(text: string): { doc: BoardDoc | null; error: string 
   let raw: unknown;
   try { raw = JSON.parse(text); } catch { return fail('Board is not valid JSON.'); }
   if (!object(raw) || raw.format !== 'neuron-board') return fail('Not a Neuron board.');
-  if (raw.version !== 1 && raw.version !== 2 && raw.version !== 3) return fail('Unsupported board version.');
+  if (raw.version !== 1 && raw.version !== 2 && raw.version !== 3 && raw.version !== 4) return fail('Unsupported board version.');
   if (!Array.isArray(raw.objects) || !Array.isArray(raw.connectors) || !Array.isArray(raw.frameOrder)) return fail('Board arrays are missing or invalid.');
   if (raw.objects.length > 10_000 || raw.connectors.length > 20_000 || raw.frameOrder.length > 10_000) return fail('Board contains too many items.');
+  const layerIds = new Set<string>();
+  if (raw.layers !== undefined) {
+    if (raw.version < 4 || !Array.isArray(raw.layers) || raw.layers.length > 50) return fail('Invalid board layer list.');
+    for (const layer of raw.layers) {
+      if (!object(layer) || !id(layer.id) || layerIds.has(layer.id) || !validName(layer.name)
+        || typeof layer.visible !== 'boolean' || typeof layer.locked !== 'boolean') return fail('Invalid board layer.');
+      layerIds.add(layer.id);
+    }
+  }
+  if (raw.tours !== undefined && (raw.version < 4 || !Array.isArray(raw.tours) || raw.tours.length > 50 || !raw.tours.every(validTour))) return fail('Invalid board tours.');
   const ids = new Set<string>();
   const objects = new Map<string, Record<string, unknown>>();
   for (const item of raw.objects) {
@@ -58,13 +89,27 @@ export function parseBoard(text: string): { doc: BoardDoc | null; error: string 
     ids.add(item.id); objects.set(item.id, item);
     if (!number(item.x) || !number(item.y) || !number(item.width) || item.width <= 0 || !number(item.height) || item.height <= 0) return fail(`Invalid geometry for ${item.id}.`);
     if (item.votes !== undefined && (raw.version < 3 || !number(item.votes) || !Number.isInteger(item.votes) || item.votes < 0 || item.votes > 999)) return fail(`Invalid votes for ${item.id}.`);
+    if (item.layerId !== undefined && (!id(item.layerId) || !layerIds.has(item.layerId))) return fail(`Invalid layer for ${item.id}.`);
     switch (item.type) {
+      case 'chart':
+        if (raw.version < 4 || !dataPath(item.path) || (item.chart !== 'bar' && item.chart !== 'line' && item.chart !== 'pie')
+          || !shortString(item.xColumn) || !shortString(item.yColumn) || (item.table !== undefined && !shortString(item.table))) return fail(`Invalid chart ${item.id}.`);
+        break;
+      case 'card':
+        if (raw.version < 4 || !dataPath(item.path) || !shortString(item.rowKey)
+          || (item.fields !== undefined && (!Array.isArray(item.fields) || item.fields.length > 20 || !item.fields.every(shortString)))) return fail(`Invalid card ${item.id}.`);
+        break;
       case 'file': if (raw.version < 3 || !isBoardFilePath(item.path) || !string(item.title)) return fail(`Invalid file ${item.id}.`); break;
       case 'video': if (raw.version < 3 || !isBoardVideoPath(item.path)) return fail(`Invalid video ${item.id}.`); break;
       case 'code': if (raw.version < 3 || !string(item.language) || item.language.length > 128 || !string(item.code)) return fail(`Invalid code ${item.id}.`); break;
       case 'sticky': if (!string(item.text) || !color(item.fill)) return fail(`Invalid sticky ${item.id}.`); break;
       case 'text': if (!string(item.text) || !number(item.fontSize) || item.fontSize < 8 || item.fontSize > 128 || !color(item.color)) return fail(`Invalid text ${item.id}.`); break;
-      case 'shape': if (!['rectangle', 'ellipse', 'diamond'].includes(String(item.shape)) || !string(item.text) || !color(item.fill) || !color(item.stroke)) return fail(`Invalid shape ${item.id}.`); break;
+      case 'shape': {
+        const kind = item.shape;
+        const known = kind === 'rectangle' || kind === 'ellipse' || kind === 'diamond' || (raw.version >= 4 && v4Shape(kind));
+        if (!known || !string(item.text) || !color(item.fill) || !color(item.stroke)) return fail(`Invalid shape ${item.id}.`);
+        break;
+      }
       case 'image': if (!isBoardImagePath(item.path) || !string(item.alt)) return fail(`Invalid image ${item.id}.`); break;
       case 'stroke': if (raw.version < 2 || !color(item.color) || !number(item.strokeWidth) || item.strokeWidth <= 0 || item.strokeWidth > 128 || (item.tool !== 'pen' && item.tool !== 'highlighter') || !Array.isArray(item.points) || item.points.length < 1 || item.points.length > 5000 || !item.points.every((p: unknown) => object(p) && number(p.x) && number(p.y) && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1)) return fail(`Invalid stroke ${item.id}.`); break;
       case 'frame': if (!string(item.title) || !Array.isArray(item.childIds) || item.childIds.length > 10_000) return fail(`Invalid frame ${item.id}.`); break;
@@ -89,6 +134,8 @@ export function parseBoard(text: string): { doc: BoardDoc | null; error: string 
     }
     if (raw.version >= 2 && connector.routing !== undefined && (typeof connector.routing !== 'string' || !['straight', 'elbow', 'curved'].includes(connector.routing))) return fail(`Invalid routing in ${connector.id}.`);
     if (raw.version >= 2 && connector.dashed !== undefined && typeof connector.dashed !== 'boolean') return fail(`Invalid style in ${connector.id}.`);
+    if (connector.width !== undefined && (raw.version < 4 || !number(connector.width) || connector.width < 1 || connector.width > 12)) return fail(`Invalid width in ${connector.id}.`);
+    if (connector.dash !== undefined && (raw.version < 4 || (connector.dash !== 'solid' && connector.dash !== 'dashed' && connector.dash !== 'dotted'))) return fail(`Invalid dash in ${connector.id}.`);
     if (raw.version >= 2 && connector.mindMap !== undefined && typeof connector.mindMap !== 'boolean') return fail(`Invalid mind map in ${connector.id}.`);
     if (!end(connector.start) || !end(connector.end) || !string(connector.label) || !color(connector.color)) return fail(`Invalid connector ${connector.id}.`);
   }
@@ -107,7 +154,23 @@ export function parseBoard(text: string): { doc: BoardDoc | null; error: string 
 }
 
 export function boardVersion(doc: BoardDoc, minimum: BoardDoc['version'] = 2): BoardDoc['version'] {
+  if (doc.version === 4 || needsBoardV4(doc)) return 4;
   return doc.version < minimum ? minimum : doc.version;
+}
+
+function objectNeedsV4(o: BoardObject): boolean {
+  return o.layerId !== undefined || o.type === 'chart' || o.type === 'card'
+    || (o.type === 'shape' && v4Shape(o.shape));
+}
+
+function isBoardDoc(value: BoardObject | BoardDoc): value is BoardDoc {
+  return value.format === 'neuron-board' && Array.isArray(value.objects) && Array.isArray(value.connectors);
+}
+
+export function needsBoardV4(value: BoardObject | BoardDoc): boolean {
+  if (!isBoardDoc(value)) return objectNeedsV4(value);
+  return value.layers !== undefined || value.tours !== undefined || value.objects.some(objectNeedsV4)
+    || value.connectors.some(c => c.width !== undefined || c.dash !== undefined);
 }
 
 export function needsBoardV3(o: BoardObject) {
@@ -167,5 +230,10 @@ export function pasteBoardSelection(doc: BoardDoc, fragment: BoardDoc, makeId: (
   const ids = new Map([...fragment.objects, ...fragment.connectors].map(o => [o.id, makeId()]));
   const objects = fragment.objects.map(o => ({ ...o, id: ids.get(o.id)!, x: o.x + 24, y: o.y + 24,
     ...(o.type === 'frame' ? { childIds: (o.childIds as string[]).map(id => ids.get(id)!) } : {}) }));
-  return { doc: { ...doc, version: boardVersion(doc, fragment.version === 3 && !objects.some(needsBoardV3) ? 2 : fragment.version), objects: [...doc.objects, ...objects], connectors: [...doc.connectors, ...fragment.connectors.map(c => ({ ...c, id: ids.get(c.id)!, from: { ...c.from, objectId: ids.get(c.from.objectId)! }, to: { ...c.to, objectId: ids.get(c.to.objectId)! } }))], frameOrder: [...doc.frameOrder, ...fragment.frameOrder.map(id => ids.get(id)!)] }, ids: new Set(objects.map(o => o.id)) };
+  const next = { ...doc, objects: [...doc.objects, ...objects],
+    connectors: [...doc.connectors, ...fragment.connectors.map(c => ({ ...c, id: ids.get(c.id)!,
+      from: { ...c.from, objectId: ids.get(c.from.objectId)! }, to: { ...c.to, objectId: ids.get(c.to.objectId)! } }))],
+    frameOrder: [...doc.frameOrder, ...fragment.frameOrder.map(id => ids.get(id)!)] };
+  next.version = boardVersion(next, objects.some(needsBoardV3) ? 3 : 2);
+  return { doc: next, ids: new Set(objects.map(o => o.id)) };
 }
