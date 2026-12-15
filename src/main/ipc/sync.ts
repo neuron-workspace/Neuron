@@ -9,7 +9,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
 import { folderKey, listedWorkspaces } from '../recentRepos';
-import type { WriteJournal } from '../journal';
+import { capturePreImage, type WriteJournal } from '../journal';
 import { SyncHost, type SyncConfig, type StoreLocation } from '../sync/host';
 import { IGNORE_FILE } from '../sync/ignore';
 import { parseS3Credentials, parseS3Target, S3CredentialStore } from '../sync/s3-setup';
@@ -29,6 +29,7 @@ import { confirmServerCertificate, discoverSpki } from '../sync/sync-network';
 import type { S3StoreConfig } from '../sync/types';
 import { openSafe } from '../safe-fs';
 import { listProviderConflicts, compareProviderConflict, resolveProviderConflict } from '../sync/provider-conflicts';
+import { listWorkspaceConflicts, compareWorkspaceConflict, keepConflictVersion, keepOriginalVersion } from '../sync/conflicts';
 import {
   appWindows, entryOf, diagnostics, readSettings, writeSettings, isInstallWorkspace, usableRepo, CLOUD_HINTS, repoInfo, isFolder,
   type AppWindow, type Sender,
@@ -41,7 +42,16 @@ let writeJournal: WriteJournal | null = null;
 export const syncHosts = new Map<string, { dir: string; host: SyncHost }>();
 export const mirrorHosts = new Map<string, { dir: string; host: WebDavScheduler; config: string; cloud: boolean }>();
 const mirrorDrains = new Map<string, Promise<void>>();
+const lastSuccess = new Map<string, number>();
 let stoppingSync = false;
+
+function syncScheduleMs(dir: string): number {
+  if (mirrorConfigOf(dir)) return 300_000;
+  const store = syncConfigOf(dir)?.store;
+  if (!store) return 0;
+  if (typeof store !== 'string' && store.kind === 'peer') return 60_000;
+  return typeof store === 'string' ? 600_000 : 300_000;
+}
 
 /** Saved by WebDAV setup; malformed targets never reach the network. */
 function webDavConfigOf(dir: string): { target: WebDavTarget; label: string } | null {
@@ -146,6 +156,7 @@ function newSyncHost(dir: string, journal: WriteJournal): SyncHost {
       ? 'This workspace is inside a folder another service already syncs (such as OneDrive or Dropbox). Two services changing the same files can conflict; choose one.'
       : undefined,
     onStatus: (status) => {
+      if (status.state === 'idle') lastSuccess.set(folderKey(dir), status.lastPass ?? Date.now());
       notifySyncChanged();
       // No paths or content in the log (design §8.1 V16): the state and reason only.
       if (status.state === 'alarm' || status.state === 'paused') void diagnostics.write({ level: 'warn', category: 'sync.status', message: `${status.state}: ${status.reason ?? ''}` });
@@ -321,6 +332,7 @@ export function reconcileSync(): void {
         : new WebDavRunner({ ...deps, ...auth, ...mirror }, key);
       const cloud = runner instanceof PlainCloudRunner;
       const host = new WebDavScheduler({ run: signal => runner.run(signal), list: () => runner.list(), onStatus: (status) => {
+        if (status.state === 'idle') lastSuccess.set(key, status.lastPass ?? Date.now());
         for (const entry of appWindows.values()) {
           if (!cloud && entry.kind === 'workspace' && entry.repo && folderKey(entry.repo) === key && !entry.window.isDestroyed()) entry.window.webContents.send('webdav:status', status);
         }
@@ -354,14 +366,59 @@ export function registerSyncIpc(): void {
     }
   });
 
-  // A workspace window's own sync state, for its status bar: state and reason only.
+  // A workspace window's own sync state, for its status bar: state, schedule, and disk-derived conflict count.
   ipcMain.handle('sync:status', async (event) => {
     const entry = entryOf(event);
     if (!entry || entry.kind !== 'workspace' || !entry.repo) return null;
-    const status = syncHosts.get(folderKey(entry.repo))?.host.current() ?? mirrorHosts.get(folderKey(entry.repo))?.host.current();
+    const key = folderKey(entry.repo);
+    const status = syncHosts.get(key)?.host.current() ?? mirrorHosts.get(key)?.host.current();
     const providers = await listProviderConflicts(entry.repo);
-    const conflicts = new Set([...(status?.conflictFiles ?? []), ...providers]).size;
-    return status || conflicts ? { state: status?.state ?? 'idle', reason: status?.reason ?? null, conflicts } : null;
+    const diskConflicts = (await listWorkspaceConflicts(entry.repo)).flatMap((g) => g.copies.map((c) => c.path));
+    const conflicts = new Set([...(status?.conflictFiles ?? []), ...diskConflicts, ...providers]).size;
+    const lastSuccessAt = lastSuccess.get(key) ?? (status?.state === 'idle' ? status.lastPass ?? null : null);
+    const scheduleMs = status ? syncScheduleMs(entry.repo) : 0;
+    return status || conflicts ? { state: status?.state ?? null, reason: status?.reason ?? null, conflicts, lastSuccessAt, scheduleMs } : null;
+  });
+
+  const conflictRepo = (event: Sender): string | null => {
+    const entry = entryOf(event);
+    return entry && entry.kind === 'workspace' && entry.repo ? entry.repo : null;
+  };
+  ipcMain.handle('conflicts:list', async (event) => {
+    const repo = conflictRepo(event);
+    if (!repo) return { success: false, groups: [], error: 'No workspace is open.' };
+    try { return { success: true, groups: await listWorkspaceConflicts(repo) }; }
+    catch (error) { return { success: false, groups: [], error: error instanceof Error ? error.message : String(error) }; }
+  });
+  ipcMain.handle('conflicts:compare', async (event, copy: unknown) => {
+    const repo = conflictRepo(event);
+    if (!repo || typeof copy !== 'string') return { success: false, error: 'Conflict is unavailable.' };
+    try { return { success: true, comparison: await compareWorkspaceConflict(repo, copy) }; }
+    catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) }; }
+  });
+  ipcMain.handle('conflicts:keep-copy', async (event, copy: unknown) => {
+    const repo = conflictRepo(event);
+    if (!repo || typeof copy !== 'string') return { success: false, error: 'Conflict is unavailable.' };
+    try {
+      const result = await keepConflictVersion({
+        root: repo, queue: saveQueue, capturePreImage,
+        trash: (file) => shell.trashItem(file),
+      }, copy);
+      notifySyncChanged();
+      return { success: true, ...result };
+    } catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) }; }
+  });
+  ipcMain.handle('conflicts:keep-original', async (event, copy: unknown) => {
+    const repo = conflictRepo(event);
+    if (!repo || typeof copy !== 'string') return { success: false, error: 'Conflict is unavailable.' };
+    try {
+      const result = await keepOriginalVersion({
+        root: repo, queue: saveQueue, capturePreImage,
+        trash: (file) => shell.trashItem(file),
+      }, copy);
+      notifySyncChanged();
+      return { success: true, ...result };
+    } catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) }; }
   });
 
   ipcMain.handle('webdav:now', async (event, ...args: unknown[]) => {

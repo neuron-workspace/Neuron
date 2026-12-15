@@ -2,6 +2,7 @@ import * as React from 'react';
 import { ChevronDown, Database, FileCode2, FilePlus2, FileText, Folder, FolderPlus, Frame, GitBranch, Image as ImageIcon, Table2 } from 'lucide-react';
 import { breadcrumbs, describeCounts, formatSize, listFolder, parentFolder, type RecentEntry } from './workspace-explorer';
 import { fileKind } from '../../../shared/file-kinds';
+import { isConflictCopy } from '../../../shared/sync-status';
 import { nextUntitled } from '../editor/untitled';
 import { NEW_FILE_KINDS, startingCompanions, startingContent, type NewFileKind } from './new-file';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../components/ui/dropdown-menu';
@@ -79,6 +80,7 @@ export default function WorkspaceExplorer({ readOnly = false, repositoryName, pa
     ...listing.folders.map(entry => ({ ...entry, kind: 'folder' as const, extension: '' })),
     ...listing.files.map(entry => ({ ...entry, kind: 'file' as const, other: others.has(entry.path) }))], [others]);
   const [view, setView] = React.useState<'list' | 'grid'>('grid');
+  const [conflictsOnly, setConflictsOnly] = React.useState(false);
   const viewChanged = React.useRef(false);
   const [selection, setSelection] = React.useState<{ folder: string; path: string } | null>(null);
   const [draft, setDraft] = React.useState<{ kind: Item['kind']; fileKind: NewFileKind; name: string } | null>(null);
@@ -94,7 +96,9 @@ export default function WorkspaceExplorer({ readOnly = false, repositoryName, pa
   const optionRefs = React.useRef(new Map<string, HTMLDivElement>());
   const id = React.useId();
   const trail = breadcrumbs(folder);
-  const items = React.useMemo<Item[]>(() => toItems(listFolder(paths, folder, folders)), [paths, folders, folder, toItems]);
+  const items = React.useMemo<Item[]>(() => conflictsOnly
+    ? paths.filter(isConflictCopy).sort().map(p => ({ path: p, name: p.slice(p.lastIndexOf('/') + 1), kind: 'file' as const, extension: p.includes('.') ? p.slice(p.lastIndexOf('.') + 1).toLowerCase() : '', other: others.has(p) }))
+    : toItems(listFolder(paths, folder, folders)), [paths, folders, folder, toItems, conflictsOnly, others]);
   const selected = items.find(item => selection?.folder === folder && selection.path === item.path);
   const preview: Item = selected ?? { path: folder, name: trail.at(-1)?.name ?? repositoryName, kind: 'folder', extension: '' };
   const contentByPath = React.useMemo(() => new Map(notesData.map(note => [note.path, note.content])), [notesData]);
@@ -257,7 +261,9 @@ export default function WorkspaceExplorer({ readOnly = false, repositoryName, pa
             {index === trail.length - 1 ? <span aria-current="page">{crumb.name}</span> : <button className="interactive" onClick={() => navigate(crumb.path)}>{crumb.name}</button>}
           </React.Fragment>)}
         </nav>
-        <div className="explorer-tools">{createButtons}<Segmented label="Explorer view" value={view}
+        <div className="explorer-tools">{createButtons}
+          <button type="button" aria-pressed={conflictsOnly} className="explorer-action interactive" onClick={() => setConflictsOnly(v => !v)}>Conflicts</button>
+          <Segmented label="Explorer view" value={view}
           options={[{ value: 'grid', label: 'Grid' }, { value: 'list', label: 'List' }]}
           onChange={next => { viewChanged.current = true; setView(next); void window.electronAPI.settings.set('explorerView', next); }} /></div>
       </header>
@@ -296,7 +302,7 @@ export default function WorkspaceExplorer({ readOnly = false, repositoryName, pa
               </div>))}
             </div>
           </div>
-          {!items.length && !draft && <div className="explorer-empty"><p>This folder is empty.</p><div className="explorer-tools">{createButtons}</div></div>}
+          {!items.length && !draft && <div className="explorer-empty"><p>{conflictsOnly ? 'No conflict copies.' : 'This folder is empty.'}</p><div className="explorer-tools">{createButtons}</div></div>}
           {!folder && recents.length > 0 && <section className="explorer-recents" aria-label="Recent">
             <div className="flex items-center gap-2"><h2>Recent</h2><button className="explorer-action interactive" onClick={onClearRecents}>Clear</button></div>
             {recents.map(entry => <button key={entry.path} className="explorer-recent interactive" data-recent={entry.path}

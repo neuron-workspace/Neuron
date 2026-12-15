@@ -26,6 +26,7 @@ const bundle = await build({ stdin: { contents: `
   export { workspaceWritable, isPermissionError } from './src/main/ipc/workspace-permission';
   export { activityEnabled, setActivityEnabled } from './src/main/ipc/activity';
   export { compareProviderConflict, resolveProviderConflict } from './src/main/sync/provider-conflicts';
+  export { listWorkspaceConflicts, compareWorkspaceConflict, keepConflictVersion, keepOriginalVersion } from './src/main/sync/conflicts';
   export { parseWebDavTarget, parseWebDavCredentials } from './src/main/sync/webdav-setup';
   export { notePathsOf } from './src/main/ipc/publish/selection';
   export { parsePlainCloudConfig, parsePlainCloudTarget } from './src/main/sync/plain-cloud-target';
@@ -42,7 +43,7 @@ const topLevel = asts.flatMap((ast) => ast.statements.map((node) => ({ node, ast
 const statementText = ({ node, ast }) => node.getText(ast).replace(/^export\s+/, '');
 const helpers = new Set(['entryOf', 'windowOf', 'repoOf', 'resolveInRepo', 'ownsPty', 'safeSettingsKey', 'isRecord', 'SECRETS_KEY', 'saveQueue', 'ownSaves', 'diskText',
   'failure', 'publishWorkspace', 'publishKind', 'knownWorkspace', 'storedSecret', 'readSecret', 'CONNECTOR_NAMES', 'connectorValues', 'moveEntry', 'syncTarget', 'runningSync', 'syncAction', 'webDavConfigOf', 'syncConfigOf',
-  'plainCloudConfigOf', 'mirrorConfigOf', 'mirrorInUse', 'plainCloudConnecting', 'connecting']);
+  'plainCloudConfigOf', 'mirrorConfigOf', 'mirrorInUse', 'plainCloudConnecting', 'connecting', 'lastSuccess', 'syncScheduleMs']);
 // Walk every nesting level. A new handler cannot silently fall outside this test.
 function registrations(ast) {
   const found = [];
@@ -61,7 +62,7 @@ const selected = topLevel.filter(({ node, ast }) => {
 const nested = [];
 for (const ast of asts) {
   const visit = (node) => {
-    if (ts.isVariableStatement(node) && node.declarationList.declarations.some((d) => ['listRows', 'providerTarget'].includes(d.name.getText(ast)))) nested.push(node.getText(ast));
+    if (ts.isVariableStatement(node) && node.declarationList.declarations.some((d) => ['listRows', 'providerTarget', 'conflictRepo'].includes(d.name.getText(ast)))) nested.push(node.getText(ast));
     ts.forEachChild(node, visit);
   };
   visit(ast);
@@ -121,6 +122,7 @@ const context = vm.createContext({
   activityEnabled: policy.activityEnabled, setActivityEnabled: policy.setActivityEnabled, recentActivity: (dir) => { effect('activity')(dir); return []; },
   openSettingsOpener: () => '/workspace', isInstallWorkspace: () => false, isFolder: () => true,
   listedWorkspaces: (recent) => recent.map((dir) => ({ dir })), listProviderConflicts: async () => [],
+  listWorkspaceConflicts: async () => [], compareWorkspaceConflict: policy.compareWorkspaceConflict, keepConflictVersion: policy.keepConflictVersion, keepOriginalVersion: policy.keepOriginalVersion,
   compareProviderConflict: policy.compareProviderConflict, resolveProviderConflict: policy.resolveProviderConflict, writeJournal: {}, notifySyncChanged: effect('syncChanged'),
   dialog: { showSaveDialog: async () => { effect('saveDialog')(); return { canceled: true }; } },
   createSaveQueue: policy.createSaveQueue, saveKey: policy.saveKey,
@@ -161,7 +163,7 @@ const context = vm.createContext({
   requestPublic: effect('network'),
   ptys: new Map([[7, { write: effect('ptyWrite'), resize: effect('ptyResize'), kill: effect('ptyKill') }]]),
   ptyHistory: new Map([[7, 'history']]),
-  shell: { showItemInFolder: (dir) => revealed.push(dir) },
+  shell: { showItemInFolder: (dir) => revealed.push(dir), trashItem: async (file) => { effects.push(['trash', file]); } },
   repoInfo: (dir) => ({ path: dir }),
   openWorkspace: (dir, from) => { effect('openWorkspace')(dir, from); return true; },
   // Publish: the service and the selection hand-over record every call that reaches them.
@@ -235,6 +237,8 @@ const contracts = {
   'sync:provider-list': [], 'sync:provider-compare': ['/recent', 'note (1).md'],
   'sync:provider-resolve': ['/recent', 'note (1).md', 'note.md', 'mine', 'a'.repeat(64), 'b'.repeat(64)],
   'sync:available': [], 'sync:status': [], 'sync:list': [], 'sync:setup': ['/recent'], 'sync:confirm': ['/recent', 'ABCD-EFGH-JK'], 'sync:cancel': ['/recent'],
+  'conflicts:list': [], 'conflicts:compare': ['note (conflict, dev, 2026-12-15 abcd1234).md'],
+  'conflicts:keep-copy': ['note (conflict, dev, 2026-12-15 abcd1234).md'], 'conflicts:keep-original': ['note (conflict, dev, 2026-12-15 abcd1234).md'],
   'webdav:setup': ['/recent', { url: 'https://example.com/dav/' }, { username: 'user', password: 'secret' }], 'webdav:now': [],
   // Opens a TLS handshake to a host the sender names: Settings only, and it returns only the server key's pin.
   'webdav:fingerprint': ['/recent', { url: 'https://example.com/dav/' }],
@@ -1080,6 +1084,34 @@ try {
   policy.setSafeFsTestHook();
   entry.repo = '/workspace';
   realFs.rmSync(r1, { recursive: true, force: true });
+}
+
+// Workspace conflict handlers: Settings window refused, non-conflict and traversal paths refused.
+const conflictScratch = realFs.mkdtempSync(path.join(tmpdir(), 'neuron-conflicts-guard-'));
+try {
+  realFs.writeFileSync(path.join(conflictScratch, 'note.md'), 'original');
+  realFs.writeFileSync(path.join(conflictScratch, 'note (conflict, dev, 2026-12-15 12345678).md'), 'copy');
+  context.listWorkspaceConflicts = policy.listWorkspaceConflicts;
+  entry.repo = conflictScratch;
+  entry.kind = 'settings';
+  for (const [ch, args] of [
+    ['conflicts:list', []], ['conflicts:compare', ['note (conflict, dev, 2026-12-15 12345678).md']],
+    ['conflicts:keep-copy', ['note (conflict, dev, 2026-12-15 12345678).md']], ['conflicts:keep-original', ['note (conflict, dev, 2026-12-15 12345678).md']],
+  ]) {
+    assert.equal((await handlers.get(ch)(event, ...args)).success, false, `${ch} refuses settings window`);
+  }
+  entry.kind = 'workspace';
+  for (const badPath of ['note.md', '../secret.md', 42]) {
+    for (const ch of ['conflicts:compare', 'conflicts:keep-copy', 'conflicts:keep-original']) {
+      assert.equal((await handlers.get(ch)(event, badPath)).success, false, `${ch} refuses ${badPath}`);
+    }
+  }
+  assert.equal((await handlers.get('conflicts:list')(event)).groups.length, 1);
+} finally {
+  context.listWorkspaceConflicts = async () => [];
+  entry.repo = '/workspace';
+  entry.kind = 'workspace';
+  realFs.rmSync(conflictScratch, { recursive: true, force: true });
 }
 
 console.log(`main-guards: ${handlers.size} handlers, ${refused} sender refusals, ${badTypes} argument/path refusals; reveal, 25 MB limit, delete, 5 save scenarios, secrets and ai:complete passed`);

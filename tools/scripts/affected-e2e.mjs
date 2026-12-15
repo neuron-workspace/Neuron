@@ -69,6 +69,7 @@ export const detailedSpecs = {
   mermaid: ['surfaces'], 'open-files': ['surfaces'], 'surface-errors': ['surfaces'], surfaces: ['surfaces'],
   'run-button': ['terminal'], 'status-terminal': ['terminal'], terminal: ['terminal'],
   secrets: ['plugins', 'security'], security: ['security', 'html-views'],
+  'sync-conflicts': ['sync'],
   snake: ['html-views'], 'view-trust': ['html-views'],
   'window-chrome': ['window-chrome'],
   'workspace-explorer': ['workspace'], 'workspace-switcher': ['workspace'], 'workspace-windows': ['workspace', 'plugins'],

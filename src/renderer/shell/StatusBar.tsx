@@ -15,6 +15,7 @@ interface StatusBarProps {
   onOpenPlugins: () => void;
   /** The chord that does the same as the terminal button, for its tooltip. */
   terminalChord: string;
+  onOpenConflicts?: () => void;
 }
 
 const saveText: Record<SaveState, string> = {
@@ -26,7 +27,7 @@ const saveText: Record<SaveState, string> = {
 
 // No workspace name here: the switcher in the toolbar and the explorer heading
 // already say which workspace is open, and a third copy was one too many.
-export default function StatusBar({ activeNote, saveState, layout, onLayoutChange, onOpenPlugins, terminalChord }: StatusBarProps) {
+export default function StatusBar({ activeNote, saveState, layout, onLayoutChange, onOpenPlugins, terminalChord, onOpenConflicts }: StatusBarProps) {
   const terminal = useTerminalToggle(layout, onLayoutChange, onOpenPlugins);
   const label = !terminal.enabled ? 'Enable the Terminal plugin' : terminal.visible ? 'Hide terminal' : 'Show terminal';
   return (
@@ -38,7 +39,7 @@ export default function StatusBar({ activeNote, saveState, layout, onLayoutChang
             {saveText[saveState]}
           </span>
         )}
-        <SyncNotice />
+        <SyncNotice onOpenConflicts={onOpenConflicts} />
       </div>
       <div className="flex items-center gap-3">
         <Tooltip>

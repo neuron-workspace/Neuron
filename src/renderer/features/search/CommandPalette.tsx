@@ -50,6 +50,7 @@ interface CommandPaletteProps {
   onSelectNote: (note: string) => void;
   onOpenMarketplace: () => void;
   onOpenSettings: () => void;
+  onOpenConflicts?: () => void;
   onCreate: () => void;
   onCreateSurface: () => void;
   onCreateKind: (kind: 'database' | 'canvas' | 'board' | 'table') => void;
