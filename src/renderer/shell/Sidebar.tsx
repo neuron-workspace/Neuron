@@ -10,6 +10,7 @@ import { cn } from '../lib/utils';
 import { searchNotes, type SearchHit } from '../features/search/search';
 import { useTextSearch } from '../features/search/use-text-search';
 import { fileKind, isListedFile } from '../../shared/file-kinds';
+import { isConflictCopy } from '../../shared/sync-status';
 import type { FileAction } from './FileActionDialog';
 import { isPublishable } from '../features/publish/mark';
 
@@ -189,6 +190,7 @@ export default function Sidebar(props: SidebarProps) {
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [deletingNote, setDeletingNote] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [conflictsOnly, setConflictsOnly] = useState(false);
   // A new file takes focus itself (a new table opens with its first cell
   // focused). The menu handing focus back to its button once it has finished
   // closing would take the first keystrokes typed into it.
@@ -214,12 +216,15 @@ export default function Sidebar(props: SidebarProps) {
     if (at !== undefined && props.onOpenAt) props.onOpenAt(hit.path, at);
     else onSelectNote(hit.path);
   };
-  const filtered = useMemo(() => (query ? hits.map((hit) => hit.path) : notes), [hits, notes, query]);
-  const otherFiles = query ? NONE : props.otherFiles;
-  const openFiles = query ? NONE : props.openFiles ?? NONE;
+  const filtered = useMemo(() => {
+    const base = query ? hits.map((hit) => hit.path) : notes;
+    return conflictsOnly ? base.filter(isConflictCopy) : base;
+  }, [hits, notes, query, conflictsOnly]);
+  const otherFiles = query ? NONE : conflictsOnly ? props.otherFiles.filter(isConflictCopy) : props.otherFiles;
+  const openFiles = query ? NONE : conflictsOnly ? (props.openFiles ?? NONE).filter(isConflictCopy) : (props.openFiles ?? NONE);
   const tree = useMemo(
-    () => buildTree([...filtered, ...openFiles, ...otherFiles, ...props.folders.map(path => path + '/')], new Set(otherFiles)),
-    [filtered, openFiles, otherFiles, props.folders],
+    () => buildTree([...filtered, ...openFiles, ...otherFiles, ...(conflictsOnly ? NONE : props.folders.map(path => path + '/'))], new Set(otherFiles)),
+    [filtered, openFiles, otherFiles, props.folders, conflictsOnly],
   );
   const openSet = useMemo(() => new Set(openFiles), [openFiles]);
   // An other file is selected here only: it has no tab to be the open one.
@@ -329,7 +334,7 @@ export default function Sidebar(props: SidebarProps) {
   const renderFolder = (node: TreeNode, depth: number): React.ReactNode => {
     // Search mode force-opens every folder so matches aren't hidden inside a
     // collapsed folder; the explorer respects the collapsed set (default: all).
-    const isOpen = mode === 'search' ? true : !collapsed.has(node.path);
+    const isOpen = mode === 'search' || conflictsOnly ? true : !collapsed.has(node.path);
     return (
       <div key={node.path} data-revealed-folder={node.path === props.revealedFolder}>
         {(() => { const row = (
@@ -360,7 +365,7 @@ export default function Sidebar(props: SidebarProps) {
     <div data-sidebar-tree className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3" {...dropOnFolder('', props.onMoveInto)}>
       {[...tree.folders.values()].map((child) => renderFolder(child, 0))}
       {tree.files.map((file) => renderFile(file, 0))}
-      {filtered.length === 0 && openFiles.length === 0 && otherFiles.length === 0 && props.folders.length === 0 && <div className="px-2 py-8 text-center text-xs leading-5 text-[var(--ink-muted)]">{query ? 'No notes match your search.' : 'No notes yet. Create one to start writing.'}</div>}
+      {filtered.length === 0 && openFiles.length === 0 && otherFiles.length === 0 && (conflictsOnly || props.folders.length === 0) && <div className="px-2 py-8 text-center text-xs leading-5 text-[var(--ink-muted)]">{conflictsOnly ? 'No conflict copies.' : query ? 'No notes match your search.' : 'No notes yet. Create one to start writing.'}</div>}
     </div>
   );
 
@@ -395,6 +400,10 @@ export default function Sidebar(props: SidebarProps) {
                 <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
               </ToolbarButton>
               <ToolbarButton label="Collapse sections" onClick={collapseAll}><ChevronsDownUp className="h-3.5 w-3.5" /></ToolbarButton>
+              <button type="button" aria-pressed={conflictsOnly} title="Show only conflict copies" onClick={() => setConflictsOnly((v) => !v)}
+                className={cn('interactive ml-0.5 rounded px-1.5 py-0.5 text-[11px]', conflictsOnly ? 'bg-[var(--surface-hover)] font-medium text-[var(--warning)]' : 'text-[var(--ink-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)]')}>
+                Conflicts
+              </button>
             </div>
           </div>
           {noteTree}

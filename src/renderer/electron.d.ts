@@ -209,8 +209,12 @@ export interface ElectronAPI {
     onWebDavStatus: (callback: (status: import('../shared/sync-status').SyncStatus) => void) => () => void;
     /** False in a packaged build until sync's security gates pass (D39). */
     available: () => Promise<boolean>;
-    /** A workspace window's own sync state (state and reason only), or null when it does not sync. */
-    status: () => Promise<{ state: import('../shared/sync-status').SyncState; reason: string | null; conflicts: number } | null>;
+    /** A workspace window's own sync state, schedule interval, and disk-derived conflict count. */
+    status: () => Promise<import('../shared/sync-status').SyncNoticePayload | null>;
+    conflictsList: () => Promise<{ success: boolean; groups: import('../shared/sync-status').ConflictGroup[]; error?: string }>;
+    conflictsCompare: (copy: string) => Promise<SyncResult & { comparison?: import('../shared/sync-status').ConflictComparison }>;
+    conflictsKeepCopy: (copy: string) => Promise<SyncResult & { original?: string; copy?: string }>;
+    conflictsKeepOriginal: (copy: string) => Promise<SyncResult & { original?: string | null; copy?: string }>;
     list: () => Promise<SyncWorkspace[]>;
     providerList: () => Promise<SyncWorkspace[]>;
     providerCompare: (dir: string, copy: string) => Promise<SyncResult & { comparison?: { original: string; copy: string; mine: string; theirs: string; mineHash: string; theirsHash: string } }>;

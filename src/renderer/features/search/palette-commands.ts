@@ -2,7 +2,7 @@
 // does, and which configurable shortcut (keybindings.ts) runs the same thing.
 // The palette renders this list; tools/unit/palette.test.mjs checks it.
 import {
-  Blocks, Chrome, Columns2, Rows2, Database, FolderOpen, FolderPlus, Focus, Frame, Globe, PanelsTopLeft, Settings, Shapes,
+  AlertTriangle, Blocks, Chrome, Columns2, Rows2, Database, FolderOpen, FolderPlus, Focus, Frame, Globe, PanelsTopLeft, Settings, Shapes,
   SquareStack, Share2, Table2, TerminalSquare, type LucideIcon,
 } from 'lucide-react';
 import type { SavedLayout, WorkbenchLayout } from '../../lib/layout';
@@ -44,6 +44,7 @@ export interface PaletteActions {
   onOpenMarketplace: () => void;
   onOpenGallery: () => void;
   onOpenSettings: () => void;
+  onOpenConflicts?: () => void;
   onOpenRepo: () => void;
   onCreateRepo: () => void;
   onSwitchRepo: (dir: string) => void;
@@ -90,6 +91,7 @@ export function paletteCommands(state: PaletteState, actions: PaletteActions): P
     a({ id: 'plugins', label: 'Plugins & integrations', icon: Blocks, run: actions.onOpenMarketplace }),
     a({ id: 'gallery', label: 'Component gallery', icon: Shapes, run: actions.onOpenGallery }),
     a({ id: 'settings', label: 'Open settings', icon: Settings, run: actions.onOpenSettings }),
+    a({ id: 'sync-conflicts', label: 'Show sync conflicts', icon: AlertTriangle, run: () => actions.onOpenConflicts?.() }),
 
     w({ id: 'open-folder', label: 'Open folder…', icon: FolderOpen, closeFirst: true, run: actions.onOpenRepo }),
     w({ id: 'create-workspace', label: 'Create workspace…', icon: FolderPlus, closeFirst: true, run: actions.onCreateRepo }),
