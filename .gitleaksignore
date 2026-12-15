@@ -10,3 +10,4 @@
 
 # The publish secret-scan test feeds the scanner a fake token pattern on purpose.
 0ab09fabdf10f693adf94114fa940b9a554d845a:tools/unit/publish-stage.test.mjs:gitlab-pat:48
+e1084e26ee52a15c5a5ce85ad29daa32b34b977e:tools/unit/publish-stage.test.mjs:gitlab-pat:50
