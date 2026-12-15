@@ -56,7 +56,7 @@ export const mainAreas = [
 // A detailed spec (the full suite) belongs to a feature: a change to it on dev
 // runs that feature's integration spec. Benchmarks are never selected.
 export const detailedSpecs = {
-  board: ['surfaces'], 'board-export': ['surfaces'], 'board-v3': ['surfaces'], 'all-files': ['surfaces'], app: ['workspace'], 'crash-reporter': ['workspace'],
+  board: ['surfaces'], 'board-export': ['surfaces'], 'board-v3': ['surfaces'], 'board-v4-structure': ['surfaces'], 'all-files': ['surfaces'], app: ['workspace'], 'crash-reporter': ['workspace'],
   'csv-tables': ['tables'], 'database-views': ['tables'], database: ['tables'], 'db-virtualization': ['tables'],
   'dock-groups': ['layout'], layout: ['layout'], panels: ['layout'], 'saved-layouts': ['layout'], sidebar: ['layout'], 'workspace-layout-config': ['layout'],
   'editor-groups': ['editor'], 'editor-split': ['editor'], 'live-editing': ['editor'], 'preview-tabs': ['editor'],
