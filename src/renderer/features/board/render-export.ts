@@ -1,5 +1,6 @@
 ﻿import type { BoardDoc, BoardObject } from './model';
 import { boardText, copyBoardSelection, isBoardImagePath } from './model';
+import { connectorStyle, visibleBoard } from './actions';
 import { orderedFrames } from './export';
 import { connectorGeometry } from './structured';
 import type { DrawingPoint } from './board-drawing';
@@ -65,8 +66,11 @@ export async function renderBoard(doc: BoardDoc, bounds: Rect): Promise<string> 
     const from = objects.get(c.from.objectId), to = objects.get(c.to.objectId); if (!from || !to) continue;
     const a = anchor(from, c.from.side), b = anchor(to, c.to.side);
     const geometry = connectorGeometry(a, b, c.from.side, c.to.side, doc.version >= 2 ? c.routing : undefined);
-    ctx.strokeStyle = c.color; ctx.fillStyle = c.color; ctx.lineWidth = 1;
-    ctx.setLineDash(doc.version >= 2 && c.dashed === true ? [8, 5] : []);
+    const { width, pattern, cap } = connectorStyle(c, doc.version);
+    ctx.save();
+    ctx.strokeStyle = c.color; ctx.fillStyle = c.color; ctx.lineWidth = width;
+    ctx.lineCap = cap;
+    ctx.setLineDash(pattern);
     ctx.stroke(new Path2D(geometry.path));
     ctx.setLineDash([]);
     for (const [p, vector, arrow] of [[a, geometry.start, c.start], [b, geometry.end, c.end]] as const) {
@@ -76,6 +80,7 @@ export async function renderBoard(doc: BoardDoc, bounds: Rect): Promise<string> 
       ctx.lineTo(...p); ctx.lineTo(p[0] + 12 * Math.cos(angle - .45), p[1] + 12 * Math.sin(angle - .45)); ctx.stroke();
     }
     drawText(ctx, c.label, { x: geometry.label[0] - 100, y: geometry.label[1] - 10, width: 200, height: 20 }, 14);
+    ctx.restore();
   }
   for (const o of doc.objects) {
     const pad = strokePadding(o);
@@ -91,9 +96,11 @@ export async function renderBoard(doc: BoardDoc, bounds: Rect): Promise<string> 
   return canvas.toDataURL('image/png');
 }
 export async function boardPng(doc: BoardDoc, selected: ReadonlySet<string>): Promise<string> {
+  doc = visibleBoard(doc);
   const fragment = doc.objects.some(o => selected.has(o.id)) ? copyBoardSelection(doc, selected) : doc, bounds = exportBounds(fragment.objects); if (!bounds) throw new Error('Select objects or add objects to export.'); return renderBoard(fragment, bounds);
 }
 export async function boardPdfPages(doc: BoardDoc): Promise<string[]> {
+  doc = visibleBoard(doc);
   const frames = orderedFrames(doc); if (!frames.length) throw new Error('Add a frame to export a PDF.'); if (frames.length > 100) throw new Error('PDF export supports at most 100 frames.');
   const pages: string[] = []; let size = 0; for (const frame of frames) { const page = await renderBoard(doc, frame); size += page.length; if (size > 40_000_000) throw new Error('PDF export is too large.'); pages.push(page); } return pages;
 }

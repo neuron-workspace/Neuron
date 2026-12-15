@@ -1,7 +1,7 @@
-﻿import { Code2, Video, StickyNote, Type, Shapes, Frame, ImagePlus, Undo2, Redo2, Scan, Minus, Plus, ClipboardPaste, Trash2, Copy, BringToFront, SendToBack, AlignStartVertical, AlignStartHorizontal, Link2, MousePointer2, Pen, Highlighter, Eraser } from 'lucide-react';
+﻿import { Code2, Video, Sticker, StickyNote, Type, Shapes, Frame, ImagePlus, Undo2, Redo2, Scan, Minus, Plus, ClipboardPaste, Trash2, Copy, BringToFront, SendToBack, AlignStartVertical, AlignStartHorizontal, Link2, MousePointer2, Pen, Highlighter, Eraser } from 'lucide-react';
 import { useState } from 'react';
-import { layouts, type BoardLayout } from './actions';
-import { boardText, type BoardObject, type BoardConnector } from './model';
+import { connectorStyle, layouts, resizeHandles, type ResizeHandle, type BoardLayout } from './actions';
+import { boardText, type BoardObject, type BoardConnector, type BoardDoc } from './model';
 import type { Side } from '../canvas/model';
 import type { ReactNode, PointerEvent } from 'react';
 
@@ -11,7 +11,7 @@ function IconButton({ label, children, onClick, disabled }: { label: string; chi
 }
 export type InsertTool = 'sticky' | 'text' | 'shape' | 'frame' | 'code';
 export type BoardTool = 'select' | 'vote' | 'pen' | 'highlighter' | 'eraser';
-export function BoardPalette(p: { tool: BoardTool; setTool: (tool: BoardTool) => void; disabled: boolean; add: (type: InsertTool) => void; media: (type: 'image' | 'video') => void; undo: () => void; redo: () => void; fit: () => void; zoom: number; setZoom: (fn: (z: number) => number) => void; search: string; setSearch: (s: string) => void; snap: boolean; setSnap: (s: boolean) => void; paste: () => void; canPaste: boolean; template: (name: 'mind-map' | 'retrospective') => void }) {
+export function BoardPalette(p: { tool: BoardTool; setTool: (tool: BoardTool) => void; disabled: boolean; add: (type: InsertTool) => void; media: (type: 'image' | 'video' | 'sticker') => void; undo: () => void; redo: () => void; fit: () => void; zoom: number; setZoom: (fn: (z: number) => number) => void; search: string; setSearch: (s: string) => void; snap: boolean; setSnap: (s: boolean) => void; paste: () => void; canPaste: boolean; template: (name: 'mind-map' | 'retrospective') => void }) {
   return <>
     <div className="board-palette" role="toolbar" aria-label="Board tools" onPointerDown={e => e.stopPropagation()}>
       {([['select', 'Select', MousePointer2], ['pen', 'Pen', Pen], ['highlighter', 'Highlighter', Highlighter], ['eraser', 'Object eraser', Eraser]] as const).map(([tool, label, Icon]) => <button key={tool} className={button} title={label} aria-label={label} aria-pressed={p.tool === tool} disabled={p.disabled} onClick={() => p.setTool(tool)}><Icon /></button>)}
@@ -21,6 +21,7 @@ export function BoardPalette(p: { tool: BoardTool; setTool: (tool: BoardTool) =>
       <IconButton label="Add shape" disabled={p.disabled} onClick={() => p.add('shape')}><Shapes /></IconButton>
       <IconButton label="Add frame" disabled={p.disabled} onClick={() => p.add('frame')}><Frame /></IconButton>
       <IconButton label="Add image" disabled={p.disabled} onClick={() => p.media('image')}><ImagePlus /></IconButton>
+      <IconButton label="Stickers" disabled={p.disabled} onClick={() => p.media('sticker')}><Sticker /></IconButton>
       <IconButton label="Add video" disabled={p.disabled} onClick={() => p.media('video')}><Video /></IconButton>
       <IconButton label="Add code" disabled={p.disabled} onClick={() => p.add('code')}><Code2 /></IconButton>
       <select aria-label="Insert template" value="" disabled={p.disabled} onChange={e => { if (e.target.value) p.template(e.target.value as 'mind-map' | 'retrospective'); }}><option value="">Templates...</option><option value="mind-map">Mind map</option><option value="retrospective">Retrospective</option></select>
@@ -35,12 +36,29 @@ export function BoardPalette(p: { tool: BoardTool; setTool: (tool: BoardTool) =>
     </div>
   </>;
 }
-export function BoardContextToolbar(p: { arrange: (layout: BoardLayout) => void; single: BoardObject | null; connector: BoardConnector | undefined; chosen: BoardObject[]; frames: BoardObject[]; pan: {x:number;y:number}; zoom: number; objects: Map<string, BoardObject>; patch: (id:string, fields:Record<string, unknown>) => void; patchConnector: (id:string, fields:Record<string, unknown>) => void; remove: () => void; copy: () => void; order: (front:boolean) => void; align: (axis:'x'|'y') => void; addFrame: (id:string) => void; removeFrames: () => void; connect: () => void; addChild: () => void; layout: () => void }) {
+export function BoardContextToolbar(p: {
+  doc: BoardDoc;
+  moveToLayer: (id: string) => void;
+  arrange: (layout: BoardLayout) => void; single: BoardObject | null; connector: BoardConnector | undefined; chosen: BoardObject[]; frames: BoardObject[]; pan: {x:number;y:number}; zoom: number; objects: Map<string, BoardObject>; patch: (id:string, fields:Record<string, unknown>) => void; patchConnector: (id:string, fields:Record<string, unknown>) => void; remove: () => void; copy: () => void; order: (front:boolean) => void; align: (axis:'x'|'y') => void; addFrame: (id:string) => void; removeFrames: () => void; connect: () => void; addChild: () => void; layout: () => void }) {
   const o = p.single, c = p.connector;
   const anchor = o ?? p.chosen[0] ?? (c && p.objects.get(c.from.objectId));
   if (!anchor) return null;
-  const top = Math.max(8, p.pan.y + anchor.y * p.zoom - 52);
+  const anchorTop = p.pan.y + anchor.y * p.zoom;
+  const above = anchorTop - 62 - 26 * p.zoom;
+  const below = anchorTop + (anchor.height + 26) * p.zoom;
+  const top = above >= 8 || !o ? Math.max(8, above) : `clamp(8px, ${below}px, 100% - 112px)`;
+  const layer = p.chosen[0]?.layerId;
+  const mixed = p.chosen.some(o => o.layerId !== layer);
+  const style = c && connectorStyle(c, p.doc.version);
   return <div className="board-context" role="toolbar" aria-label={c ? 'Connector properties' : 'Object properties'} style={{ left: '50%', top }} onPointerDown={e => e.stopPropagation()}>
+    {p.chosen.length > 0 && !!p.doc.layers?.length &&
+      <select aria-label="Move selection to layer" title="Move selection to layer" className="max-w-36"
+        value={mixed ? 'mixed' : layer ?? ''}
+        onChange={e => p.moveToLayer(e.target.value)}>
+        {mixed && <option disabled value="mixed">Mixed layers</option>}
+        <option value="">No layer</option>
+        {p.doc.layers.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+      </select>}
     {p.chosen.length > 0 && layouts.map(name => (p.chosen.length > 1 || name === 'Tidy') &&
       <button key={name} data-board-layout={name} className="rounded px-2 py-1 hover:bg-[var(--surface-hover)]" onClick={() => p.arrange(name)}>{name}</button>)}
     {o && <>
@@ -49,7 +67,15 @@ export function BoardContextToolbar(p: { arrange: (layout: BoardLayout) => void;
       {o.type === 'text' && <><label>Size <input className="board-number" type="number" min="8" max="128" value={Number(o.fontSize)} onChange={e => p.patch(o.id, { fontSize: Math.min(128, Math.max(8, Number(e.target.value))) })} /></label><label>Color <input type="color" value={String(o.color)} onChange={e => p.patch(o.id, { color: e.target.value })} /></label></>}
       {o.type === 'code' && <label>Language <input key={o.id + ':' + String(o.language)} defaultValue={String(o.language)} maxLength={128} onBlur={e => p.patch(o.id, { language: e.target.value })} /></label>}
     </>}
-    {c && <><label>Routing <select value={String(c.routing ?? 'straight')} onChange={e => p.patchConnector(c.id, { routing: e.target.value })}><option>straight</option><option>elbow</option><option>curved</option></select></label><label><input type="checkbox" checked={c.dashed === true} onChange={e => p.patchConnector(c.id, { dashed: e.target.checked })} /> Dashed</label><label>Label <input key={c.id} defaultValue={c.label} onBlur={e => p.patchConnector(c.id, { label: e.target.value.slice(0, 100000) })} /></label>{(['from', 'to'] as const).map(end => <label key={end}>{end} side <select value={c[end].side} onChange={e => p.patchConnector(c.id, { [end]: { ...c[end], side: e.target.value } })}>{sides.map(side => <option key={side}>{side}</option>)}</select></label>)}{(['start', 'end'] as const).map(end => <label key={end}>{end} <select value={c[end]} onChange={e => p.patchConnector(c.id, { [end]: e.target.value })}><option>none</option><option>arrow</option></select></label>)}</>}
+    {c && style && <>
+      <label>Width <select aria-label="Width" value={style.width} onChange={e => p.patchConnector(c.id, { width: Number(e.target.value) })}>
+        {[1, 2, 4, 8].map(width => <option key={width}>{width}</option>)}
+        {![1, 2, 4, 8].includes(style.width) && <option disabled>{style.width}</option>}
+      </select></label>
+      <label>Dash <select aria-label="Dash" value={style.dash} onChange={e => p.patchConnector(c.id, { dash: e.target.value, dashed: undefined })}>
+        <option>solid</option><option>dashed</option><option>dotted</option>
+      </select></label>
+      <label>Routing <select value={String(c.routing ?? 'straight')} onChange={e => p.patchConnector(c.id, { routing: e.target.value })}><option>straight</option><option>elbow</option><option>curved</option></select></label><label>Label <input key={c.id} defaultValue={c.label} onBlur={e => p.patchConnector(c.id, { label: e.target.value.slice(0, 100000) })} /></label>{(['from', 'to'] as const).map(end => <label key={end}>{end} side <select value={c[end].side} onChange={e => p.patchConnector(c.id, { [end]: { ...c[end], side: e.target.value } })}>{sides.map(side => <option key={side}>{side}</option>)}</select></label>)}{(['start', 'end'] as const).map(end => <label key={end}>{end} <select value={c[end]} onChange={e => p.patchConnector(c.id, { [end]: e.target.value })}><option>none</option><option>arrow</option></select></label>)}</>}
     {p.chosen.some(item => item.type !== 'frame') && p.frames.length > 0 && <><select aria-label="Frame membership" value="" onChange={e => { if (e.target.value) p.addFrame(e.target.value); }}><option value="">Add to frame…</option>{p.frames.map(f => <option key={f.id} value={f.id}>{String(f.title)}</option>)}</select><button onClick={p.removeFrames}>Remove from frames</button></>}
     {p.chosen.length > 1 && <><IconButton label="Align left" onClick={() => p.align('x')}><AlignStartVertical /></IconButton><IconButton label="Align top" onClick={() => p.align('y')}><AlignStartHorizontal /></IconButton></>}
     {o && o.type !== 'frame' && <><button onClick={p.addChild}>Add mind-map child</button><button onClick={p.layout}>Layout mind map</button></>}
@@ -59,15 +85,15 @@ export function BoardContextToolbar(p: { arrange: (layout: BoardLayout) => void;
   </div>;
 }
 const sides: Side[] = ['top', 'right', 'bottom', 'left'];
-export function BoardObjectView(p: { object: BoardObject; missing: boolean; hidden: boolean; voting: boolean; open: () => void; selected: boolean; single: boolean; search: string; editing: boolean; failed: boolean; onError: () => void; onStart: (e:PointerEvent) => void; onResize: (e:PointerEvent) => void; onEdit: () => void; onEditEnd: (value:string) => void; onSelect: (shift:boolean) => void; onConnect: (e:PointerEvent, side:Side) => void; onConnectEnd: (e:PointerEvent) => void }) {
+export function BoardObjectView(p: { locked: boolean; object: BoardObject; missing: boolean; hidden: boolean; voting: boolean; open: () => void; selected: boolean; single: boolean; search: string; editing: boolean; failed: boolean; onError: () => void; onStart: (e:PointerEvent) => void; onResize: (e:PointerEvent, handle: ResizeHandle) => void; onEdit: () => void; onEditEnd: (value:string) => void; onSelect: (shift:boolean) => void; onConnect: (e:PointerEvent, side:Side) => void; onConnectEnd: (e:PointerEvent) => void }) {
   const o = p.object;
   const text = boardText(o);
   const [copyError, setCopyError] = useState(false);
   const strokePoints = o.type === 'stroke' ? (o.points as {x:number;y:number}[]).map(p => `${p.x * o.width},${p.y * o.height}`).join(' ') : '';
   const hitPoints = o.type === 'stroke' && (o.points as unknown[]).length === 1 ? `${strokePoints} ${strokePoints}` : strokePoints;
-  return <div data-board-object={o.id} role="button" tabIndex={0} aria-label={`${o.type}: ${text || o.id}`} aria-pressed={p.selected} onKeyDown={e => { if (e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); if (o.type === 'file' && e.key === 'Enter' && !p.voting) p.open(); else p.onSelect(e.shiftKey); } }} onPointerDown={e => { if (!p.editing) p.onStart(e); }} onDoubleClick={e => { e.stopPropagation(); if (p.voting || p.hidden) return;
+  return <div data-board-object={o.id} role="button" aria-disabled={p.locked} tabIndex={p.locked ? -1 : 0} aria-label={`${o.type}: ${text || o.id}`} aria-pressed={p.selected} onKeyDown={e => { if (p.locked || e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); if (o.type === 'file' && e.key === 'Enter' && !p.voting) p.open(); else p.onSelect(e.shiftKey); } }} onPointerDown={e => { if (p.locked) e.stopPropagation(); else if (!p.editing) p.onStart(e); }} onDoubleClick={e => { e.stopPropagation(); if (p.locked || p.voting || p.hidden) return;
       if (o.type === 'file') p.open();
-      else if (o.type !== 'image' && o.type !== 'video' && o.type !== 'stroke') p.onEdit(); }} className="board-object" style={{ left:o.x, top:o.y, width:o.width, height:o.height, padding: Math.min(8, o.width / 2, o.height / 2), background: ['code', 'file', 'video'].includes(o.type) ? 'var(--surface)' : o.type === 'sticky' || (o.type === 'shape' && o.shape !== 'diamond') ? String(o.fill) : 'transparent', color: o.type === 'text' ? String(o.color) : 'var(--ink)', fontSize:o.type === 'text' ? Number(o.fontSize) : 16, border:o.type === 'frame' ? '1px solid var(--ink-muted)' : o.type === 'shape' && o.shape !== 'diamond' ? `1px solid ${o.stroke}` : undefined, outline:p.selected ? '2px solid var(--accent)' : p.search && text.toLowerCase().includes(p.search.toLowerCase()) ? '3px solid var(--warning)' : undefined, borderRadius:o.type === 'shape' && o.shape === 'ellipse' ? '50%' : 10, alignItems:o.type === 'frame' ? 'start' : 'center', justifyContent:o.type === 'frame' ? 'start' : 'center' }}>
+      else if (o.type !== 'image' && o.type !== 'video' && o.type !== 'stroke') p.onEdit(); }} className="board-object" style={{ cursor: p.locked ? 'default' : undefined, left:o.x, top:o.y, width:o.width, height:o.height, padding: Math.min(8, o.width / 2, o.height / 2), background: ['code', 'file', 'video'].includes(o.type) ? 'var(--surface)' : o.type === 'sticky' || (o.type === 'shape' && o.shape !== 'diamond') ? String(o.fill) : 'transparent', color: o.type === 'text' ? String(o.color) : 'var(--ink)', fontSize:o.type === 'text' ? Number(o.fontSize) : 16, border:o.type === 'frame' ? '1px solid var(--ink-muted)' : o.type === 'shape' && o.shape !== 'diamond' ? `1px solid ${o.stroke}` : undefined, outline:p.selected ? '2px solid var(--accent)' : p.search && text.toLowerCase().includes(p.search.toLowerCase()) ? '3px solid var(--warning)' : undefined, borderRadius:o.type === 'shape' && o.shape === 'ellipse' ? '50%' : 10, alignItems:o.type === 'frame' ? 'start' : 'center', justifyContent:o.type === 'frame' ? 'start' : 'center' }}>
     {o.type === 'shape' && o.shape === 'diamond' && <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none" style={{ position:'absolute', inset:0, width:'100%', height:'100%', pointerEvents:'none' }}><polygon points="50,1 99,50 50,99 1,50" fill={String(o.fill)} stroke={String(o.stroke)} vectorEffect="non-scaling-stroke" /></svg>}
     {o.type === 'stroke' ? <svg aria-hidden="true" viewBox={`0 0 ${o.width} ${o.height}`} preserveAspectRatio="none" style={{position:'absolute', inset:0, width:'100%', height:'100%', overflow:'visible', pointerEvents:'none'}}><polyline points={hitPoints} fill="none" stroke="transparent" strokeWidth={Math.max(12, Number(o.strokeWidth))} strokeLinecap="round" strokeLinejoin="round" style={{pointerEvents:'stroke'}} /><polyline points={hitPoints} fill="none" stroke={String(o.color)} strokeWidth={Number(o.strokeWidth)} strokeLinecap="round" strokeLinejoin="round" opacity={o.tool === 'highlighter' ? .35 : 1} /></svg> :
       o.type === 'file' ? <span className="truncate" title={String(o.path)}>{p.missing ? 'File not found' : text}</span> :
@@ -89,6 +115,14 @@ export function BoardObjectView(p: { object: BoardObject; missing: boolean; hidd
       </div> :
       p.editing ? <textarea autoFocus maxLength={100000} style={{ fontFamily: o.type === 'code' ? 'monospace' : undefined }} aria-label={o.type === 'code' ? 'Code' : o.type === 'frame' ? 'Title' : 'Text'} defaultValue={text} onPointerDown={e => e.stopPropagation()} onBlur={e => p.onEditEnd(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') e.currentTarget.blur(); }} /> : <span style={{ position:'relative', ...(o.type === 'image' ? {width:'100%',height:'100%'} : {}) }}>{o.type === 'image' ? p.failed ? <span>Image unavailable: {String(o.path)}</span> : <img src={window.electronAPI.fileUrl(String(o.path))} alt={String(o.alt)} draggable={false} onError={p.onError} style={{width:'100%',height:'100%',objectFit:'contain'}} /> : text}</span>}
     {!!o.votes && <span className="pointer-events-none absolute -right-2 -top-3 rounded-full bg-[var(--accent)] px-2 py-0.5 text-xs font-semibold text-white" aria-label={o.votes + ' local votes'}>● {o.votes}</span>}
-    {p.single && p.selected && !p.editing && <><span className="board-resize" onPointerDown={p.onResize} />{o.type !== 'frame' && sides.map(side => <span key={side} className={`board-handle board-handle-${side}`} role="button" aria-label={`Connect from ${side}`} title={`Drag to connect from ${side}`} onPointerDown={e => p.onConnect(e, side)} onPointerUp={p.onConnectEnd} onPointerCancel={p.onConnectEnd} />)}</>}
+    {p.single && p.selected && !p.editing && <>{resizeHandles.map(handle => {
+      const left = handle.includes('left') ? '0%' : handle.includes('right') ? '100%' : '50%';
+      const top = handle.includes('top') ? '0%' : handle.includes('bottom') ? '100%' : '50%';
+      const cursor = top === '50%' ? 'ew' : left === '50%' ? 'ns' : left === top ? 'nwse' : 'nesw';
+      return <span key={handle} className="board-resize" role="button" aria-label={'Resize ' + handle}
+        style={{ left, top, bottom: 'auto', right: 'auto', transform: 'translate(-50%, -50%)', cursor: cursor + '-resize' }}
+        onPointerDown={e => p.onResize(e, handle)} />;
+    })}
+    {o.type !== 'frame' && sides.map(side => <span key={side} className={`board-handle board-handle-${side}`} style={{ [side]: -22 }} role="button" aria-label={`Connect from ${side}`} title={`Drag to connect from ${side}`} onPointerDown={e => p.onConnect(e, side)} onPointerUp={p.onConnectEnd} onPointerCancel={p.onConnectEnd} />)}</>}
   </div>;
 }
