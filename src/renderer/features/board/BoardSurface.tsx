@@ -15,6 +15,7 @@ import { boardText, boardVersion, needsBoardV3, copyBoardSelection, deleteBoardO
 import { addMindMapChild, connectorGeometry, instantiateTemplate, layoutMindMap } from './structured';
 import type { Side } from '../canvas/model';
 import { BoardPalette, BoardContextToolbar, BoardObjectView, type BoardTool, type InsertTool } from './BoardControls';
+import { newBoardDataObject } from './board-data';
 import { BoardMinimap, makeStroke, type DrawingPoint } from './board-drawing';
 import { boardTextCsv, downloadText, orderedFrames } from './export';
 import { boardPng, boardPdfPages } from './render-export';
@@ -137,6 +138,7 @@ export function BoardSurface({ path, content, onSelectNote, onChangeNote, saveSt
       case 'shape': return insert([{ ...base, shape: 'rectangle', text: 'Shape', fill: '#ffffff', stroke: '#333333' }]);
       case 'frame': return insert([{ ...base, title: 'Frame', childIds: [], width: 500, height: 350 }]);
       case 'code': return insert([{ ...base, code: '', language: 'text', width: 320, height: 180 }]);
+      case 'chart': case 'card': return insert([newBoardDataObject(type, base.id, center())]);
     }
   };
   const importImages = async (files: File[], origin: { x: number; y: number }) => {
@@ -391,7 +393,7 @@ export function BoardSurface({ path, content, onSelectNote, onChangeNote, saveSt
         </svg>
         {visible?.objects.map(o => <BoardObjectView key={o.id} object={o} locked={fixed.has(o.id)}
           hidden={privateMode && o.type === 'sticky'} voting={tool === 'vote'}
-          missing={(o.type === 'file' || o.type === 'video') && !paths.has(String(o.path))}
+          missing={(o.type === 'file' || o.type === 'video' || o.type === 'chart' || o.type === 'card') && !paths.has(String(o.path))}
           open={() => { if (paths.has(String(o.path))) onSelectNote(String(o.path)); }} selected={selected.has(o.id)} single={selected.size === 1 && tool !== 'vote'} search={search} editing={editing === o.id} failed={failedMedia.has(o.id)} onError={() => setFailedMedia(v => new Set(v).add(o.id))} onStart={e => start(e, o.id)} onResize={(e, handle) => start(e, o.id, handle)} onEdit={() => { setSelected(new Set([o.id])); setEditing(o.id); }} onEditEnd={value => { setEditing(null); patch(o.id, { [o.type === 'frame' ? 'title' : o.type === 'code' ? 'code' : 'text']: value.slice(0, 100000) }); }} onSelect={shift => { if (tool === 'vote') save(vote(doc, o.id, shift)); else if (connectFrom && o.type !== 'frame' && connectFrom !== o.id) { save({ ...doc, connectors: [...doc.connectors, { id: uid(), from: { objectId: connectFrom, side: 'right' }, to: { objectId: o.id, side: 'left' }, start: 'none', end: 'arrow', label: '', color: '#333333' }] }); setConnectFrom(null); } else setSelected(shift ? new Set([...selected, o.id]) : new Set([o.id])); }} onConnect={(e, side) => { e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId); connection.current = { id: o.id, side }; }} onConnectEnd={endConnection} />)}
         {marquee && <div style={{ position: 'absolute', ...marquee, border: '1px solid var(--accent)', background: 'color-mix(in srgb, var(--accent) 14%, transparent)', pointerEvents: 'none' }} />}
       </div>}

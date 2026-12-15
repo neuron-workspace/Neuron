@@ -1,6 +1,7 @@
-﻿import { Code2, Video, Sticker, StickyNote, Type, Shapes, Frame, ImagePlus, Undo2, Redo2, Scan, Minus, Plus, ClipboardPaste, Trash2, Copy, BringToFront, SendToBack, AlignStartVertical, AlignStartHorizontal, Link2, MousePointer2, Pen, Highlighter, Eraser } from 'lucide-react';
+﻿import { Code2, Video, Sticker, StickyNote, Type, Shapes, Frame, ImagePlus, Undo2, Redo2, Scan, Minus, Plus, ClipboardPaste, Trash2, Copy, BringToFront, SendToBack, AlignStartVertical, AlignStartHorizontal, Link2, MousePointer2, Pen, Highlighter, Eraser, BarChart3, ContactRound } from 'lucide-react';
 import { useState } from 'react';
 import { connectorStyle, layouts, resizeHandles, type ResizeHandle, type BoardLayout } from './actions';
+import { BoardCardView, BoardChartView, BoardDataInspector, BoardFilePreview } from './BoardDataViews';
 import { boardText, type BoardObject, type BoardConnector, type BoardDoc } from './model';
 import type { Side } from '../canvas/model';
 import type { ReactNode, PointerEvent } from 'react';
@@ -9,7 +10,7 @@ const button = 'board-button';
 function IconButton({ label, children, onClick, disabled }: { label: string; children: ReactNode; onClick: () => void; disabled?: boolean }) {
   return <button className={button} title={label} aria-label={label} onClick={onClick} disabled={disabled}>{children}</button>;
 }
-export type InsertTool = 'sticky' | 'text' | 'shape' | 'frame' | 'code';
+export type InsertTool = 'sticky' | 'text' | 'shape' | 'frame' | 'code' | 'chart' | 'card';
 export type BoardTool = 'select' | 'vote' | 'pen' | 'highlighter' | 'eraser';
 export function BoardPalette(p: { tool: BoardTool; setTool: (tool: BoardTool) => void; disabled: boolean; add: (type: InsertTool) => void; media: (type: 'image' | 'video' | 'sticker') => void; undo: () => void; redo: () => void; fit: () => void; zoom: number; setZoom: (fn: (z: number) => number) => void; search: string; setSearch: (s: string) => void; snap: boolean; setSnap: (s: boolean) => void; paste: () => void; canPaste: boolean; template: (name: 'mind-map' | 'retrospective') => void }) {
   return <>
@@ -24,6 +25,8 @@ export function BoardPalette(p: { tool: BoardTool; setTool: (tool: BoardTool) =>
       <IconButton label="Stickers" disabled={p.disabled} onClick={() => p.media('sticker')}><Sticker /></IconButton>
       <IconButton label="Add video" disabled={p.disabled} onClick={() => p.media('video')}><Video /></IconButton>
       <IconButton label="Add code" disabled={p.disabled} onClick={() => p.add('code')}><Code2 /></IconButton>
+      <IconButton label="Add chart" disabled={p.disabled} onClick={() => p.add('chart')}><BarChart3 /></IconButton>
+      <IconButton label="Add card" disabled={p.disabled} onClick={() => p.add('card')}><ContactRound /></IconButton>
       <select aria-label="Insert template" value="" disabled={p.disabled} onChange={e => { if (e.target.value) p.template(e.target.value as 'mind-map' | 'retrospective'); }}><option value="">Templates...</option><option value="mind-map">Mind map</option><option value="retrospective">Retrospective</option></select>
       <span className="board-separator" />
       <IconButton label="Undo" onClick={p.undo}><Undo2 /></IconButton><IconButton label="Redo" onClick={p.redo}><Redo2 /></IconButton>
@@ -66,6 +69,7 @@ export function BoardContextToolbar(p: {
       {(o.type === 'sticky' || o.type === 'shape') && <label>Fill <input type="color" value={String(o.fill)} onChange={e => p.patch(o.id, { fill: e.target.value })} /></label>}
       {o.type === 'text' && <><label>Size <input className="board-number" type="number" min="8" max="128" value={Number(o.fontSize)} onChange={e => p.patch(o.id, { fontSize: Math.min(128, Math.max(8, Number(e.target.value))) })} /></label><label>Color <input type="color" value={String(o.color)} onChange={e => p.patch(o.id, { color: e.target.value })} /></label></>}
       {o.type === 'code' && <label>Language <input key={o.id + ':' + String(o.language)} defaultValue={String(o.language)} maxLength={128} onBlur={e => p.patch(o.id, { language: e.target.value })} /></label>}
+      {(o.type === 'chart' || o.type === 'card') && <BoardDataInspector object={o} patch={p.patch} />}
     </>}
     {c && style && <>
       <label>Width <select aria-label="Width" value={style.width} onChange={e => p.patchConnector(c.id, { width: Number(e.target.value) })}>
@@ -91,12 +95,15 @@ export function BoardObjectView(p: { locked: boolean; object: BoardObject; missi
   const [copyError, setCopyError] = useState(false);
   const strokePoints = o.type === 'stroke' ? (o.points as {x:number;y:number}[]).map(p => `${p.x * o.width},${p.y * o.height}`).join(' ') : '';
   const hitPoints = o.type === 'stroke' && (o.points as unknown[]).length === 1 ? `${strokePoints} ${strokePoints}` : strokePoints;
-  return <div data-board-object={o.id} role="button" aria-disabled={p.locked} tabIndex={p.locked ? -1 : 0} aria-label={`${o.type}: ${text || o.id}`} aria-pressed={p.selected} onKeyDown={e => { if (p.locked || e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); if (o.type === 'file' && e.key === 'Enter' && !p.voting) p.open(); else p.onSelect(e.shiftKey); } }} onPointerDown={e => { if (p.locked) e.stopPropagation(); else if (!p.editing) p.onStart(e); }} onDoubleClick={e => { e.stopPropagation(); if (p.locked || p.voting || p.hidden) return;
-      if (o.type === 'file') p.open();
-      else if (o.type !== 'image' && o.type !== 'video' && o.type !== 'stroke') p.onEdit(); }} className="board-object" style={{ cursor: p.locked ? 'default' : undefined, left:o.x, top:o.y, width:o.width, height:o.height, padding: Math.min(8, o.width / 2, o.height / 2), background: ['code', 'file', 'video'].includes(o.type) ? 'var(--surface)' : o.type === 'sticky' || (o.type === 'shape' && o.shape !== 'diamond') ? String(o.fill) : 'transparent', color: o.type === 'text' ? String(o.color) : 'var(--ink)', fontSize:o.type === 'text' ? Number(o.fontSize) : 16, border:o.type === 'frame' ? '1px solid var(--ink-muted)' : o.type === 'shape' && o.shape !== 'diamond' ? `1px solid ${o.stroke}` : undefined, outline:p.selected ? '2px solid var(--accent)' : p.search && text.toLowerCase().includes(p.search.toLowerCase()) ? '3px solid var(--warning)' : undefined, borderRadius:o.type === 'shape' && o.shape === 'ellipse' ? '50%' : 10, alignItems:o.type === 'frame' ? 'start' : 'center', justifyContent:o.type === 'frame' ? 'start' : 'center' }}>
+  const label = o.type === 'chart' || o.type === 'card' || o.type === 'file' ? String(o.path ?? (text || o.id)) : (text || o.id);
+  return <div data-board-object={o.id} role="button" aria-disabled={p.locked} tabIndex={p.locked ? -1 : 0} aria-label={`${o.type}: ${label}`} aria-pressed={p.selected} onKeyDown={e => { if (p.locked || e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); if ((o.type === 'file' || o.type === 'card' || o.type === 'chart') && e.key === 'Enter' && !p.voting) p.open(); else p.onSelect(e.shiftKey); } }} onPointerDown={e => { if (p.locked) e.stopPropagation(); else if (!p.editing) p.onStart(e); }} onDoubleClick={e => { e.stopPropagation(); if (p.locked || p.voting || p.hidden) return;
+      if ((o.type === 'file' || o.type === 'card' || o.type === 'chart')) p.open();
+      else if (o.type !== 'image' && o.type !== 'video' && o.type !== 'stroke') p.onEdit(); }} className="board-object" style={{ cursor: p.locked ? 'default' : undefined, left:o.x, top:o.y, width:o.width, height:o.height, padding: Math.min(8, o.width / 2, o.height / 2), background: ['code', 'file', 'video', 'chart', 'card'].includes(o.type) ? 'var(--surface)' : o.type === 'sticky' || (o.type === 'shape' && o.shape !== 'diamond') ? String(o.fill) : 'transparent', color: o.type === 'text' ? String(o.color) : 'var(--ink)', fontSize:o.type === 'text' ? Number(o.fontSize) : 16, border:o.type === 'frame' ? '1px solid var(--ink-muted)' : o.type === 'shape' && o.shape !== 'diamond' ? `1px solid ${o.stroke}` : undefined, outline:p.selected ? '2px solid var(--accent)' : p.search && text.toLowerCase().includes(p.search.toLowerCase()) ? '3px solid var(--warning)' : undefined, borderRadius:o.type === 'shape' && o.shape === 'ellipse' ? '50%' : 10, alignItems:o.type === 'frame' ? 'start' : 'center', justifyContent:o.type === 'frame' ? 'start' : 'center' }}>
     {o.type === 'shape' && o.shape === 'diamond' && <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none" style={{ position:'absolute', inset:0, width:'100%', height:'100%', pointerEvents:'none' }}><polygon points="50,1 99,50 50,99 1,50" fill={String(o.fill)} stroke={String(o.stroke)} vectorEffect="non-scaling-stroke" /></svg>}
     {o.type === 'stroke' ? <svg aria-hidden="true" viewBox={`0 0 ${o.width} ${o.height}`} preserveAspectRatio="none" style={{position:'absolute', inset:0, width:'100%', height:'100%', overflow:'visible', pointerEvents:'none'}}><polyline points={hitPoints} fill="none" stroke="transparent" strokeWidth={Math.max(12, Number(o.strokeWidth))} strokeLinecap="round" strokeLinejoin="round" style={{pointerEvents:'stroke'}} /><polyline points={hitPoints} fill="none" stroke={String(o.color)} strokeWidth={Number(o.strokeWidth)} strokeLinecap="round" strokeLinejoin="round" opacity={o.tool === 'highlighter' ? .35 : 1} /></svg> :
-      o.type === 'file' ? <span className="truncate" title={String(o.path)}>{p.missing ? 'File not found' : text}</span> :
+      o.type === 'chart' ? <BoardChartView object={o} /> :
+      o.type === 'card' ? <BoardCardView object={o} /> :
+      o.type === 'file' ? <BoardFilePreview object={o} missing={p.missing} /> :
       o.type === 'video' ? <div className="flex h-full w-full flex-col gap-1">
         <span className="truncate text-xs">{text}</span>
         {p.failed || p.missing ? <span>Video unavailable</span> :
