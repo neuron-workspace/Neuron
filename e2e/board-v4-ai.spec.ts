@@ -1,21 +1,31 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
-import { test, expect, openNote, openSettings } from './fixtures';
+import { test, expect, openNote, openSettings, type AppFixture } from './fixtures';
 
 const name = 'Plans/Launch.board';
 const initial = {
   format: 'neuron-board', version: 1, frameOrder: [], connectors: [],
   objects: [{ id: 'one', type: 'sticky', text: 'Ship Friday ' + 'idea '.repeat(4_000), x: 50, y: 50, width: 180, height: 120, fill: '#fff0a6' }],
 };
+const ideas = {
+  ...initial, version: 4, layers: [{ id: 'private', name: 'Private', visible: false, locked: false }],
+  objects: [
+    { ...initial.objects[0], text: 'Draft' },
+    { ...initial.objects[0], id: 'two', type: 'shape', shape: 'rectangle', stroke: '#333333', x: 270, text: 'Review' },
+    { ...initial.objects[0], id: 'three', y: 240, text: 'Unselected' },
+    { ...initial.objects[0], id: 'four', layerId: 'private', text: 'Secret' },
+  ],
+};
 test.use({ prepareWorkspace: async ({}, use) => use(dir => {
   mkdirSync(join(dir, 'Plans'));
   writeFileSync(join(dir, name), JSON.stringify(initial));
+  writeFileSync(join(dir, 'Ideas.board'), JSON.stringify(ideas));
   writeFileSync(join(dir, 'Other.board'), JSON.stringify({ ...initial, objects: [] }));
   writeFileSync(join(dir, 'Plans/Launch summary.md'), 'Existing note');
 }) });
 
-test('only sends the reviewed text after confirmation and opens a new sibling note', async ({ app, page, workspace }) => {
+async function withLocalModel({ app, page }: Pick<AppFixture, 'app' | 'page'>, replies: string[], run: (requests: unknown[]) => Promise<void>) {
   const requests: unknown[] = [];
   const server = createServer(async (req, res) => {
     let body = '';
@@ -24,7 +34,7 @@ test('only sends the reviewed text after confirmation and opens a new sibling no
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({
       id: 'mock', object: 'chat.completion', created: 1, model: 'mock',
-      choices: [{ index: 0, message: { role: 'assistant', content: '# Friday launch' }, finish_reason: 'stop' }],
+      choices: [{ index: 0, message: { role: 'assistant', content: replies.shift() }, finish_reason: 'stop' }],
       usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
     }));
   });
@@ -32,12 +42,6 @@ test('only sends the reviewed text after confirmation and opens a new sibling no
   try {
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('No mock server port');
-    await openNote(page, name);
-    const summarize = page.getByRole('button', { name: 'Summarize board' });
-    const dialog = page.getByRole('dialog', { name: 'Summarize board' });
-    await summarize.click();
-    await expect(dialog).toContainText('Settings › Connectors');
-    await dialog.getByText('Cancel').click();
     const settings = await openSettings(app, page, 'connectors');
     const local = settings.locator('[data-connector="local"]');
     await local.getByRole('button', { name: 'Set up Local model' }).click();
@@ -45,7 +49,20 @@ test('only sends the reviewed text after confirmation and opens a new sibling no
     await local.getByRole('button', { name: 'Save' }).click();
     await expect(local).toContainText('Configured');
     await settings.close();
+    await run(requests);
+  } finally {
+    server.close();
+  }
+}
 
+test('only sends the reviewed text after confirmation and opens a new sibling note', async ({ app, page, workspace }) => {
+  await openNote(page, name);
+  const summarize = page.getByRole('button', { name: 'Summarize board' });
+  const dialog = page.getByRole('dialog', { name: 'Summarize board' });
+  await summarize.click();
+  await expect(dialog).toContainText('Settings › Connectors');
+  await dialog.getByText('Cancel').click();
+  await withLocalModel({ app, page }, ['# Friday launch'], async requests => {
     await page.getByRole('button', { name: 'Private mode' }).click();
     await summarize.click();
     await expect(dialog.getByLabel('Provider')).toContainText('Local model (local)');
@@ -69,9 +86,47 @@ test('only sends the reviewed text after confirmation and opens a new sibling no
     expect(readFileSync(join(folder, 'Launch summary.md'), 'utf8')).toBe('Existing note');
     expect(readFileSync(join(folder, 'Launch summary 2.md'), 'utf8')).toContain('# Friday launch');
     expect(JSON.parse(readFileSync(join(workspace, name), 'utf8'))).toEqual(initial);
-  } finally {
-    server.close();
-  }
+  });
+});
+
+test('reviews only selected visible text, rejects prose and imports a diagram in one undo step', async ({ app, page, workspace }) => {
+  await openNote(page, 'Ideas.board');
+  const read = () => JSON.parse(readFileSync(join(workspace, 'Ideas.board'), 'utf8'));
+  const surface = page.locator('[data-board-surface]');
+  const action = surface.getByRole('button', { name: 'Stickies → diagram' });
+  const dialog = page.getByRole('dialog', { name: 'Stickies → diagram' });
+  const reply = 'Here it is:\n```mermaid\nflowchart TD\nA[Write] --> B[Check]\nstyle A fill:red\n```';
+  await withLocalModel({ app, page }, ['Just prose.', reply], async requests => {
+    await surface.locator('[data-board-object="one"]').click();
+    await surface.locator('[data-board-object="two"]').click({ modifiers: ['Shift'] });
+    await surface.getByRole('button', { name: 'Private mode' }).click();
+    await action.click();
+    await expect(dialog.getByLabel('Provider')).toContainText('Local model (local)');
+    await expect(dialog.locator('pre')).toContainText('Review');
+    await expect(dialog.locator('pre')).not.toContainText('Draft');
+    await dialog.getByText('Cancel').click();
+    await expect(dialog).toBeHidden();
+    expect(requests).toEqual([]);
+
+    await surface.getByRole('button', { name: 'Reveal', exact: true }).click();
+    await action.click();
+    const preview = await dialog.locator('pre').textContent();
+    expect(preview).toMatch(/^.*\n\nDraft\nReview$/);
+    const send = dialog.getByRole('button', { name: 'Send' });
+    await send.click();
+    await expect(dialog.getByRole('alert')).toContainText('Mermaid flowchart');
+    expect(read()).toEqual(ideas);
+    await send.click();
+    await expect(dialog).toBeHidden();
+    expect(requests).toEqual(Array(2).fill([{ role: 'user', content: preview }]));
+    await expect(surface.getByRole('alert')).toContainText('skipped unsupported features: style');
+    await expect.poll(() => read().connectors).toHaveLength(1);
+    const added = read().objects.slice(ideas.objects.length);
+    expect(added).toMatchObject([{ type: 'shape', text: 'Write' }, { type: 'shape', text: 'Check' }]);
+    expect(added[0].x).toBeGreaterThan(450);
+    await surface.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(read).toEqual(ideas);
+  });
 });
 
 test('records and reopens a named tour, plays without edits and restores the view', async ({ page, workspace }) => {

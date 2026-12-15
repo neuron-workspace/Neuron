@@ -8,7 +8,8 @@ import { PATH_MIME } from '../../shell/Sidebar';
 import { BulkStickies, Inspector } from './BoardForms';
 import { BoardLayers } from './BoardLayers';
 import { BoardTours } from './BoardTour';
-import { SummarizeBoard } from './BoardAiAction';
+import { BoardAiAction, SummarizeBoard } from './BoardAiAction';
+import { diagramPrompt, importDiagramReply } from './board-ai';
 import { assignLayer, connectorStyle, keepPositions, protectedObjects, resizeGeometry, visibleBoard, type ResizeHandle, clearVotes, inspectObject, layoutSelection, stickiesFromText, vote } from './actions';
 import { explorerDrop, importImage, workspaceObject } from './transfer';
 import { boardText, boardVersion, needsBoardV3, copyBoardSelection, deleteBoardObjects, isBoardImagePath, moveBoardObjects, parseBoard, pasteBoardSelection, serializeBoard, setFrameMembers, type BoardDoc, type BoardObject } from './model';
@@ -336,6 +337,15 @@ export function BoardSurface({ path, content, onSelectNote, onChangeNote, saveSt
           {!readOnly && <BoardLayers doc={doc} onChange={changeLayers} />}
           <BoardTours key={path + '-tours'} doc={doc} save={readOnly ? undefined : save} viewport={view} view={{ pan, zoom }} show={v => { setPan(v.pan); setZoom(v.zoom); }} />
           {!readOnly && visible && <SummarizeBoard key={path + '-summary'} path={path} visible={visible} />}
+          {!readOnly && visible && <BoardAiAction key={path + '-diagram'} title="Stickies → diagram"
+            description="Select stickies or shapes to turn their visible text into a flowchart beside the selection."
+            prepare={() => diagramPrompt(visible, selected, privateMode)} apply={async reply => {
+              if (current.current !== doc || !chosen.length) throw new Error('The board changed. Review the selection and try again.');
+              const result = importDiagramReply(doc, chosen, reply, uid);
+              if (!save(result.doc)) return;
+              setSelected(result.ids);
+              if (result.message) setActionError(result.message);
+            }} />}
           <BulkStickies key={path} add={text => insert(stickiesFromText(text, center(), uid))} />
           <button className={HEADER_BUTTON} data-board-action="Import Mermaid" onClick={() => setMermaidText('')}>Import Mermaid</button>
           <button className={HEADER_BUTTON} aria-pressed={privateMode} onClick={() => { setEditing(null); setPrivateMode(!privateMode); }}>{privateMode ? 'Reveal' : 'Private mode'}</button>

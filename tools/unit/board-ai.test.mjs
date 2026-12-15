@@ -2,11 +2,17 @@ import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 
 const { outputFiles } = await build({
-  stdin: { contents: "export * from './board-ai'; export * from './tour-view';", resolveDir: 'src/renderer/features/board' },
+  stdin: {
+    contents: `export * from './board-ai'; export * from './tour-view';
+      export { visibleBoard } from './actions'; export { emptyBoard, parseBoard, serializeBoard } from './model';`,
+    resolveDir: 'src/renderer/features/board',
+  },
   bundle: true, platform: 'node', format: 'esm', write: false,
 });
-const { boardProviders, providerLabel, setupHint, summaryPrompt, sendBoardPrompt, recordStep, stepView } =
-  await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'));
+const {
+  boardProviders, providerLabel, setupHint, summaryPrompt, diagramPrompt, importDiagramReply, sendBoardPrompt,
+  visibleBoard, emptyBoard, parseBoard, serializeBoard, recordStep, stepView,
+} = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'));
 
 const local = { id: 'local', name: 'Local model' };
 const cloud = { id: 'openai', name: 'OpenAI' };
@@ -34,6 +40,49 @@ assert.equal(sticky('x'.repeat(budget)).truncated, false);
 assert.equal(sticky('x'.repeat(budget + 1)).text.length, 20_000);
 assert.equal(sticky('x'.repeat(budget + 1)).truncated, true);
 assert.equal(sticky('x'.repeat(budget - 1) + '🙂').text.length, 19_999);
+
+const selection = [
+  { id: 'a', type: 'sticky', text: ' Draft ', x: 10, y: 45, width: 80, height: 60, fill: '#ffffff' },
+  { id: 'b', type: 'shape', shape: 'rectangle', text: 'Publish', x: 150, y: 20, width: 120, height: 80, fill: '#ffffff', stroke: '#333333' },
+];
+const board = {
+  ...emptyBoard(), version: 4, layers: [{ id: 'off', name: 'Hidden', visible: false, locked: false }],
+  objects: [...selection, { ...selection[0], id: 'c', type: 'text', text: 'Other text', fontSize: 20, color: '#333333' },
+    { ...selection[0], id: 'd', layerId: 'off', text: 'Hidden layer' },
+    { ...selection[1], id: 'e', text: 'Unselected' }],
+  connectors: [{ id: 'edge', from: { objectId: 'a', side: 'right' }, to: { objectId: 'b', side: 'left' },
+    start: 'none', end: 'arrow', color: '#333333', label: 'Private label' }],
+};
+const selected = new Set(['a', 'b', 'c', 'd']);
+const visible = visibleBoard(board);
+assert.match(diagramPrompt(visible, selected, false).text, /Mermaid flowchart.*\n\nDraft\nPublish$/);
+assert.match(diagramPrompt(visible, selected, true).text, /^.*\n\nPublish$/);
+assert.equal(diagramPrompt(visible, new Set(['a']), true), null);
+assert.equal(diagramPrompt(visible, new Set(['c', 'd']), false), null);
+const large = diagramPrompt({ objects: [{ ...selection[0], text: 'x'.repeat(25_000) }] }, selected, false);
+assert.equal(large.text.length, 20_000);
+assert.equal(large.truncated, true);
+
+let id = 0;
+const diagram = reply => importDiagramReply(board, selection, reply, () => 'node' + id++);
+const before = serializeBoard(board);
+const imported = diagram(['Intro', '```mermaid', '%% Steps', 'flowchart TD', 'A[Draft] --> B[Publish]', 'style A fill:red',
+  '```', '```mermaid', 'graph TD', 'C', '```'].join('\r\n'));
+assert.deepEqual(parseBoard(serializeBoard(imported.doc)).doc, imported.doc);
+const added = imported.doc.objects.filter(o => imported.ids.has(o.id));
+assert.deepEqual(added.map(o => o.text), ['Draft', 'Publish']);
+assert.ok(added.every(o => o.type === 'shape' && o.x > 270));
+assert.equal(added[0].y, 20);
+assert.equal(imported.doc.connectors.length, 2);
+assert.match(imported.message, /skipped.*style/);
+assert.equal(diagram('  graph TD; A --> B').ids.size, 2);
+assert.equal(diagram('flowchart LR\nA').ids.size, 1);
+for (const bad of ['Intro\nflowchart TD\nA', '```js\ngraph TD\nA\n```', '```mermaid\ngraph TD\nA', 'graphical']) {
+  assert.throws(() => diagram(bad), /Mermaid flowchart/);
+}
+assert.throws(() => diagram('```mermaid\nsequenceDiagram\nA\n```'), /unsupported diagram type/);
+assert.throws(() => diagram('flowchart TD'), /No nodes/);
+assert.equal(serializeBoard(board), before);
 
 globalThis.window = { electronAPI: { ai: { complete: async request => {
   assert.deepEqual(request, { provider: 'local', messages: [{ role: 'user', content: prompt.text }] });
