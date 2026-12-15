@@ -399,6 +399,9 @@ export function importMermaid(
         break;
       }
       right.nodes.forEach(n => upsertNode(nodeMap, n));
+      // `a & b & ... --> c & d & ...` multiplies: check the caps before building, not after the statement.
+      if (nodeMap.size > MERMAID_MAX_NODES) return fail(`Mermaid input exceeds the ${MERMAID_MAX_NODES} node limit.`);
+      if (edges.length + leftGroup.length * right.nodes.length > MERMAID_MAX_EDGES) return fail(`Mermaid input exceeds the ${MERMAID_MAX_EDGES} edge limit.`);
       for (const a of leftGroup) {
         for (const b of right.nodes) {
           edges.push({ from: a.id, to: b.id, label: op.label, end: op.end, dashed: op.dashed, width: op.width });

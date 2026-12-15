@@ -128,6 +128,13 @@ const base = emptyBoard();
   const resEdges = importMermaid(base, `flowchart TD\n${edges2001}`, { x: 0, y: 0 }, makeId);
   assert.equal(resEdges.doc, null);
   assert.match(resEdges.message, /2000 edge/i);
+  // One `&` statement must fail fast instead of building millions of edges first.
+  const group = (p) => Array.from({ length: 450 }, (_, i) => p + i).join(' & ');
+  const started = Date.now();
+  const fan = importMermaid(base, `flowchart TD\n${group('a')} --> ${group('b')}`, { x: 0, y: 0 }, makeId);
+  assert.equal(fan.doc, null);
+  assert.match(fan.message, /limit/i);
+  assert.ok(Date.now() - started < 1000);
 }
 
 console.log('board mermaid tests passed');
