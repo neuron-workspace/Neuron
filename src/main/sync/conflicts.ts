@@ -102,7 +102,9 @@ export function groupConflicts(
         const name = candidate.slice(parsed.dir.length);
         const s = sanitizePlannerStem(name);
         if (s.ext.toLowerCase() !== parsed.ext.toLowerCase()) return false;
-        return s.stem === parsed.stem || (parsed.stem.length >= 24 && s.stem.startsWith(parsed.stem));
+        // plain-mirror keeps the first 24 characters of the original stem, unsanitized.
+        const raw = Array.from(name.slice(0, name.length - s.ext.length));
+        return s.stem === parsed.stem || (raw.length > 24 && raw.slice(0, 24).join('').trimEnd() === parsed.stem);
       });
       if (matches.length === 1) {
         original = matches[0];

@@ -51,7 +51,7 @@ const {
     'notes/Plan (conflict, MacBook, 2026-12-15 a1b2c3d4).md',
     'notes/Plan (conflict Phone 2026-12-15T10-00-00-000Z) (1).md',
     'notes/Very Long Note Title That Exceeds Twenty Four Characters.md',
-    'notes/Very Long Note Title Th (conflict, Desktop, incoming 0123456789abcdef).md',
+    'notes/Very Long Note Title Tha (conflict, Desktop, incoming 0123456789abcdef).md',
     'Deleted (conflict, Tablet, 2026-12-15 99aabbcc).md',
     `Recovered ${recHash} (conflict, MacBook, 2026-12-15 11112222).md`,
     `Recovered ${recHash} (conflict, device, 2026-12-15 33334444).bin`,
@@ -68,7 +68,7 @@ const {
   assert.ok(plan);
   assert.equal(plan.originalExists, true);
   assert.equal(plan.copies.length, 2);
-  assert.equal(plan.copies[0].size, 42);
+  assert.equal(plan.copies.find((c) => c.path.includes('MacBook')).size, 42);
 
   const longTitle = byKey.get('notes/Very Long Note Title That Exceeds Twenty Four Characters.md');
   assert.ok(longTitle, 'matches truncated mirror stem back to original');

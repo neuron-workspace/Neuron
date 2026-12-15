@@ -43,7 +43,7 @@ const topLevel = asts.flatMap((ast) => ast.statements.map((node) => ({ node, ast
 const statementText = ({ node, ast }) => node.getText(ast).replace(/^export\s+/, '');
 const helpers = new Set(['entryOf', 'windowOf', 'repoOf', 'resolveInRepo', 'ownsPty', 'safeSettingsKey', 'isRecord', 'SECRETS_KEY', 'saveQueue', 'ownSaves', 'diskText',
   'failure', 'publishWorkspace', 'publishKind', 'knownWorkspace', 'storedSecret', 'readSecret', 'CONNECTOR_NAMES', 'connectorValues', 'moveEntry', 'syncTarget', 'runningSync', 'syncAction', 'webDavConfigOf', 'syncConfigOf',
-  'plainCloudConfigOf', 'mirrorConfigOf', 'mirrorInUse', 'plainCloudConnecting', 'connecting', 'lastSuccess', 'syncScheduleMs']);
+  'plainCloudConfigOf', 'mirrorConfigOf', 'mirrorInUse', 'plainCloudConnecting', 'connecting', 'lastSuccess', 'syncScheduleMs', 'conflictCounts', 'diskConflictPaths']);
 // Walk every nesting level. A new handler cannot silently fall outside this test.
 function registrations(ast) {
   const found = [];

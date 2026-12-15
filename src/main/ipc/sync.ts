@@ -43,6 +43,15 @@ export const syncHosts = new Map<string, { dir: string; host: SyncHost }>();
 export const mirrorHosts = new Map<string, { dir: string; host: WebDavScheduler; config: string; cloud: boolean }>();
 const mirrorDrains = new Map<string, Promise<void>>();
 const lastSuccess = new Map<string, number>();
+// ponytail: 5 s reuse so each status event does not walk the whole workspace; actions clear it.
+const conflictCounts = new Map<string, { at: number; paths: Promise<string[]> }>();
+function diskConflictPaths(repo: string): Promise<string[]> {
+  const key = folderKey(repo), hit = conflictCounts.get(key);
+  if (hit && Date.now() - hit.at < 5_000) return hit.paths;
+  const paths = listWorkspaceConflicts(repo).then(groups => groups.flatMap(g => g.copies.map(c => c.path)), () => []);
+  conflictCounts.set(key, { at: Date.now(), paths });
+  return paths;
+}
 let stoppingSync = false;
 
 function syncScheduleMs(dir: string): number {
@@ -373,7 +382,7 @@ export function registerSyncIpc(): void {
     const key = folderKey(entry.repo);
     const status = syncHosts.get(key)?.host.current() ?? mirrorHosts.get(key)?.host.current();
     const providers = await listProviderConflicts(entry.repo);
-    const diskConflicts = (await listWorkspaceConflicts(entry.repo)).flatMap((g) => g.copies.map((c) => c.path));
+    const diskConflicts = await diskConflictPaths(entry.repo);
     const conflicts = new Set([...(status?.conflictFiles ?? []), ...diskConflicts, ...providers]).size;
     const lastSuccessAt = lastSuccess.get(key) ?? (status?.state === 'idle' ? status.lastPass ?? null : null);
     const scheduleMs = status ? syncScheduleMs(entry.repo) : 0;
@@ -404,6 +413,7 @@ export function registerSyncIpc(): void {
         root: repo, queue: saveQueue, capturePreImage,
         trash: (file) => shell.trashItem(file),
       }, copy);
+      conflictCounts.delete(folderKey(repo));
       notifySyncChanged();
       return { success: true, ...result };
     } catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) }; }
@@ -416,6 +426,7 @@ export function registerSyncIpc(): void {
         root: repo, queue: saveQueue, capturePreImage,
         trash: (file) => shell.trashItem(file),
       }, copy);
+      conflictCounts.delete(folderKey(repo));
       notifySyncChanged();
       return { success: true, ...result };
     } catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) }; }
