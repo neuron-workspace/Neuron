@@ -41,6 +41,8 @@ function TourPlayer({ tour, viewport, view, show, exit }: Pick<Props, 'viewport'
     className="fixed inset-x-0 bottom-6 top-auto mx-auto w-[min(34rem,95vw)] rounded-lg border border-[var(--divider)] bg-[var(--surface)] p-3 text-sm text-[var(--ink)] shadow-lg backdrop:bg-transparent"
     onKeyDown={event => {
       event.stopPropagation();
+      // Chromium may skip a dialog's cancel event on repeated Escape without a click in between.
+      if (event.key === 'Escape') { event.preventDefault(); exit(); return; }
       if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
         event.preventDefault();
         move(event.key === 'ArrowRight' ? 1 : -1);

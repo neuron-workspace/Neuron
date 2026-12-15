@@ -147,6 +147,8 @@ test('records and reopens a named tour, plays without edits and restores the vie
   await tours.click();
   await record.click();
   await page.keyboard.press('Escape');
+  // openNote expects one dialog; let the popover finish closing first.
+  await expect(panel).toBeHidden();
   await expect.poll(() => JSON.parse(read()).tours).toMatchObject([{
     name: 'Walkthrough', steps: [{ note: 'First stop', zoom: 1 }, { note: '', zoom: 1.2 }],
   }]);
