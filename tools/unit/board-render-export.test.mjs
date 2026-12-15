@@ -29,7 +29,8 @@ const ctx = new Proxy({}, { get(target, prop) {
   if (prop === 'fillText') return s => placeholders.push(s);
   if (prop === 'drawImage') return () => drawn++;
   if (prop === 'translate') return (...args) => translations.push(args);
-  if (prop === 'stroke') return path => penMarks.push({ path: path?.path, color: target.strokeStyle, opacity: target.globalAlpha });
+  if (prop === 'stroke') return path => penMarks.push({ path: path?.path, color: target.strokeStyle, opacity: target.globalAlpha,
+    ...(path && { width: target.lineWidth, cap: target.lineCap, pattern: dashed.at(-1) }) });
   if (prop === 'arc') return (...args) => arcs.push(args);
   if (prop === 'setLineDash') return args => dashed.push(args);
   if (prop in target) return target[prop];
@@ -69,3 +70,18 @@ assert.deepEqual(penMarks.filter(mark => !mark.path).slice(-2), [
   { path: undefined, color: '#ffdf00', opacity: .35 },
 ]);
 assert.deepEqual(arcs.at(-1), [20, 20, 2, 0, Math.PI * 2]);
+
+const styled = { ...drawing, version: 4, layers: [{ id: 'off', visible: false, locked: false }],
+  objects: drawing.objects.map(o => ['i', 'b'].includes(o.id) ? { ...o, layerId: 'off' } : o),
+  connectors: [{ ...connection, dash: 'dotted', width: 4 }] };
+penMarks = []; paths = [];
+await boardPng(styled, new Set());
+assert.deepEqual(await boardPdfPages(styled), [png]);
+assert.deepEqual(paths, []);
+const lines = penMarks.filter(mark => mark.path);
+assert.equal(lines.length, 2);
+for (const line of lines) {
+  assert.equal(line.width, 4);
+  assert.equal(line.cap, 'round');
+  assert.deepEqual(line.pattern, [0, 10]);
+}
