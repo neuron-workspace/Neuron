@@ -200,4 +200,16 @@ for (const invalid of [null, [...tours, tour], ...[{ id: '' }, { name: '' }, { n
 for (const patch of [{ x: -1_000_001 }, { y: '2' }, { zoom: 0.049 }, { zoom: 5 }, { zoom: '1' }, { note: undefined }, { note: 'x'.repeat(2001) }]) {
   assert.ok(parse({ ...v4, tours: [{ ...tour, steps: [{ ...step, ...patch }] }] }).error);
 }
+{ // Pasting from another board drops unknown layers and does not bump a v1 board.
+  const sticky = { id: 'p', type: 'sticky', x: 0, y: 0, width: 10, height: 10, text: '', fill: '#fff0a6' };
+  const from = { ...m.emptyBoard(), version: 4, layers: [{ id: 'L', name: 'L', visible: true, locked: false }], objects: [{ ...sticky, layerId: 'L' }] };
+  const target = { ...m.emptyBoard(), version: 1 };
+  let n = 0; const pasted = m.pasteBoardSelection(target, m.copyBoardSelection(from, new Set(['p'])), () => 'n' + n++).doc;
+  assert.equal(pasted.objects[0].layerId, undefined);
+  assert.ok(m.parseBoard(m.serializeBoard(pasted)).doc);
+  const plain = m.pasteBoardSelection(target, { ...target, objects: [sticky] }, () => 'q' + n++).doc;
+  assert.equal(plain.version, 1);
+  const same = m.pasteBoardSelection(from, m.copyBoardSelection(from, new Set(['p'])), () => 'r' + n++).doc;
+  assert.equal(same.objects[1].layerId, 'L');
+}
 console.log('board model tests passed');

@@ -228,12 +228,15 @@ export function copyBoardSelection(doc: BoardDoc, ids: ReadonlySet<string>): Boa
 
 export function pasteBoardSelection(doc: BoardDoc, fragment: BoardDoc, makeId: () => string): { doc: BoardDoc; ids: Set<string> } {
   const ids = new Map([...fragment.objects, ...fragment.connectors].map(o => [o.id, makeId()]));
-  const objects = fragment.objects.map(o => ({ ...o, id: ids.get(o.id)!, x: o.x + 24, y: o.y + 24,
+  const layers = new Set(doc.layers?.map(l => l.id));
+  // A layer from another board does not exist here: paste onto no layer.
+  const objects = fragment.objects.map(({ layerId, ...o }) => ({ ...o, ...(layerId !== undefined && layers.has(layerId) ? { layerId } : {}),
+    id: ids.get(o.id)!, x: o.x + 24, y: o.y + 24,
     ...(o.type === 'frame' ? { childIds: (o.childIds as string[]).map(id => ids.get(id)!) } : {}) }));
   const next = { ...doc, objects: [...doc.objects, ...objects],
     connectors: [...doc.connectors, ...fragment.connectors.map(c => ({ ...c, id: ids.get(c.id)!,
       from: { ...c.from, objectId: ids.get(c.from.objectId)! }, to: { ...c.to, objectId: ids.get(c.to.objectId)! } }))],
     frameOrder: [...doc.frameOrder, ...fragment.frameOrder.map(id => ids.get(id)!)] };
-  next.version = boardVersion(next, objects.some(needsBoardV3) ? 3 : 2);
+  next.version = boardVersion(next, objects.some(needsBoardV3) ? 3 : fragment.version === 1 ? 1 : 2);
   return { doc: next, ids: new Set(objects.map(o => o.id)) };
 }
