@@ -67,7 +67,7 @@ test('only sends the reviewed text after confirmation and opens a new sibling no
     const notes = readdirSync(folder).filter(file => file.endsWith('.md'));
     expect(notes).toHaveLength(2);
     expect(readFileSync(join(folder, 'Launch summary.md'), 'utf8')).toBe('Existing note');
-    expect(readFileSync(join(folder, notes.find(file => file !== 'Launch summary.md')!), 'utf8')).toContain('# Friday launch');
+    expect(readFileSync(join(folder, 'Launch summary 2.md'), 'utf8')).toContain('# Friday launch');
     expect(JSON.parse(readFileSync(join(workspace, name), 'utf8'))).toEqual(initial);
   } finally {
     server.close();

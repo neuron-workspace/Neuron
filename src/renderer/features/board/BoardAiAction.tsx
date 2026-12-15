@@ -84,7 +84,9 @@ export function SummarizeBoard({ visible, path }: { visible: BoardDoc; path: str
   return <BoardAiAction title="Summarize board" description="Send the visible board text and open the summary in a new Markdown note beside this board."
     prepare={() => summaryPrompt(visible)} apply={async text => {
       // createNote writes the whole file, refreshes the explorer and opens it.
-      const name = path.replace(/\.board$/i, '') + ' summary ' + crypto.randomUUID() + '.md';
+      const base = path.replace(/\.board$/i, '') + ' summary', taken = new Set(explorer.paths.map(p => p.toLowerCase()));
+      let name = base + '.md';
+      for (let i = 2; taken.has(name.toLowerCase()); i++) name = `${base} ${i}.md`;
       if (!await explorer.createNote(name, text)) throw new Error('Could not save the summary note.');
     }} />;
 }
