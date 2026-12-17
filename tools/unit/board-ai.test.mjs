@@ -23,8 +23,7 @@ assert.deepEqual(boardProviders(connectors, id => id === 'local' ? 'configured' 
 assert.deepEqual(boardProviders(connectors, () => 'connected'), [cloud, local]);
 assert.match(providerLabel(cloud), /OpenAI \(cloud\)/);
 assert.match(providerLabel(local, 'http://127.0.0.1:4455/v1'), /\(local\).*127.0.0.1:4455/);
-const remote = providerLabel(local, 'https://example.org/v1');
-assert.ok(remote.includes('remote') && remote.includes('example.org'), remote);
+assert.equal(providerLabel(local, 'https://example.org/v1'), 'Local model (remote, possibly cloud) · example.org');
 
 const prompt = summaryPrompt({
   objects: [{ type: 'frame', title: 'Launch' }, { type: 'sticky', text: 'Ship Friday' },
