@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { LayoutGrid, Blocks, FileCode2 } from 'lucide-react';
+import { LayoutGrid, Blocks, FileCode2, Shapes } from 'lucide-react';
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '../../components/ui/command';
 import type { SavedLayout, WorkbenchLayout } from '../../lib/layout';
 import type { RepositoryInfo } from '../../electron.d';
@@ -50,6 +50,7 @@ interface CommandPaletteProps {
   onSelectNote: (note: string) => void;
   onOpenMarketplace: () => void;
   onOpenSettings: () => void;
+  onOpenConflicts?: () => void;
   onCreate: () => void;
   onCreateSurface: () => void;
   onCreateKind: (kind: 'database' | 'canvas' | 'board' | 'table') => void;
@@ -90,6 +91,10 @@ export default function CommandPalette(props: CommandPaletteProps) {
       const label = button.dataset.boardLayout!;
       commands.push({ id: 'board-' + label.toLowerCase().replace(/ /g, '-'), label, value: 'Board ' + label,
         group: 'Layout', icon: LayoutGrid, run: () => button.click() });
+    }
+    for (const button of board?.querySelectorAll<HTMLButtonElement>('button[data-board-action]') ?? []) {
+      const label = button.dataset.boardAction!;
+      commands.push({ id: 'board-' + label.toLowerCase().replace(/ /g, '-'), label, value: 'Board ' + label, group: 'Actions', icon: Shapes, run: () => button.click() });
     }
   }
   const select = (command: PaletteCommand) => {

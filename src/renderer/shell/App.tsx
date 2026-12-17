@@ -10,6 +10,7 @@ import { isCsvPath } from '../features/database/csv-table';
 import { requestReveal } from '../features/search/reveal';
 import { canSplit } from '../features/editor/tabs';
 import FileActionDialog, { type FileAction } from './FileActionDialog';
+import ConflictsPanel from '../features/settings/ConflictsPanel';
 import CommandPalette from '../features/search/CommandPalette';
 import ChromeImportDialog from './ChromeImportDialog';
 import EditorGroups, { EditorGroupHeader, ShellSplitZones } from '../features/editor/EditorGroup';
@@ -57,6 +58,7 @@ export default function App() {
   const [info, setInfo] = useState<string | null>(null);
   const [fileAction, setFileAction] = useState<FileAction | null>(null);
   const [chromeImportOpen, setChromeImportOpen] = useState(false);
+  const [conflictsOpen, setConflictsOpen] = useState(false);
 
   // Workbench layout: which shell regions are visible. Persisted per user.
   const { layout, setLayout, layoutRef, zenPrevRef, commitLayout, patchLayout } = useWorkbenchLayout(setNotice);
@@ -343,12 +345,15 @@ export default function App() {
             </div>
           )}
 
-          {layout.statusBar && !layout.zen && <StatusBar activeNote={view === 'notes' ? selectedNote : null} saveState={saveState} layout={layout} onLayoutChange={patchLayout} onOpenPlugins={openPlugins} terminalChord={bindings['toggle-terminal']} />}
+          {layout.statusBar && !layout.zen && <StatusBar activeNote={view === 'notes' ? selectedNote : null} saveState={saveState} layout={layout} onLayoutChange={patchLayout} onOpenPlugins={openPlugins} terminalChord={bindings['toggle-terminal']} onOpenConflicts={() => setConflictsOpen(true)} />}
           <TerminalShortcut toggleRef={toggleTerminalRef} showRef={showTerminalRef} layout={layout} onLayoutChange={patchLayout} onOpenPlugins={openPlugins} />
           <WorkspacePanelsApplier content={workspacePanels} layoutReady={layoutReady} layout={layout} onLayoutChange={patchLayout} onDone={clearWorkspacePanels} />
         </div>
 
         <ChromeImportDialog open={chromeImportOpen} onOpenChange={setChromeImportOpen} onImported={setNotice} />
+        <ConflictsPanel open={conflictsOpen} onOpenChange={setConflictsOpen}
+          onOpenBoth={(orig, copy) => { handleSelectNote(orig, { keep: true }); openToSide(copy); setConflictsOpen(false); }}
+          onResolved={(orig) => { void loadNotes(); if (orig) void window.electronAPI.readNote(orig).then((text) => followDisk(orig, text)); }} />
         <FileActionDialog action={fileAction} folders={treeFolders} onClose={() => setFileAction(null)} onMove={readOnly ? async () => 'This workspace is read-only.' : movePath} />
         <CommandPalette
           readOnly={readOnly}
@@ -362,6 +367,7 @@ export default function App() {
           onSelectNote={handleSelectNote}
           onOpenMarketplace={openPlugins}
           onOpenSettings={() => openSettings('appearance')}
+          onOpenConflicts={() => setConflictsOpen(true)}
           onCreate={() => { if (!readOnly) requestCreate(); }}
           onCreateSurface={() => { if (!readOnly) createSurfaceFile(); }}
           onCreateKind={(kind) => { if (!readOnly) requestCreateKind(kind); }}

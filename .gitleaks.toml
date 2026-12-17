@@ -7,7 +7,7 @@ useDefault = true
 # no real key is ever written there.
 [[allowlists]]
 description = "sync format v1 test vectors"
-paths = ['''^tools[/\\]fixtures[/\\]sync-v1[/\\][^/\\]+\.json$''']
+paths = ['''^tools[/\\](unit[/\\])?fixtures[/\\]sync-v1[/\\][^/\\]+\.json$''']
 
 # A throwaway self-signed certificate and key for the loopback WebDAV TLS test
 # (tools/unit/sync-webdav-tls.test.mjs), so that test runs without OpenSSL. It
