@@ -1,45 +1,48 @@
 import { useEffect, useState } from 'react';
 import { FolderSync } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../components/ui/tooltip';
-
-type Notice = { state: string; reason: string | null; conflicts: number } | null;
-
-const LABEL: Record<string, string> = {
-  alarm: 'Sync stopped',
-  'approval-required': 'Sync needs your approval',
-  paused: 'Sync paused',
-};
+import { deriveSyncIndicator, type SyncNoticePayload } from '../../../shared/sync-status';
 
 const openSync = () => void window.electronAPI.windowControls.openPage('sync');
 
 /**
- * The status bar's word on this workspace's sync, only when it needs the user:
- * stopped by a safety check, waiting for approval of a mass change, or paused --
- * and, for as long as any are left in the workspace, how many conflict copies
- * there are (a passing notice is easy to miss for weeks). Settings → Sync
- * explains and acts; this only points there.
+ * The status bar's sync state and conflict copy indicator.
+ * Shows Synced / Syncing / Not synced since <time> / Paused / Error when sync
+ * is active, and always surfaces disk-derived conflict copies in the workspace.
  */
-export default function SyncNotice() {
-  const [notice, setNotice] = useState<Notice>(null);
+export default function SyncNotice({ onOpenConflicts }: { onOpenConflicts?: () => void }) {
+  const [notice, setNotice] = useState<SyncNoticePayload | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const sync = window.electronAPI?.sync;
     if (!sync) return;
-    const load = () => { void sync.status().then(setNotice); };
+    const load = () => { setNow(Date.now()); void sync.status().then(setNotice); };
     load();
     const off = sync.onChanged(load);
     const offNotes = window.electronAPI.onNotesChanged(load);
-    return () => { off(); offNotes(); };
+    const offWatch = window.electronAPI.onWorkspaceChanged?.(load);
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => { off(); offNotes(); offWatch?.(); clearInterval(timer); };
   }, []);
   if (!notice) return null;
-  const label = LABEL[notice.state];
+  const indicator = deriveSyncIndicator(notice, now);
+  const problem = notice.state === 'alarm' || notice.state === 'approval-required' || notice.state === 'paused';
   return (
     <>
-      {label && (
+      {indicator && (
         <Tooltip>
           <TooltipTrigger asChild>
-            <button type="button" data-sync-notice={notice.state} onClick={openSync}
-              className="interactive flex items-center gap-1.5 rounded px-1 text-[var(--danger)] hover:bg-[var(--surface-hover)]">
-              <FolderSync size={13} aria-hidden="true" />{label}
+            <button type="button" data-sync-indicator={indicator.kind}
+              {...(problem && notice.state ? { 'data-sync-notice': notice.state } : {})}
+              onClick={openSync}
+              className={`interactive flex items-center gap-1.5 rounded px-1 hover:bg-[var(--surface-hover)] ${
+                indicator.kind === 'error' || indicator.kind === 'paused'
+                  ? 'text-[var(--danger)]'
+                  : indicator.kind === 'not-synced'
+                  ? 'text-[var(--warning)]'
+                  : 'text-[var(--ink-muted)]'
+              }`}>
+              <FolderSync size={13} aria-hidden="true" />{indicator.label}
             </button>
           </TooltipTrigger>
           <TooltipContent>{notice.reason ? `${notice.reason} — open Settings → Sync` : 'Open Settings → Sync'}</TooltipContent>
@@ -48,12 +51,12 @@ export default function SyncNotice() {
       {notice.conflicts > 0 && (
         <Tooltip>
           <TooltipTrigger asChild>
-            <button type="button" data-sync-conflicts={notice.conflicts} onClick={openSync}
+            <button type="button" data-sync-conflicts={notice.conflicts} onClick={() => (onOpenConflicts ? onOpenConflicts() : openSync())}
               className="interactive flex items-center gap-1.5 rounded px-1 text-[var(--warning)] hover:bg-[var(--surface-hover)]">
               Conflicts ({notice.conflicts})
             </button>
           </TooltipTrigger>
-          <TooltipContent>Both versions were kept. Compare them, keep what you want, delete the copy.</TooltipContent>
+          <TooltipContent>Both versions were kept. Compare them, open both, or keep what you want.</TooltipContent>
         </Tooltip>
       )}
     </>
