@@ -18,6 +18,10 @@
   <a href="docs/distribution.md">Publishing</a>
 </p>
 
+<p align="center">
+  <img src="https://neuron-workspace.github.io/screenshots/workspace-light.png" width="900" alt="The Neuron workspace: a file tree beside a dashboard note with task counts and checklists" />
+</p>
+
 ## Why Neuron?
 
 Neuron treats your notes as durable files, not records trapped in a hosted database. Open any folder of `.md` or `.mdx` documents and work with it as a focused desktop knowledge base — that folder is your workspace. It can stay offline, live in Git, or sync through a folder service you already use (OneDrive, Google Drive, Dropbox). You can keep several workspaces and switch between them from the title bar.
